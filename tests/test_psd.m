@@ -330,6 +330,7 @@ S2 = S;  S2.psd = struct('power_line', 60);
 verifyEqual(tc, getfield(check_settings(S2), 'psd', 'power_line'), '60'); %#ok<GFLD>
 S2 = S;  S2.psd = struct('bands', struct('name', 'gamma', 'fmin', 30, 'fmax', 45));   % relative: not a share
 verifyWarning(tc, @() check_settings(S2), 'check_settings:psd_total');
+verifyWarning(tc, @() check_settings(S2), 'check_settings:periodic_range');   % periodic: only up to 40 Hz (fit)
 S2.psd.measures = {'absolute'};
 verifyWarningFree(tc, @() check_settings(S2));
 bad = {struct('measure', {{'absolute'}}), struct('measures', {{'abs'}}), struct('levels', {{'scalp'}}), ...
@@ -473,6 +474,8 @@ bst = fileparts(which('process_fooof'));
 rmpath(bst);
 S.figures = false;  S.comparisons = S.comparisons([]);  S.correlations = S.correlations([]);   % spectra only
 S.psd.bands = struct('name', {'delta', 'theta'}, 'fmin', {1, 4}, 'fmax', {4, 7});   % delta: 2-4 Hz in the fit
+verifyError(tc, @() run_psd_analysis(S), 'guard_outputs:other_settings');   % other settings: kept
+S.replace_outputs = true;                                   % (or S.analysis_name: next to them)
 log2 = evalc('run_psd_analysis(S);');
 verifySubstring(tc, log2, 'to compute: 0 (sensor), 0 (source)');
 w2 = regexprep(log2, '\s+', ' ');                          % warnings may be wrapped

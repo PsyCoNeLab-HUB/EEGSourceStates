@@ -10,6 +10,9 @@ function run_all(S)
 % - toolboxes added by setup_toolboxes.m (FieldTrip, Brainstorm, ...);
 % - recordings run in parallel when the Parallel Computing Toolbox is present;
 % - a recording whose outputs already exist is skipped (delete them to redo);
+%   outputs made with other settings stop the run before anything is
+%   computed, with the settings that differ (one results folder per
+%   configuration), unless S.replace_outputs = true replaces them;
 % - a recording that fails is reported and the others go on; the summary
 %   of every recording (rate, duration, channels, data rank, cuts, windows)
 %   is written to results/Connectivity/stage1_summary.csv (the range of the
@@ -79,10 +82,14 @@ end
 for h = 1:numel(heads)
     for m = 1:numel(S.montages)
         for a = 1:numel(S.atlases)
-            get_ftHeadmodel_and_ftLeadfield(S.montages{m}, S.atlases{a}, S, heads{h});
+            [~, LF] = get_ftHeadmodel_and_ftLeadfield(S.montages{m}, S.atlases{a}, S, heads{h});
+            symorth_check(S, LF, S.montages{m}, S.atlases{a}, heads{h});
         end
     end
 end
+
+% outputs made with other settings: kept, the run stops (guard_outputs)
+guard_stage1(S, subs, path_to_save);
 
 % loop over all subjects in directory
 t0 = tic;
@@ -115,13 +122,127 @@ if S.iaf_used          % individual alpha frequencies (bands anchored on them): 
     writetable(I, fullfile(path_to_save, 'iaf.csv'));
     fprintf('Individual alpha frequency: %d of %d recordings (%.2f-%.2f Hz); iaf.csv\n', nnz(~isnan(I.IAF)), ...
         height(I), min(I.IAF), max(I.IAF));
+    if strcmp(S.iaf.no_peak, 'exclude')              % left out of the anchored bands: per group
+        group_counts(S, stems, isnan(I.IAF) & ~startsWith(qc.status, "failed"), ...
+            'No individual alpha frequency (left out of the bands anchored on it, S.iaf.no_peak = ''exclude'')');
+    end
 end
 provenance = struct('stage', 1, 'date', char(datetime('now')), 'settings', S, 'summary', qc);
 save(fullfile(S.results, 'logs', 'provenance_stage1.mat'), 'provenance');
+if ismember('measures_nan', qc.Properties.VariableNames)   % measures left NaN (e.g. the symmetric
+    mn = split(strjoin(string(qc.measures_nan(strlength(string(qc.measures_nan)) > 0)), ' '));   % orthogonalisation
+    mn = mn(strlength(mn) > 0);                                  % when a recording's rank is below the regions)
+    for m = unique(mn)'
+        warning('run_all:measures_nan', '%s is NaN in %d of %d recordings (stage1_summary.csv, measures_nan)', ...
+            m, nnz(arrayfun(@(x) any(split(x) == m), string(qc.measures_nan))), height(qc));
+    end
+end
 failed = qc.file(startsWith(qc.status, "failed"));
+if ~isempty(failed)                                 % who is lost, per group
+    [~, stems_all] = cellfun(@fileparts, cellstr(qc.file), 'UniformOutput', false);
+    group_counts(S, stems_all, startsWith(qc.status, "failed"), 'Recordings that failed (no outputs)');
+end
 fprintf('Stage 1 finished in %.1f min; outputs in %s\n', toc(t0) / 60, path_to_save);
 if ~isempty(failed)
     warning('run_all:failed', '%d recording(s) failed: %s (see stage1_summary.csv)', numel(failed), strjoin(failed, ', '));
+end
+
+function symorth_check(S, LF, montage, atlas, head)
+% the symmetric orthogonalisation (aec_symorth, plv_symorth) needs as many
+% independent signals as regions: with fewer channels than regions + 1 (the
+% average reference removes one dimension) it is NaN in every recording,
+% so the run stops before anything is computed
+sym = intersect(S.conn, {'aec_symorth', 'plv_symorth'});
+if isempty(sym) || ~isstruct(LF) || ~isfield(LF, 'label'), return; end
+n_ch = numel(LF.label);
+if ~isempty(S.channel_subset), n_ch = min(n_ch, numel(S.channel_subset)); end
+n_reg = numel(get_atlas(atlas, head));
+if n_ch - 1 < n_reg
+    error('run_all:symorth', ['%s: the symmetric orthogonalisation needs at least as many independent signals ' ...
+        'as regions, but the cap %s has %d channels (data rank at most %d after the average reference) and ' ...
+        'the atlas %s %d regions: it would be NaN in every recording. Remove %s from S.conn, or use an ' ...
+        'atlas with fewer regions'], strjoin(sym, ', '), montage, n_ch, n_ch - 1, atlas, n_reg, strjoin(sym, ', '));
+end
+
+function guard_stage1(S, subs, path_to_save)
+% outputs of stage 1 that were made with other settings (stored with each
+% output: info.settings, and its head, info.anatomy) are not replaced: the
+% run stops before anything is computed and names the settings that
+% differ (guard_outputs), unless S.replace_outputs. Outputs of the same
+% settings made by other code or toolboxes, or from a changed recording,
+% are recomputed as before, and so are outputs of an earlier version
+% without stored settings whose key differs, with a warning (their
+% settings cannot be compared). A run with windows also looks at the
+% static_cmats_*.mat that a static-only run leaves
+prefixes = {'static_cmats'};
+if S.dynamic, prefixes = {'cmats', 'static_cmats'}; end
+[~, stems] = cellfun(@fileparts, subs, 'UniformOutput', false);
+found = {};
+unknown = 0;
+old = [];
+new = [];
+for m = 1:numel(S.montages)
+    for a = 1:numel(S.atlases)
+        S_ma = setfield(setfield(S, 'montages', S.montages(m)), 'atlases', S.atlases(a)); %#ok<SFLD>
+        tag_ma = [file_tag(S.montages{m}) '_' file_tag(S.atlases{a})];
+        heads = cell(1, numel(stems));             % each recording's head (its key), when needed
+        for iv = 1:numel(S.inv)
+            for b = 1:numel(S.bands)
+                [~, ~, keys, V] = settings_key(S_ma, '', S.inv{iv}, S.bands(b).name);
+                for s = 1:numel(stems)
+                    for p = 1:numel(prefixes)
+                        f = fullfile(path_to_save, 'cmats', stems{s}, sprintf('%s_%s_%s_%s.mat', prefixes{p}, ...
+                            S.inv{iv}, tag_ma, S.bands(b).name));
+                        if ~isfile(f), continue; end
+                        try
+                            w = load(f, 'info');
+                        catch
+                            continue                % unreadable: recomputed
+                        end
+                        if ~isfield(w.info, 'settings')
+                            if ~(isfield(w.info, 'settings_key') && any(strcmp(w.info.settings_key, keys)))
+                                unknown = unknown + 1;   % an earlier version's: no settings to compare
+                            end
+                            continue
+                        end
+                        Vo = w.info.settings;
+                        Vn = V;
+                        if isfield(w.info, 'anatomy') && isfield(w.info.anatomy, 'key')   % the head
+                            if isempty(heads{s}), heads = head_keys(S_ma, subs, s, heads); end
+                            Vo.head = w.info.anatomy.key;
+                            Vn.head = heads{s};
+                        end
+                        if ~isempty(settings_changes(Vo, Vn))
+                            found{end + 1} = f; %#ok<AGROW>
+                            if isempty(old), old = Vo; new = Vn; end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+if unknown
+    warning('run_all:no_stored_settings', ['%d output(s) in %s were made by an earlier version, which ' ...
+        'stored no settings, and are not up to date: they are recomputed. If they were made with other ' ...
+        'settings and are to be kept, stop now and give this run another results folder (S.results)'], ...
+        unknown, path_to_save);
+end
+if isempty(found), return; end
+where = sprintf('%s (%d output(s), e.g. %s)', path_to_save, numel(found), found{1});
+guard_outputs(S, where, old, new, ['Write these settings to another results folder (S.results): ' ...
+    'one folder per configuration of stage 1.']);
+
+function heads = head_keys(S, subs, s, heads)
+% the key of the head of recording s (get_anatomy: '' for the shipped
+% ICBM152); one head for everyone unless S.anatomy_individual
+if isfield(S, 'anatomy_individual') && S.anatomy_individual
+    [A, problem] = get_anatomy(S, subs{s});
+    heads{s} = '';
+    if isempty(problem), heads{s} = A.key; end
+else
+    A = get_anatomy(S);
+    heads(:) = {A.key};
 end
 
 function check_ids(S, subs)
@@ -133,8 +254,20 @@ ids = subject_ids(S, stems);
 twice = find(accumarray(j(:), 1) > 1);
 if isempty(twice), return; end
 list = arrayfun(@(k) sprintf('%s (%s)', u(k), strjoin(string(stems(j == k)), ', ')), twice, 'UniformOutput', false);
+hint = '';
+for p = {'^(sub-[^_]+_ses-[^_]+)', '^([^_]+_[^_]+)', '^([^_]+_[^_]+_[^_]+)'}   % the first pattern giving
+    if strcmp(p{1}, S.id_regexp), continue; end    % every recording its own ID, shown as a suggestion
+    Sp = S;  Sp.id_regexp = p{1};
+    c = subject_ids(Sp, stems);
+    if numel(unique(c)) == numel(c) && ~isequal(c(:), string(stems(:)))
+        hint = sprintf(['S.id_regexp = ''%s'' gives every recording its own ID (%s, ...): check that ' ...
+            'these are the IDs of the subject table.\n'], p{1}, strjoin(c(1:min(3, end)), ', '));
+        break
+    end
+end
 error('run_all:ids', ['%d subject ID(s) given to several recordings by S.id_regexp = ''%s'': %s.\n' ...
-    'Each recording needs its own ID. BIDS data with several sessions: keep the session in the ID, ' ...
+    'Each recording needs its own ID. %sIDs with an underscore (GROUP_001_eyes-open.set): ' ...
+    'S.id_regexp = ''^([^_]+_[^_]+)''. BIDS data with several sessions: keep the session in the ID, ' ...
     'S.id_regexp = ''^(sub-[^_]+_ses-[^_]+)'' (sub-01_ses-1, ...; the subject table then needs one row per ' ...
     'session), or analyse one session per run (S.file_pattern = ''sub-*/ses-1/eeg/*_eeg.set'')'], ...
-    numel(twice), S.id_regexp, strjoin(list, '; '));
+    numel(twice), S.id_regexp, strjoin(list, '; '), hint);

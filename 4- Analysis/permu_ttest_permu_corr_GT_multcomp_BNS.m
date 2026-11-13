@@ -11,7 +11,7 @@ function [G, C] = permu_ttest_permu_corr_GT_multcomp_BNS(S, tag, labelset)
 %% 1.1. Define basic param
 params = {'MeanStrength', 'StrengthStdDev', 'StrengthCoeffVar', 'MeanClustCoeff', 'ClustCoeffStdDev', ...
           'ClustCoeffCoeffVar', 'MeanCPL', 'CPLStdDev', 'CPLCoeffVar'};
-out_dir = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out_dir = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 
 %% 2. Load the features of every group
 F = load_bns_features(S, 'GT_metrics', 'GT', labelset, tag, params);

@@ -18,7 +18,7 @@ function [G, C] = permu_ttest_permu_corr_microfeatures_multcomp_BNS(S, tag, labe
 params = {'TotalExpVar', 'IndExpVar', 'MeanDuration', 'MeanOccurrence', 'Coverage', 'MeanGFP', ...
           'DurationStdDev', 'GFPStdDev', 'DurationCoeffVar', 'GFPCoeffVar', 'OrgTM', 'DeltaTM'};
 rename = {'MeanGFP', 'MeanGCP'; 'GFPStdDev', 'GCPStdDev'; 'GFPCoeffVar', 'GCPCoeffVar'};
-out_dir = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out_dir = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 
 %% 2. Load the features of every group
 F = load_bns_features(S, 'microfeatures', 'microfeatures', labelset, tag, params, rename);

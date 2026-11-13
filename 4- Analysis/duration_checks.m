@@ -25,7 +25,7 @@ function D = duration_checks(S, tag, label_set, out_dir)
 %   recordings with extreme values (e.g. a very slow alpha rhythm), and the
 %   durations can largely restate the coverage; a rank test, the outliers
 %   and the coverage show both.
-if nargin < 4 || isempty(out_dir), out_dir = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag); end
+if nargin < 4 || isempty(out_dir), out_dir = fullfile(analysis_dir(S), 'Statistical analysis', tag); end
 strata_column = '';
 if isfield(S, 'duration_strata'), strata_column = char(S.duration_strata); end
 F = load_bns_features(S, 'microfeatures', 'microfeatures', label_set, tag, {'MeanDuration', 'Coverage'});

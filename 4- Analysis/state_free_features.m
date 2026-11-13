@@ -4,11 +4,14 @@ function [G, C] = state_free_features(S, inv, band, tag)
 %   measure S.state_conn of every recording (stage 1 cmats, the windows that
 %   stage 3 clusters) and describes each recording by:
 %     mean_conn, sd_conn, cv_conn   mean, SD and coefficient of variation
-%                                   (100 SD / mean) over the windows of the
+%                                   (100 SD / |mean|; not tested for dwPLI,
+%                                   centred on 0) over the windows of the
 %                                   window's mean connectivity (its edges)
 %     ac_conn, ac3s_conn            its autocorrelation at the first lag
 %                                   without overlap (0.6 s for 6-cycle alpha
-%                                   windows) and at the lag nearest 3 s
+%                                   windows) and at the lag nearest 3 s (not
+%                                   tested when the two lags are the same,
+%                                   as with AEC's 6 s windows)
 %     sd_/cv_clustering, sd_/cv_path_length   the same variability for the
 %                                   graph measures of each window
 %                                   (gt_window_metrics, as stage 3)
@@ -50,7 +53,7 @@ nodes = load_network_table(S, R(1).roi_labels);
 [P, coef, lat, r_axes] = state_free_summary(R, nodes);
 P = [table(string(ids(:)), 'VariableNames', {'id'}), P];
 roi_labels = R(1).roi_labels;
-out = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 if ~isfolder(out), mkdir(out); end
 writetable(P, fullfile(out, 'state_free_features.csv'));
 K = table(string(roi_labels(:)), 'VariableNames', {'region'});
@@ -60,7 +63,19 @@ fprintf(['State-free features of %d recordings: components 1-%d hold %s%% of the
     '(r with front, up, left: %s); lags %s windows (median autocorrelation of mean connectivity %.2f, %.2f)\n'], ...
     n, size(coef, 2), mat2str(round(100 * lat(1:size(coef, 2))', 1)), mat2str(round(r_axes, 2)), ...
     mat2str([R(1).lag1, R(1).lag3]), median(P.ac_conn, 'omitnan'), median(P.ac3s_conn, 'omitnan'));
-f = setdiff(P.Properties.VariableNames, {'id'}, 'stable');
+% features not tested (kept in the table): the autocorrelation at 3 s when
+% that lag is the first one without overlap (AEC's windows of 6 s: ac3s_*
+% would repeat ac_*), and the coefficient of variation of a measure centred
+% on 0 (dwPLI), whose mean can be near 0 or change sign between recordings
+drop = {};
+if all([R.lag3] == [R.lag1])
+    drop = P.Properties.VariableNames(startsWith(P.Properties.VariableNames, 'ac3s_'));
+end
+if strcmpi(S.conn{co}, 'dwpli'), drop = [drop, {'cv_conn'}]; end
+if ~isempty(drop)
+    fprintf('Not tested (in the table only): %s\n', strjoin(drop, ', '));
+end
+f = setdiff(P.Properties.VariableNames, [{'id'}, drop], 'stable');
 F = table(repmat(P.id, numel(f), 1), repelem(string(f(:)), n, 1), zeros(n * numel(f), 1), ...
     reshape(P{:, f}, [], 1), 'VariableNames', {'id', 'feature', 'state', 'value'});
 [G, C] = permu_ttest_permu_corr_BNS(S, F, 'state_free', out);

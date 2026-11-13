@@ -231,6 +231,7 @@ for k = 1:numel(sets)
     [Zc, zc_names] = covariate_matrix(T(insub, :), cs.covariates, categorical_list(S));
     [Zc, zc_names] = usable_covariates(Zc, zc_names, cs.name, []);
     Ck = {};  fmax = -inf(S.n_perm, 1);         % the family's largest |z| in each permutation
+    skipped = strings(0, 1);                       % scales with too few subjects (said, not silent)
     for f = feats'
         Y = Y_all(char(f));
         Y = Y(insub, :);
@@ -244,7 +245,10 @@ for k = 1:numel(sets)
         for sc = scales
             x = double(T.(sc)(insub));
             if cs.zero_as_missing, x(x == 0) = NaN; end
-            if nnz(~isnan(x)) < 4 + size(Zf, 2), continue; end
+            if nnz(~isnan(x)) < 4 + size(Zf, 2)
+                skipped(end + 1) = sc + " (" + nnz(~isnan(x)) + " subjects)"; %#ok<AGROW>
+                continue
+            end
             po = struct('n_perm', S.n_perm, 'seed', S.seed, 'type', S.correlation_type, 'method', S.correlation_test);
             [R, D] = perm_partial_corr_maxT(Y, x, Zf, po);
             [fmax, z_obs] = add_to_family_max(fmax, D);
@@ -256,6 +260,11 @@ for k = 1:numel(sets)
             R.state(:) = state_numbers(F, f, height(R));
             Ck{end + 1} = R; %#ok<AGROW>
         end
+    end
+    skipped = unique(skipped, 'stable');
+    if ~isempty(skipped)
+        fprintf(2, 'Correlation set %s, %s: not tested, fewer than 4 + %d covariate(s) subjects with a value: %s\n', ...
+            cs.name, family, size(Zc, 2), strjoin(skipped, ', '));
     end
     if isempty(Ck), continue; end
     Ck = family_wise(Ck, fmax);
@@ -516,7 +525,10 @@ function own = own_covariates(f, names, S)
 % the covariate columns that are the feature F itself (a text covariate's
 % indicators 'col=level' by their column): the same name, or both among the
 % names of the IAF (IAF; IAF_cov, the IAF or the CoG without a peak; the
-% IAF_PAF or IAF_CoG that the IAF is, S.iaf.measure)
+% IAF_PAF or IAF_CoG that the IAF is, S.iaf.measure); and, for a measure of
+% the PSD analysis, the spectral-profile covariates that measure the same
+% quantity (same_quantity): adjusting alpha power for alpha power, or the
+% alpha peak frequency for the IAF, leaves nothing to interpret
 base = regexprep(string(names), '=.*$', '');
 own = base == string(f);
 iaf = ["IAF", "IAF_cov"];
@@ -524,6 +536,36 @@ if isfield(S, 'iaf') && isfield(S.iaf, 'measure')
     if strcmpi(S.iaf.measure, 'paf'), iaf(end + 1) = "IAF_PAF"; else, iaf(end + 1) = "IAF_CoG"; end
 end
 if ismember(string(f), iaf), own = own | ismember(base, iaf); end
+own = own | ismember(base, same_quantity(f, S));
+end
+
+function same = same_quantity(f, S)
+% spectral-profile covariates (spectral_profile_measures) that measure what
+% the PSD feature F (<measure>_<band>, exponent, offset, alpha_frequency)
+% measures: the IAF measures for alpha_frequency; the alpha power measures
+% for the power of a band covering most of 8-12 Hz (at an IAF of 10 Hz);
+% the temporal high-frequency index for a band above 30 Hz; the aperiodic
+% fit for exponent and offset
+f = string(f);
+same = strings(1, 0);
+if f == "alpha_frequency"
+    same = ["IAF", "IAF_PAF", "IAF_CoG", "IAF_cov", "IAF_IRASA", "IAF_specparam", "alpha_cf_post"];
+    return
+end
+if ismember(f, ["exponent", "offset"])
+    same = ["exponent_all", "offset_all", "exponent_post", "fit_r2"];
+    return
+end
+tok = regexp(char(f), '^(absolute|relative|periodic)_(.+)$', 'tokens', 'once');
+if isempty(tok) || ~isfield(S, 'psd') || ~isfield(S.psd, 'bands') || ~isfield(S, 'iaf'), return; end
+b = S.psd.bands(strcmp(cellfun(@char, {S.psd.bands.name}, 'UniformOutput', false), tok{2}));
+if isempty(b), return; end
+[lo, hi] = band_edges(b(1), 10, S.iaf);
+if min(hi, 12) - max(lo, 8) >= 2
+    same = [same, "alpha_pw_post", "log_alpha_post", "rel_alpha_post", "alpha_peak_share", ...
+        "alpha_front_post", "theta_alpha_post"];
+end
+if hi > 30, same = [same, "hf_temporal"]; end
 end
 
 function c = categorical_list(S)

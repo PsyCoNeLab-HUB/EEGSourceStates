@@ -31,12 +31,12 @@ def = struct( ...
     'network_tests', struct('n_perm', 10000, 'n_boot', 1000, 'min_windows', 10), 'figures', true, 'state_free', true, 'spectral_profile', true, ...
     'window_measures', true, 'surrogate_variability', true, 'surrogate_variability_n', 5, 'sequence_features', true, 'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'reliability', true, 'reliability_block', 10, 'duration_checks', true, 'duration_strata', '', ...
     'dynamic', has_states, 'static_measures', {{}}, 'static_matrices', {{}}, 'static_families', {{'global'}}, ...
-    'enrichment', struct('n_perm', 10000));
+    'enrichment', struct('n_perm', 10000), 'analysis_name', '', 'replace_outputs', false);
 required = {'root', 'results', 'data', 'file_pattern', 'montages', 'atlases', 'inv', 'bands', 'conn', 'groups'};
 % other fields the pipeline reads: optional ones without a default here,
 % a former name, and fields that check_settings and setup_toolboxes add
 other = {'iaf', 'psd', 'individual_bands', 'bands_individual', 'run_name', 'stop_on_error', 'toolbox_paths', ...
-         'openmeeg_python', 'modkmeans_engine', 'co', 'iaf_used', 'versions', 'signal_entropy_dir', 'n_null'};
+         'openmeeg_python', 'modkmeans_engine', 'co', 'iaf_used', 'versions', 'signal_entropy_dir', 'n_null', 'derived'};
 known = [fieldnames(def)', required, other];
 unknown = setdiff(fieldnames(S)', known);
 if ~isempty(unknown)
@@ -53,17 +53,48 @@ if isfield(S, 'n_null')                             % small-worldness's null gra
     warning('check_settings:n_null', 'S.n_null is no longer used: small-worldness is not computed');
     S = rmfield(S, 'n_null');
 end
+% settings already checked and checked again (e.g. S.state_conn changed
+% in a loop over measures): the values that check_settings derived from
+% other settings or filled in as defaults (S.derived) are derived again
+% from the current ones, unless they were edited since
+rechecked = isfield(S, 'derived');
+if rechecked
+    for f = fieldnames(S.derived)'
+        d = S.derived.(f{1});
+        if isfield(S, f{1}) && isequal(S.(f{1}), d.set)
+            if d.absent, S = rmfield(S, f{1}); else, S.(f{1}) = d.given; end
+        end
+    end
+    S = rmfield(S, 'derived');
+end
+derived = struct();
 given = fieldnames(S);
-for f = fieldnames(def)'
-    if ~isfield(S, f{1}), S.(f{1}) = def.(f{1}); end
+filled = setdiff(fieldnames(def)', given);         % defaults filled in (recorded in S.derived at the end)
+for f = filled
+    S.(f{1}) = def.(f{1});
 end
 if ~S.dynamic                                       % static only: the defaults of the static-only template
-    if ~ismember('save_scouts', given), S.save_scouts = false; end     % nothing reads the region time series
-    if ~ismember('static_families', given), S.static_families = {'global', 'networks', 'regions', 'power'}; end
-    if ~ismember('filter_transition', given), S.filter_transition = 'brainstorm'; end   % Brainstorm's filter
-    if ~ismember('min_segment', given), S.min_segment = 6; end
+    static_def = {'save_scouts', false; ...                         % nothing reads the region time series
+        'static_families', {'global', 'networks', 'regions', 'power'}; ...
+        'filter_transition', 'brainstorm'; ...                      % Brainstorm's filter
+        'min_segment', 6};
+    for k = 1:size(static_def, 1)
+        f = static_def{k, 1};
+        if ~ismember(f, given)
+            S.(f) = static_def{k, 2};
+            derived.(f) = struct('absent', true, 'given', [], 'set', {S.(f)});
+        end
+    end
+    changed = intersect({'filter_transition', 'min_segment'}, setdiff(static_def(:, 1)', given));
+    if ~isempty(changed) && ~rechecked              % said (once), not silent: another filter than a run with states
+        fprintf(['Static only (S.dynamic = false): %s (the defaults of a static-only run; a run with states uses ' ...
+            'filter_transition ''window'' and min_segment 4 s, so set them to compare the two)\n'], ...
+            strjoin(cellfun(@(f) sprintf('S.%s = %s', f, mat2str(S.(f))), changed, 'UniformOutput', false), ', '));
+    end
 end
+mw = S.max_workers;
 S.max_workers = local_workers(S);
+if ~isequal(mw, S.max_workers), derived.max_workers = struct('absent', false, 'given', mw, 'set', S.max_workers); end
 for f = required
     if ~isfield(S, f{1}) || isempty(S.(f{1}))
         error('check_settings:missing', 'Setting S.%s is required (see pipeline_settings.m)', f{1});
@@ -86,8 +117,12 @@ S.bad_events = cellstr(S.bad_events);
 S.channel_subset = cellstr(S.channel_subset);
 S.label_sets = cellstr(S.label_sets);
 S.covariates = cellstr(S.covariates);
+group_files_given = S.group_files;
 if isempty(S.group_files)                         % 'ctrl', 'psych' for two groups (fixed names),
     S.group_files = default_group_files(S.groups); % whatever the groups are; the group names otherwise
+    if ~ismember('group_files', filled)
+        derived.group_files = struct('absent', false, 'given', {group_files_given}, 'set', []);   % (set below)
+    end
 end
 S.group_files = cellstr(S.group_files);
 if numel(S.group_files) ~= numel(S.groups)
@@ -136,6 +171,7 @@ if ~S.dynamic                                      % settings of the windows and
 end
 S.co = find(strcmp(S.conn, lower(S.state_conn)));      % index into cmats{}
 if isempty(S.co) && ~S.dynamic                     % static only: no states; S.state_conn is only the
+    derived.state_conn = struct('absent', false, 'given', S.state_conn, 'set', S.conn{1});
     S.state_conn = S.conn{1};                      % measure of the language networks (load_static_matrices)
     S.co = 1;
 end
@@ -151,6 +187,16 @@ S.static_measures = lower(cellstr(S.static_measures));
 if isempty(S.static_measures)                      % the state measure; static only: every measure
     S.static_measures = S.conn(S.co);
     if ~S.dynamic, S.static_measures = S.conn; end
+    derived.static_measures = struct('absent', false, 'given', {{}}, 'set', {S.static_measures});
+end
+tested = S.static_measures;                         % measures whose matrices are tested
+if S.dynamic, tested = unique([tested, {lower(char(S.state_conn))}]); end
+leaky = intersect(tested, {'aec', 'plv'});
+if ~isempty(leaky)                                 % zero-lag measures between region signals: leakage
+    warning('check_settings:leakage', ['%s tested (S.state_conn, S.static_measures): plain AEC and PLV keep ' ...
+        'the zero-lag leakage between the regions'' signals, which grows with power and SNR, so a group ' ...
+        'difference in power can appear as one in connectivity. Prefer aec_orth (AEC after pairwise ' ...
+        'orthogonalisation), wpli, ciplv or dwpli for inference'], strjoin(leaky, ', '));
 end
 bad = setdiff(S.static_measures, S.conn);
 if ~isempty(bad)
@@ -197,6 +243,7 @@ if S.individual_bands                              % the switch of pipeline_sett
     if ~isfield(S, 'bands_individual') || isempty(S.bands_individual)
         error('check_settings:bands', 'S.individual_bands is true but S.bands_individual is not set');
     end
+    derived.bands = struct('absent', false, 'given', {S.bands}, 'set', []);   % (set below)
     S.bands = S.bands_individual;
 end
 S.iaf_used = false;
@@ -522,6 +569,7 @@ if S.dynamic && strcmpi(S.state_conn, 'dwpli')
             'S.minTime_dwpli (%d windows) instead'], S.minTime_dwpli);
     end
     if S.minTime_dwpli == 0 && all(ismember({'raw', 'smoothed'}, S.label_sets))
+        derived.label_sets = struct('absent', false, 'given', {S.label_sets}, 'set', {{'raw'}});
         S.label_sets = {'raw'};
         warning('check_settings:smoothing', ['dwPLI states are not smoothed (S.minTime_dwpli = 0): their ' ...
             'smoothed labels are the raw ones, so the statistics test them once, as ''raw''']);
@@ -558,6 +606,19 @@ if isfield(S, 'run_name') && strcmpi(char(S.run_name), 'spectra')   % results/PS
     error('check_settings:run_name', ['S.run_name ''spectra'': the PSD analysis keeps its spectra in ' ...
         'results/PSD/spectra, and each run empties results/PSD/<run name>: choose another name']);
 end
+if isstring(S.analysis_name) && isscalar(S.analysis_name), S.analysis_name = char(S.analysis_name); end
+if ~isempty(S.analysis_name) && (~(ischar(S.analysis_name) || isstring(S.analysis_name)) || ...
+        isempty(regexp(char(S.analysis_name), '^[A-Za-z0-9][A-Za-z0-9_.-]*$', 'once')))
+    error('check_settings:analysis_name', ['S.analysis_name: a folder name (letters, digits, _ . -), the ' ...
+        'name of a variant of the statistics on the same states and matrices; '''' = none']);
+end
+S.analysis_name = char(S.analysis_name);
+if ~isscalar(S.replace_outputs) || ~(islogical(S.replace_outputs) || isequal(S.replace_outputs, 0) || ...
+        isequal(S.replace_outputs, 1))
+    error('check_settings:replace_outputs', ['S.replace_outputs is false (outputs made with other settings ' ...
+        'stop the run) or true (they are replaced)']);
+end
+S.replace_outputs = logical(S.replace_outputs);
 for k = 1:numel(S.comparisons)
     if ~all(isfield(S.comparisons(k), {'name', 'A', 'B'}))
         error('check_settings:comparisons', 'S.comparisons(%d) needs name, A and B', k);
@@ -581,8 +642,16 @@ if ~isempty(bad)
     error('check_settings:categorical_covariates', ['S.categorical_covariates names covariates of S.covariates, ' ...
         'S.correlations or S.covariate_sets; not among them: %s'], strjoin(bad, ', '));
 end
+for f = intersect(fieldnames(derived)', {'group_files', 'bands'})   % their final values
+    derived.(f{1}).set = S.(f{1});
 end
-
+for f = filled                                     % the defaults filled in, with their final values
+    if ~isfield(derived, f{1}) && isfield(S, f{1})
+        derived.(f{1}) = struct('absent', true, 'given', [], 'set', {S.(f{1})});
+    end
+end
+S.derived = derived;                                % values derived from other settings (see above)
+end
 
 function S = check_psd(S)
 % the PSD analysis (run_psd_analysis, stage 2): S.psd, its missing fields
@@ -648,6 +717,25 @@ for b = 1:numel(B)
     if ~(lo > 0 && hi > lo) || lo < o.freq_range(1) - 1e-9 || hi > o.freq_range(2) + 1e-9
         error('check_settings:psd', ['S.psd.bands(%d) (%s): fmin > 0, fmax > fmin, inside S.psd.freq_range ' ...
             '(%g-%g Hz; for an IAF of 10 Hz: %g-%g Hz)'], b, char(B(b).name), o.freq_range(1), o.freq_range(2), lo, hi);
+    end
+end
+if ismember('periodic', o.measures)                % power above the 1/f fit: only inside the fit
+    cut = strings(0, 1);
+    for b = 1:numel(B)
+        [lo, hi] = band_edges(B(b), 10, S.iaf);    % the upper edge (the lower one, near the fit's start:
+        a = max(lo, o.fit_range(1));  z = min(hi, o.fit_range(2));   % psd:fit_start and near_fit_start)
+        if hi > o.fit_range(2) + 1e-9 || z - a < 1
+            if z - a >= 1
+                cut(end + 1) = sprintf('%s %g-%g Hz over %g-%g Hz', char(B(b).name), lo, hi, a, z); %#ok<AGROW>
+            else
+                cut(end + 1) = sprintf('%s %g-%g Hz: none (NaN)', char(B(b).name), lo, hi); %#ok<AGROW>
+            end
+        end
+    end
+    if ~isempty(cut)
+        warning('check_settings:periodic_range', ['Periodic power (S.psd.measures) is the power above the 1/f ' ...
+            'fit, so it exists only inside S.psd.fit_range (%g-%g Hz): %s (for an IAF of 10 Hz). Report these ' ...
+            'bands with the range used, or widen S.psd.fit_range'], o.fit_range(1), o.fit_range(2), strjoin(cut, '; '));
     end
 end
 c = o.cluster;

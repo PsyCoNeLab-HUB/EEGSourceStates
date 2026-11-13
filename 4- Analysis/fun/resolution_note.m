@@ -15,7 +15,9 @@ function [s, e] = resolution_note(n_perm, alpha, F, label)
 %   when at most e = alpha (n_perm + 1) / F - 1 permutations reach its
 %   largest statistic. With e < 0 no family can be selected (n_perm + 1 <
 %   F / alpha); about 10 F / alpha permutations leave room (e = 9).
-%   e: that number (NaN without F); e < 0: the callers warn
+%   e: that number (NaN without F); e < 9 (fewer than about 10 F / alpha
+%   permutations: a family near the threshold is decided by a few
+%   permutation counts; e < 0: none can be selected): the callers warn
 %   (run_statistics:resolution, psd:resolution).
 %   (family_adjust; docs/validation.md, "Permutation resolution".)
 pmin = 1 / (n_perm + 1);

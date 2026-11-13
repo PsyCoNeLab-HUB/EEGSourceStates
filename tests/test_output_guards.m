@@ -1,0 +1,248 @@
+function tests = test_output_guards
+%TEST_OUTPUT_GUARDS Outputs made with other settings are kept; settings checked again are derived again.
+%   From the pipeline folder:  results = runtests('tests/test_output_guards.m')
+%   settings_changes, settings_snapshot and guard_outputs; the folders of
+%   S.analysis_name; the statistics stop before replacing statistics made
+%   with other settings (run_statistics); settings left out with their
+%   default value; stage 1's stored settings hold no code; a head folder
+%   by the files stage 1 reads; check_settings run again on checked
+%   settings with other measures, bands, groups or S.dynamic derives their
+%   values again (S.derived); recordings lost unequally between groups
+%   give a warning (group_counts). Needs no recording.
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(tc)
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(root);
+tc.TestData.root = root;
+tc.TestData.tmp = tempname;
+mkdir(tc.TestData.tmp);
+end
+
+function teardownOnce(tc)
+if isfolder(tc.TestData.tmp), rmdir(tc.TestData.tmp, 's'); end
+end
+
+function test_settings_changes(tc)
+A = struct('conn', {{'plv', 'wpli'}}, 'n_perm', 1000, 'iaf', struct('no_peak', 'exclude', 'channels', {{'O1'}}), ...
+    'name', 'x', 'none', []);
+verifyEmpty(tc, settings_changes(A, A));
+B = A;
+B.name = "x";  B.none = {};                        % a string and a char, two empty values: the same
+B.iaf.channels = 'O1';                             % one name, as a char or in a cell: the same
+verifyEmpty(tc, settings_changes(A, B));
+B.conn = {'plv', 'aec_orth'};  B.iaf.no_peak = 'nearest';  B.added = 1;   % a field of one only: not counted
+verifyEqual(tc, sort(settings_changes(A, B)), sort({'conn', 'iaf.no_peak'}));
+B = A;  B.n_perm = NaN;  A.n_perm = NaN;
+verifyEmpty(tc, settings_changes(A, B));           % NaN equals NaN
+end
+
+function test_settings_left_out_with_their_default(tc)
+% settings that the key and the states leave out when they have their
+% default value: a change from or to the default counts; S.measure_windows
+% is compared as a whole
+A = struct('conn', {{'wpli'}});
+B = A;  B.scout_function = 'pca';
+verifyEqual(tc, settings_changes(A, B), {'scout_function'});
+verifyEqual(tc, settings_changes(B, A), {'scout_function'});
+B.scout_function = 'mean';
+verifyEmpty(tc, settings_changes(A, B));
+B = A;  B.k_fixed = 4;
+verifyEqual(tc, settings_changes(A, B), {'k_fixed'});
+B = A;  B.sequence_windows = 'shortest';
+verifyEmpty(tc, settings_changes(A, B));
+B = A;  B.measure_windows = struct('wpli', struct('window_length', 2));
+verifyEqual(tc, settings_changes(A, B), {'measure_windows'});
+A.measure_windows = struct();
+verifyEqual(tc, settings_changes(A, B), {'measure_windows'});
+C = B;  C.measure_windows = struct('aec_orth', struct('window_length', 2));
+verifyEqual(tc, settings_changes(B, C), {'measure_windows'});
+C.measure_windows = struct('wpli', struct('window_length', 2));
+verifyEmpty(tc, settings_changes(B, C));
+end
+
+function test_stage1_settings_without_code(tc)
+% the settings stored with stage 1's outputs hold no code or toolbox
+% files: a new FieldTrip changes the key (recomputed) but no setting
+S = static_test_settings();
+S.conn = {'wpli', 'dwpli'};
+S.min_segment = 6;
+S = check_settings(S);
+S.versions.fingerprints.fieldtrip_dwpli = 'one';
+[k1, ~, ~, V1] = settings_key(S, '', 'eloreta', 'alpha');
+S.versions.fingerprints.fieldtrip_dwpli = 'two';
+[k2, ~, ~, V2] = settings_key(S, '', 'eloreta', 'alpha');
+verifyNotEqual(tc, k1, k2);
+verifyEmpty(tc, settings_changes(V1, V2));
+verifyFalse(tc, isfield(V1.dwpli, 'fieldtrip_files'));
+verifyEqual(tc, V1.dwpli.epoch_cycles, 6);
+S.scout_function = 'pca';                          % left out of the key by default
+[~, ~, ~, V3] = settings_key(S, '', 'eloreta', 'alpha');
+verifyEqual(tc, settings_changes(V1, V3), {'scout_function'});
+end
+
+function test_snapshot_of_a_head_folder(tc)
+% a head folder by the files stage 1 reads: the leadfields stage 1 leaves
+% there and other files change nothing, an edited surface does; the
+% individual bands only when used
+d = fullfile(tc.TestData.tmp, 'head');
+mkdir(d);
+for f = ["tess_head", "tess_outerskull", "tess_innerskull", "tess_cortex", "channel_ASA_10-05_343"]
+    x = char(f); save(fullfile(d, f + ".mat"), 'x');
+end
+S = struct('anatomy', d, 'montages', {{'ASA_10-05_343'}}, 'individual_bands', false, ...
+    'bands_individual', struct('name', 'alpha_iaf', 'fmin', 'iaf-bins', 'fmax', 'iaf+bins'));
+V1 = settings_snapshot(S);
+verifyFalse(tc, isfield(V1, 'bands_individual'));
+y = 1; save(fullfile(d, 'ftLeadfield_ASA_10-05_343_normal.mat'), 'y');
+writelines("x", fullfile(d, '.DS_Store'));
+save(fullfile(d, 'channel_other_cap.mat'), 'y');
+verifyEmpty(tc, settings_changes(V1, settings_snapshot(S)));
+x = 'edited'; save(fullfile(d, 'tess_cortex.mat'), 'x');
+verifyEqual(tc, settings_changes(V1, settings_snapshot(S)), {'anatomy'});
+end
+
+function test_snapshot_compares_file_contents(tc)
+% a subject table moved to another folder is the same setting; edited, it
+% is not; the folders, the run's names and S.replace_outputs are no settings
+d = tc.TestData.tmp;
+f1 = fullfile(d, 'a', 'table.csv');  f2 = fullfile(d, 'b', 'table.csv');
+mkdir(fileparts(f1));  mkdir(fileparts(f2));
+writelines(["ID,age"; "s1,30"], f1);  copyfile(f1, f2);
+S = struct('subs_info', f1, 'results', 'x', 'run_name', 'r1', 'replace_outputs', false, 'n_perm', 10, ...
+    'montages', {{'ASA_10-05_343'}});
+T = S;  T.subs_info = f2;  T.results = 'y';  T.run_name = 'r2';  T.replace_outputs = true;
+verifyEmpty(tc, settings_changes(settings_snapshot(S), settings_snapshot(T)));
+writelines(["ID,age"; "s1,31"], f2);
+verifyEqual(tc, settings_changes(settings_snapshot(S), settings_snapshot(T)), {'subs_info'});
+end
+
+function test_guard_outputs(tc)
+old = struct('n_perm', 1000, 'covariates', {{'age'}});
+new = old;
+S = struct('replace_outputs', false);
+guard_outputs(S, 'here', old, new, 'Advice.');     % the same settings: nothing
+new.covariates = {'age', 'sex'};
+verifyError(tc, @() guard_outputs(S, 'here', old, new, 'Advice.'), 'guard_outputs:other_settings');
+try
+    guard_outputs(S, 'here', old, new, 'Advice.');
+catch err
+    verifySubstring(tc, err.message, 'covariates');                % names what differs
+    verifySubstring(tc, err.message, 'Advice.');
+    verifySubstring(tc, err.message, 'S.replace_outputs = true');
+end
+S.replace_outputs = true; %#ok<STRNU> (used by evalc)
+txt = evalc('guard_outputs(S, ''here'', old, new, ''Advice.'');');
+verifySubstring(tc, txt, 'replaced');
+end
+
+function test_analysis_name_folders(tc)
+S = struct('results', tc.TestData.tmp, 'dynamic', false, 'run_name', '', 'analysis_name', '');
+verifyEqual(tc, analysis_dir(S), fullfile(tc.TestData.tmp, 'Statistics', 'main'));
+verifyEqual(tc, psd_dir(S), fullfile(tc.TestData.tmp, 'PSD', 'main'));
+S.analysis_name = 'sex';
+verifyEqual(tc, analysis_dir(S), fullfile(tc.TestData.tmp, 'Statistics', 'main_sex'));
+verifyEqual(tc, psd_dir(S), fullfile(tc.TestData.tmp, 'PSD', 'main_sex'));
+S.run_name = 'r1';
+verifyEqual(tc, analysis_dir(S), fullfile(tc.TestData.tmp, 'Statistics', 'r1_sex'));
+S = static_test_settings();
+S.analysis_name = 'a b';                           % not a folder name
+verifyError(tc, @() check_settings(S), 'check_settings:analysis_name');
+S.analysis_name = '';  S.replace_outputs = 'yes';
+verifyError(tc, @() check_settings(S), 'check_settings:replace_outputs');
+end
+
+function test_statistics_of_other_settings_kept(tc)
+% statistics in the folder, made with other settings: run_statistics stops
+% before deleting anything, and names the settings that differ
+S = static_test_settings();
+S.results = fullfile(tc.TestData.tmp, 'stats');
+S = setup_toolboxes(S);
+out = fullfile(analysis_dir(S), 'Statistical analysis');
+mkdir(out);
+provenance = struct('settings', S, 'snapshot', settings_snapshot(rmfield(S, 'psd')));
+save(fullfile(out, 'provenance_stage2.mat'), 'provenance');
+writelines("kept", fullfile(out, 'summary.csv'));
+S2 = S;
+S2.n_perm = S.n_perm * 2;
+try
+    evalc('run_statistics(S2);');
+    verifyFail(tc, 'run_statistics ran over statistics of other settings');
+catch err
+    verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
+    verifySubstring(tc, err.message, 'n_perm');
+    verifySubstring(tc, err.message, 'S.analysis_name');
+end
+verifyEqual(tc, readlines(fullfile(out, 'summary.csv'), 'EmptyLineRule', 'skip'), "kept");
+end
+
+function test_checked_settings_checked_again(tc)
+% check_settings on settings already checked, with other measures: the
+% values it derived (S.derived) are derived again; values edited since are
+% kept; checking twice gives the same settings
+S = static_test_settings();                        % static: S.static_measures from S.conn
+S = check_settings(S);
+verifyEqual(tc, S.static_measures, {'wpli', 'aec_orth'});
+verifyEqual(tc, check_settings(S), S);              % checked twice: the same
+S.conn = {'plv'};
+S2 = check_settings(S);
+verifyEqual(tc, S2.static_measures, {'plv'});
+verifyEqual(tc, S2.state_conn, 'plv');
+S.static_measures = {'plv'};                        % edited since: kept
+S.conn = {'plv', 'wpli'};
+verifyEqual(tc, check_settings(S).static_measures, {'plv'});
+if isempty(stage_folder(tc.TestData.root, 'Dynamic connectivity')), return, end   % no states in this pipeline
+D = static_test_settings();
+D.dynamic = true;  D.save_scouts = true;
+D.conn = {'wpli', 'dwpli'};  D.state_conn = 'dwpli';
+D = check_settings(D);
+verifyEqual(tc, D.label_sets, {'raw'});            % dwPLI's windows are not smoothed by default
+D.state_conn = 'wpli';
+D = check_settings(D);
+verifyEqual(tc, D.label_sets, {'raw', 'smoothed'});
+verifyEqual(tc, D.static_measures, {'wpli'});
+D = rmfield(static_test_settings(), {'filter_transition', 'min_segment', 'static_families'});
+D.dynamic = true;  D.save_scouts = true;           % the defaults of a run with states, filled in
+D = check_settings(D);
+verifyEqual(tc, {D.filter_transition, D.min_segment}, {'window', 4});
+D.dynamic = false;                                 % then static only: the static-only defaults
+evalc('D = check_settings(D);');
+verifyEqual(tc, {D.filter_transition, D.min_segment}, {'brainstorm', 6});
+end
+
+function test_checked_again_bands_and_groups(tc)
+% the individual bands and the group file names, derived by check_settings,
+% are derived again when their settings change
+S = static_test_settings();
+B = S.bands;
+S.individual_bands = true;
+S.bands_individual = struct('name', 'alpha_iaf', 'fmin', 'iaf-bins', 'fmax', 'iaf+bins');
+S = check_settings(S);
+verifyEqual(tc, {S.bands.name}, {'alpha_iaf'});
+S.individual_bands = false;
+S = check_settings(S);
+verifyEqual(tc, S.bands, B);
+S.groups = {'a', 'b', 'c'};
+S = check_settings(S);
+verifyEqual(tc, S.group_files, {'a', 'b', 'c'});
+S.groups = {'a', 'b'};
+S = check_settings(S);
+verifyEqual(tc, S.group_files, {'ctrl', 'psych'});
+S.analysis_name = "";                              % a string: none
+verifyEqual(tc, check_settings(S).analysis_name, '');
+end
+
+function test_unequal_losses_between_groups(tc)
+% recordings left out per group; a warning when the shares differ
+S = struct('groups', {{'control', 'patient'}}, 'group_column', '', 'subs_info', '', 'id_regexp', '^([a-z]+[0-9]+)');
+names = [compose("control%02d", 1:20), compose("patient%02d", 1:20)];
+lost = false(1, 40);  lost([1, 21]) = true;
+txt = evalc('note = group_counts(S, names, lost, ''no alpha peak'');');
+verifySubstring(tc, txt, 'control 1 of 20 (5%), patient 1 of 20 (5%)');
+verifyWarningFree(tc, @() group_counts(S, names, lost, 'no alpha peak'));
+lost(21:32) = true;                                % 12 of 20 patients, 1 of 20 controls
+verifyWarning(tc, @() group_counts(S, names, lost, 'no alpha peak'), 'group_counts:unequal');
+verifyEmpty(tc, group_counts(S, names, false(1, 40), 'none'));
+verifyNotEmpty(tc, note);
+end

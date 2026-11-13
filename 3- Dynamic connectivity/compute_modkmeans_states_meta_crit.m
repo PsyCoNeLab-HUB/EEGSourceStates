@@ -46,7 +46,9 @@ inv = S.inv;
 conn = S.conn;
 bands = {S.bands.name};
 co = S.co;                                          % S.state_conn in cmats{}
+guard_states(S);                                    % a named run folder with states of other settings: kept
 diary(fullfile(bns_run_dir(S), 'stage3_log.txt'));
+stop_diary = onCleanup(@() diary('off'));           % also after an error
 fprintf('Stage 3, %s\n', char(datetime('now')));
 
 nb_groups = numel(S.groups);
@@ -55,14 +57,19 @@ if numel(S.montages) > 1 || numel(S.atlases) > 1
 end
 
 method = clustering_method(S);
+states = states_settings(S);                        % stored with the states (checked by stage 4)
+ran = struct('tag', {}, 'subjects', {}, 'ids', {}, 'groups', {});   % the recordings of every band and inverse
+measures = unique([conn(:)', {'aec_orth', 'aec_symorth', 'plv_symorth'}]);
 for b = 1:numel(bands)
     for iv = 1:numel(inv)
         tag = [inv{iv} '_' bands{b} '_' conn{co}];
         % outputs of an earlier run of this tag are removed first (the caches
         % excepted, they carry their own keys), so that stage 4 never reads a
         % file from another run
+        longer = strcat(inv{iv}, '_', bands{b}, '_', measures(startsWith(measures, [conn{co} '_'])));
         clear_outputs({path_to_save, path_to_save_smoothing}, tag, ...
-            {[method.name '_' tag '.mat'], ['null_test_' tag '.mat'], ['stability_' tag '.mat'], ['continuum_test_' tag '.mat']});
+            {[method.name '_' tag '.mat'], ['null_test_' tag '.mat'], ['stability_' tag '.mat'], ['continuum_test_' tag '.mat']}, ...
+            longer);
         % recordings of S.data with stage 1 outputs made with these settings;
         % IDs and groups from the subject table
         [subs, subs_id, subs_group, cmat_list] = stage1_outputs(S, inv{iv}, bands{b});
@@ -251,10 +258,10 @@ for b = 1:numel(bands)
             K = cfg.NCs(indNbClu);
             null_cache = fullfile(path_to_save, ['null_test_' tag '.mat']);
             null_key = {key, S.null_test, K, file_fingerprint({which('state_null_test'), which('phase_randomise')})};
-            if isfile(null_cache)
-                C = load(null_cache, 'null_test', 'null_key');
-                if isequal(C.null_key, null_key), null_test = C.null_test; end
-            end
+            % as the other caches: also one of another run folder of these
+            % results with the same key (same clustering, test and code)
+            null_test = load_cached(null_cache, 'null_test', 'null_key', {null_key});
+            if ~isempty(null_test), fprintf('Surrogate test: cached result reused\n'); end
             if isempty(null_test)
                 fprintf('Surrogate test: %d phase-randomised datasets, %d states, %d restarts\n', ...
                     S.null_test.n_surrogates, K, S.null_test.reps);
@@ -312,7 +319,8 @@ for b = 1:numel(bands)
             % mean connectivity of the windows of the state, for display (not used to classify)
             tmp = zeros(nb_rois, nb_rois);
             tmp(index) = mean(cmat_all(L_opt == kept_idx(i), :), 1);
-            results.mean_wpli_maps(:, :, i) = tmp + tmp';
+            results.mean_wpli_maps(:, :, i) = tmp + tmp';   % the mean of S.state_conn (any measure; the
+                                                            % name is kept for the readers of results)
         end
         results.labels = L_opt;
         results.activations = Z_opt(isNonZeroColumn, :);
@@ -339,7 +347,7 @@ for b = 1:numel(bands)
         % the field name 'stage2' is fixed, so that run IDs stay the same
         run_id = hash_text(jsonencode(struct('key', key, 'k', cfg.NCs(indNbClu), 'stage2', states_settings(S))));
         results.run_id = run_id;
-        save(fullfile(path_to_save, ['CAT_IC_dyn_' tag '.mat']), 'results', 'run_id', '-v7.3');
+        save(fullfile(path_to_save, ['CAT_IC_dyn_' tag '.mat']), 'results', 'run_id', 'states', '-v7.3');
         writetable(evalCrit.table, fullfile(path_to_save, ['k_criteria_' tag '.csv']));
 
         %% 4. Thresholded state networks for plotting (strongest 0.5% of edges)
@@ -510,21 +518,41 @@ for b = 1:numel(bands)
             end
         end
         clear G cmat_all X Res results
+        ran(end + 1) = struct('tag', tag, 'subjects', {subs}, 'ids', {subs_id}, 'groups', {S.groups(subs_group)}); %#ok<AGROW>
         fprintf('Stage 3 %s finished: %s\n', tag, bns_run_dir(S));
     end
 end
-provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, ...
-    'subjects', {subs}, 'ids', subs_id, 'groups', {S.groups(subs_group)});
+% the recordings of every band and inverse (tags; a recording can lack a
+% band: stage1_outputs), and those of the last one as before
+provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, 'states', states, ...
+    'tags', ran, 'subjects', {subs}, 'ids', subs_id, 'groups', {S.groups(subs_group)});
 save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
 diary off
 end
 
-function clear_outputs(folders, tag, keep)
-% delete every file of FOLDERS named *_<tag>.* or *_<tag>_* except KEEP
+function guard_states(S)
+% a run folder named by S.run_name holds the states of the settings in its
+% provenance file: other settings of the states stop the run before any
+% output is deleted (guard_outputs), unless S.replace_outputs. Folders
+% named by the settings (no S.run_name) differ when the settings do
+if ~isfield(S, 'run_name') || isempty(S.run_name), return; end
+f = fullfile(bns_run_dir(S), 'provenance_stage3.mat');
+if ~isfile(f), return; end
+w = load(f, 'provenance');
+if isfield(w.provenance, 'states'), old = w.provenance.states; else, old = states_settings(w.provenance.settings); end
+guard_outputs(S, bns_run_dir(S), old, states_settings(S), ['Leave S.run_name empty (each setting of the ' ...
+    'states then has a folder of its own) or choose another S.run_name.']);
+end
+
+function clear_outputs(folders, tag, keep, longer)
+% delete every file of FOLDERS named *_<tag>.* or *_<tag>_* except KEEP and
+% the files of LONGER, the tags of measures whose name continues this one
+% (aec: aec_orth, aec_symorth; plv: plv_symorth), which share the pattern
 for k = 1:numel(folders)
     d = [dir(fullfile(folders{k}, ['*_' tag '.*'])); dir(fullfile(folders{k}, ['*_' tag '_*']))];
     for f = d(~[d.isdir])'
-        if ~ismember(f.name, keep), delete(fullfile(f.folder, f.name)); end
+        other = any(cellfun(@(t) ~isempty(regexp(f.name, ['_' regexptranslate('escape', t) '(\.|_)'], 'once')), longer));
+        if ~ismember(f.name, keep) && ~other, delete(fullfile(f.folder, f.name)); end
     end
 end
 end

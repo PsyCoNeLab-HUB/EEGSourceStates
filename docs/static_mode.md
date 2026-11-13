@@ -250,7 +250,9 @@ recording significant next to the 0.6 s window mean, 15 next to the 2 s or
 6 s one). The window settings (with `S.measure_windows`) are part of the
 stage 1 key: the outputs with and without the window mean are kept apart,
 and a run that asks only for `'full'` reuses outputs made with the window
-mean. A
+mean. `S.dynamic` is part of the key too: a static-only run does not reuse
+the outputs of a run with states (and stops rather than replace them in
+the same `S.results`): give it its own results folder. A
 warning (`check_settings:window_vs_segment`) says when the windows are
 longer than `S.min_segment`: pieces between them add nothing to the
 window mean, and a recording made only of such pieces has none (NaN, and

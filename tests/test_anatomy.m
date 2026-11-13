@@ -107,10 +107,16 @@ end
 quiet(@() stage1_outputs(S, 'eloreta', 'alpha'));
 S0 = S;  S0.anatomy = '';
 verifyError(tc, @() quiet(@() stage1_outputs(S0, 'eloreta', 'alpha')), 'stage1_outputs:input');
-% the same head again: skipped; the shipped head in this folder: recomputed
+% the same head again: skipped; the shipped head in this folder: another
+% head, so the run stops (the outputs are kept), unless S.replace_outputs
 evalc('run_all(S);');
 verifyEqual(tc, summary(S.results).status, ["skipped (up to date)"; "skipped (up to date)"]);
 S.anatomy = '';
+err = caught(@() quiet(@() run_all(S)));
+verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
+verifySubstring(tc, err.message, 'head');
+verifyEqual(tc, summary(S.results).anatomy, ["copy"; "copy"]);
+S.replace_outputs = true;
 evalc('run_all(S);');
 verifyEqual(tc, summary(S.results).status, ["ok"; "ok"]);
 verifyEqual(tc, summary(S.results).anatomy, ["ICBM152 (shipped)"; "ICBM152 (shipped)"]);
@@ -133,6 +139,9 @@ verifyError(tc, @() get_anatomy(S, 'sub-patient01_task-rest_eeg.set'), 'get_anat
 S.anatomy_fallback = true;
 S.results = fullfile(tc.TestData.tmp, 'fallback');             % a copy of the shipped results
 copyfile(tc.TestData.S.results, S.results);
+err = caught(@() quiet(@() run_all(S)));                       % the control's outputs: another head
+verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
+S.replace_outputs = true;
 verifyWarning(tc, @() quiet(@() run_all(S)), 'run_all:anatomy_fallback');
 Q = summary(S.results);
 [~, i] = sort(Q.file);

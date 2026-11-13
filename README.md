@@ -226,11 +226,17 @@ addpath(pwd);  run_full_pipeline(settings_mystudy());
    statistics).
 
 Results that are already up to date are reused, so after an interruption
-or a change of settings the same command redoes only what is missing or
-changed. Up to date means made by the same code and settings from the
-same files (the content of every input file is hashed, the leadfield and
-the specparam optimiser included), with every output asked for (the
-region time series of `S.save_scouts` too). An error stops the run and
+the same command redoes only what is missing. Up to date means made by
+the same code and settings from the same files (the content of every
+input file is hashed, the leadfield and the specparam optimiser
+included), with every output asked for (the region time series of
+`S.save_scouts` too); outputs of an earlier version of the code are
+recomputed. Outputs made with other settings are never replaced
+silently: stage 1 stops (another configuration of stage 1 needs its own
+`S.results`), the states of other settings go to a run folder of their
+own (or, with the same `S.run_name`, stop), and the power spectra and the
+statistics stop (`S.analysis_name` writes a variant next to them;
+`S.replace_outputs = true` replaces them). An error stops the run and
 says how to resume:
 - `run_full_pipeline(S, 'from', 3)` restarts at stage 3;
 - `'to', 1` stops after stage 1;
@@ -259,8 +265,9 @@ row per recording, with:
 - the channels used, missing and flat;
 - the noisiest channel's SD ratio (above 10: check the cleaning);
 - `data_rank`: the number of independent signals left after cleaning
-  (each removed ICA component or interpolated channel lowers it; the
-  rounding of data saved as 32-bit floats is not counted);
+  and the average reference (each removed ICA component or interpolated
+  channel lowers it; the rounding of data saved as 32-bit floats is not
+  counted);
 - `measures_nan`: measures that could not be computed for that recording.
 
 **Stage 2 (power spectra).** In `results/PSD/<run>/`:
@@ -351,7 +358,7 @@ defaults, are in `docs/settings.md`.
 | `S.montages`, `S.atlases`, `S.inv` | `ASA_10-05_343`, `Desikan_Killiany_68`, `eloreta` | cap, atlas, inverse method |
 | `S.anatomy` | the shipped ICBM152 | another head, or one per subject (`docs/anatomy.md`) |
 | `S.bands` | alpha 7–13 Hz | any number of bands; `S.individual_bands = true` anchors their edges on each recording's alpha frequency, with the windows and filter of the band at 10 Hz in every recording (`docs/individual_alpha_frequency.md`) |
-| `S.conn`, `S.state_conn` | `plv`, `wpli`, `aec`; `wpli` | the measures, and the one clustered into states (dwPLI: its windows of 60 cycles of the band centre, half overlapping, not smoothed by default, `S.minTime_dwpli`) |
+| `S.conn`, `S.state_conn` | `plv`, `wpli`, `aec_orth`; `wpli` | the measures, and the one clustered into states (dwPLI: its windows of 60 cycles of the band centre, half overlapping, not smoothed by default, `S.minTime_dwpli`) |
 | `S.dwpli_epoch_cycles`, `S.dwpli_epoch_length` | 6 cycles, none | the epochs (trials) of dwPLI, in cycles of the band centre or in seconds; dwPLI's windows (60 cycles every 30 cycles) hold at least 10 of them (`docs/settings.md`) |
 | `S.window_cycles`, `S.window_overlap`; `S.aec_window`, `S.aec_step`; `S.measure_windows` | 6 cycles, 0.5; 6 s, 0.5 s; none | windows of the phase measures (`S.window_length` in s instead; 2 s is the recommended sensitivity analysis) and of AEC; `S.measure_windows`: other windows for one measure, e.g. `struct('wpli', struct('window_length', 2))` (`docs/static_mode.md`) |
 | `S.NCs`, `S.k_selection`, `S.k_fixed` | 3:7, `'stability'`, none | numbers of states tested, how one is chosen, or a fixed one (named as the rule in the stage-3 log) |
@@ -363,7 +370,8 @@ defaults, are in `docs/settings.md`.
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
 | `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `window_mean`; `global` | static connectivity: measures, matrices (`'window_mean'`: the mean of each measure's windows, also in a static-only run; `'full'`: each measure over the whole recording, recommended for phase measures (stage 4 warns once per run about their window mean); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
 | `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive) |
-| `S.run_name`, `S.parallel`, `S.max_workers` | none, on, 8 | name of the statistics' folder, parallel computing (at most the computer's workers) |
+| `S.run_name`, `S.analysis_name`, `S.replace_outputs` | none, none, `false` | name of the run folder of stages 3 and 4 and of the PSD folder; a variant of the statistics next to the existing ones (`Analysis_<name>`); outputs made with other settings are kept and the run stops, unless `S.replace_outputs = true` (one `S.results` folder per configuration of stage 1) |
+| `S.parallel`, `S.max_workers` | on, 8 | parallel computing (at most the computer's workers) |
 
 ## 6. Outputs
 
@@ -371,8 +379,14 @@ Everything is written to `results/`:
 - stage 1: `Connectivity/cmats/<recording>/` and `stage1_summary.csv`;
 - power spectra: `PSD/<run>/`;
 - stage 3: `Connectivity/BNS analysis/<run>/Results/`;
-- stage 4: `.../<run>/Analysis/`;
+- stage 4: `.../<run>/Analysis/` (`Analysis_<name>/` with
+  `S.analysis_name`);
 - a static-only run: `Statistics/<run>/`.
+
+Outputs made with other settings are kept: a run that would replace them
+stops and names the settings that differ (`S.analysis_name` for a variant
+of the statistics, another `S.results` folder for another configuration of
+stage 1, or `S.replace_outputs = true`).
 
 `provenance_*.mat` and `logs/` record the settings, toolbox versions and
 summaries. Every file is described in `docs/outputs.md`, with
@@ -383,7 +397,12 @@ sites: maps, backfit and coverage, no window-by-window comparison).
 ## 7. Limits
 
 - **Cleaned data only.** There is no artefact removal: the data are
-  average-referenced and flat channels are left out.
+  average-referenced and flat channels are left out. Stretches removed by
+  the cleaning must be marked by boundary events (`S.boundary_events`):
+  joins without them are invisible, and the filters and the Hilbert
+  transform run across them. Bands above about 30 Hz depend on the
+  low-pass filter of the cleaning and on muscle activity, which the
+  pipeline does not check.
 - **Template head by default.** Everyone gets the ICBM152 head, cortex and
   electrode positions; this is not suitable for children. Individual heads
   from T1 MRIs are possible, with template electrode positions carried to
@@ -402,10 +421,31 @@ sites: maps, backfit and coverage, no window-by-window comparison).
     above the number of regions, and are NaN otherwise. Such recordings
     are left out of that measure's tests and group-matrix figures (the
     sample sizes are in the tables and the figure titles).
+- **Filters and windows.** Neighbouring bands share an edge, and their
+  filters overlap near it (theta 4–7 Hz and alpha 7–13 Hz both pass
+  frequencies near 7 Hz): when one group's alpha is slower, part of it
+  falls in theta (individual bands, `S.individual_bands`, follow each
+  recording's alpha). With `S.filter_transition = 'window'` the window
+  settings also set every band-pass filter, so a run with other windows
+  changes the filters of every measure, AEC and dwPLI too. `S.minTime`
+  counts windows, so its length in seconds differs between bands and
+  measures, and AEC's windows (6 s every 0.5 s in every band) overlap by
+  92%: dwell times and switches are not comparable between measures.
+  dwPLI's trials are consecutive epochs: with a very sharp spectral peak
+  (under about 1 Hz wide) its debiasing leaves a positive bias, which a
+  group with sharper peaks would show as coupling (`docs/settings.md`,
+  `dwpli_epoch_cycles`).
 - **States are always found.** A number of states is chosen even when
   there are no clusters, so read the stability, surrogate and continuum
   tests first. Reproducible states can still be a partition of a
-  continuum.
+  continuum. Only `S.state_conn` is clustered: the states of another
+  measure need their own run of stages 3 and 4. Coverage sums to 1 over
+  the states, so its group effects are not independent across states.
+- **Signed measures.** AEC and dwPLI can be negative. The graph and
+  language features use the positive part of each matrix; the laterality
+  of a near-empty network swings between −1 and 1. The coefficients of
+  variation use the absolute mean, and those of a measure or index
+  centred on 0 (dwPLI's `cv_conn`, the laterality's) are not tested.
 - **Sequences of overlapping windows.** The windows overlap by half, so a
   state's run of one or two windows is in part the overlap, and the
   memory and dwell times of the raw labels reflect the overlap as well as
@@ -431,18 +471,40 @@ sites: maps, backfit and coverage, no window-by-window comparison).
     independent families; the families of a run share recordings and
     measures, so report the number of families F and selected R
     (`families.csv`) with the results.
+  - That adjustment covers the families of one call of
+    `run_statistics`: a run per state measure is a universe of its own,
+    and the static families are tested again in each (with other F and
+    R, so other `p_bb`: report those of one run). Band power and the
+    spectral profile tested in stage 4 (families `power`, `spectral`)
+    are adjusted apart from the PSD analysis, which tests band power
+    too: the same question under two adjustments, so name the one
+    reported.
   - Exploratory, outside that adjustment: the NBS (`p_both` is corrected
     over the edges of one comparison only: 30 NBS at 0.05 give about 1.5
     false components; `q_run`, Benjamini–Hochberg over the components of
     every NBS of the run, in each `NBS_<matrix>.csv` and
-    `NBS/components.csv`), the network enrichment, and the q of the PSD
-    clusters (Benjamini–Hochberg over cluster p, without a stated
-    guarantee).
+    `NBS/components.csv`) and the network enrichment. The PSD clusters
+    are decided like the other tests, in the adjustment over families
+    (`cluster_p_bb`); their Benjamini–Hochberg `cluster_q` is descriptive.
+  - The permutation p values have a floor of 1/(`S.n_perm` + 1): with
+    fewer than about 10 permutations beyond a family's threshold the log
+    warns that the decision rests on few permutations (`resolution_note`).
+  - Recordings left out (a failed recording, no alpha peak with
+    `S.iaf.no_peak = 'exclude'`, an aperiodic fit or alpha peak missing in
+    the PSD) are counted per group in the log, with a warning when the
+    groups lose different shares (Fisher's exact test, p < 0.05): the
+    groups then differ in who is analysed.
   - The global family's Strength, ClustCoeff and CPL can be close to
     copies of each other in dense weighted matrices: the family is then
     nearly one feature.
   - The split-half reliability compares interleaved blocks of one session:
     an upper bound of test-retest reliability.
+- **Running.** There is no file locking: two MATLAB sessions must not
+  write to the same `S.results` at once (the stage 1 summary, the PSD
+  spectra and the stage 3 caches are rewritten). The PSD analysis
+  computes its sources from `S`: run it with the settings of stage 1. In
+  a run with several inverse methods, one that fails fails the recording
+  for all of them.
 - **Not for** MEG, intracranial or task data analysed as events.
 
 ## 8. Tests and validation
@@ -505,7 +567,7 @@ Cite EEGSourceStates as given in `CITATION.cff` (on GitHub: "Cite this
 repository"):
 
 > Aubonnet R (2026). *EEGSourceStates: EEG source connectivity and brain network
-> states.* Version 1.3.0, MATLAB software.
+> states.* Version 1.4.0, MATLAB software.
 > <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
 
 Please also cite:

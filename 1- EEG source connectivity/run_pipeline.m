@@ -24,11 +24,14 @@ function qc = run_pipeline(sub, data_path, path_to_save, S)
 %   alone would hold few or none of a long window, such as AEC's or
 %   dwPLI's).
 %   qc: one row of the stage 1 summary (run_all writes them to stage1_summary.csv).
-%   Its data_rank is the number of independent signals in the channels used
-%   (data_rank, below): ICA components removed, or interpolated channels,
-%   lower it; below S.min_channels a warning. Reused outputs without it
-%   (made by equivalent code, equivalent_code.txt) get it once: the
-%   recording is read again, nothing is recomputed. Its anatomy is the head model used
+%   Its data_rank is the number of independent signals in the channels used,
+%   after the average reference (data_rank, below): ICA components removed,
+%   or interpolated channels, lower it; below S.min_channels a warning.
+%   Reused outputs without it (made by equivalent code, equivalent_code.txt)
+%   get it once: the recording is read again, nothing is recomputed.
+%   Outputs of versions before 1.4.0 keep the rank they stored, taken
+%   before the average reference (one more for a recording that was not
+%   average-referenced). Its anatomy is the head model used
 %   (get_anatomy: the shipped ICBM152, the folder S.anatomy, or the
 %   subject's folder with S.anatomy_individual; info.anatomy in the
 %   outputs): another head is part of the outputs' input key, so outputs
@@ -103,6 +106,7 @@ for m = 1:numel(S.montages)
         A = get_anatomy(S_ma, sub);                   % the head: shipped ICBM152, S.anatomy or the subject's
         qc.anatomy = string(A.name);
         key = @(inv, band) settings_key(S_ma, '', inv, band);
+        settings_of = @(inv, band) key_settings(S_ma, inv, band);   % stored, compared by run_all
         accepted = @(inv, band) accepted_keys(S_ma, inv, band);   % key, or that of equivalent code
         % individual alpha frequency of this recording (only for bands
         % anchored on it): a recording without one has no output for those
@@ -164,6 +168,12 @@ for m = 1:numel(S.montages)
         [ftHeadmodel, ftLeadfield] = get_ftHeadmodel_and_ftLeadfield(montage, atlas, S, A);
         C = load(A.cortex, 'VertNormals');
         VertNormals = C.VertNormals;
+        nn = vecnorm(VertNormals, 2, 2);               % a lead field of three orientations is projected on
+        if any(abs(nn - 1) > 1e-6)                     % them: a normal of another length would scale its source
+            warning('run_pipeline:normals', '%s: %d normals of %s not of unit length (%.3g to %.3g): normalised', ...
+                sub_name, nnz(abs(nn - 1) > 1e-6), A.cortex, min(nn), max(nn));
+            VertNormals = VertNormals ./ nn;
+        end
 
         %% load the EEG data, keep the montage's channels, without the flat ones
         [X, labels, idx, rep, eeg, flat_labels, sd] = channels_used(fullfile(data_path, sub), ftElec, S);
@@ -329,6 +339,7 @@ for m = 1:numel(S.montages)
                 info.file = eeg.info;
                 info.piece_onset_s = onset;               % time of each piece's first sample in the recording
                 info.settings_key = key(S.inv{iv}, S.bands(b).name);   % stage 1 settings of this output
+                info.settings = settings_of(S.inv{iv}, S.bands(b).name); % ... and the settings themselves
                 info.input_key = input_key;               % the recording's files
                 info.filter_transition_hz = tran;
                 for k = 1:numel(info.windows)             % window centres in seconds of the recording
@@ -406,15 +417,16 @@ end
 end
 
 function r = data_rank(X)
-% the number of independent signals in the channels used, before the
-% average reference (which removes one more, unless the recording is
-% already average-referenced), by connectivity.signal_rank (MNE-Python's
+% the number of independent signals in the channels used, after the
+% average reference (as the inverse solutions see them: the reference
+% removes one, unless the recording is already average-referenced), by
+% connectivity.signal_rank (MNE-Python's
 % rank with tol = 'float32': the rounding of data stored as 32-bit floats
 % does not count). Each ICA component removed, each interpolated channel
 % (and each pair of bridged channels) lowers it by one. Data stored as
 % 16-bit integers (EDF) are rounded above this limit: a file cleaned and
 % then saved as EDF has the rank of its number of channels
-r = connectivity.signal_rank(X);
+r = connectivity.signal_rank(X - mean(X, 1));
 end
 
 function warn_rank(sub_name, r, n, min_channels)
@@ -483,4 +495,8 @@ end
 
 function keys = accepted_keys(S, inv, band)
 [~, ~, keys] = settings_key(S, '', inv, band);
+end
+
+function V = key_settings(S, inv, band)
+[~, ~, ~, V] = settings_key(S, '', inv, band);
 end

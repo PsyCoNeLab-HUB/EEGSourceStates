@@ -24,7 +24,8 @@ function S = pipeline_settings()
 S.root      = fileparts(mfilename('fullpath'));
 project     = fileparts(S.root);                       % folder holding Datasets/ and Toolboxes/
 S.toolboxes = fullfile(project, 'Toolboxes');
-S.results   = fullfile(S.root, 'results');             % outputs of every stage
+S.results   = fullfile(S.root, 'results');             % outputs of every stage (a study: a folder outside the
+                                                       % code, one per configuration of stage 1)
 
 %% Recordings (stage 1)
 % The recordings must be cleaned before (artefacts removed or corrected, bad
@@ -36,7 +37,8 @@ S.file_pattern  = {'*.set', '*.edf', '*.bdf', '*.vhdr'};   % EDIT: one or more p
                                         % ...); a pattern may name subfolders, e.g. 'sub-*/eeg/*_eeg.set' (BIDS)
                                         % or '**/*.vhdr'
 S.id_regexp     = '^([^_]+)';           % EDIT: subject ID = first token of the file name without extension
-                                        % (sub-01_task-rest_eeg -> sub-01); whole name when it does not match.
+                                        % (sub-01_task-rest_eeg -> sub-01); whole name when it does not match;
+                                        % IDs with an underscore (GROUP_001_eyes-open): '^([^_]+_[^_]+)'.
                                         % Each recording needs its own ID (stage 1 stops otherwise): BIDS with
                                         % sessions, '^(sub-[^_]+_ses-[^_]+)' (sub-01_ses-1, one table row per
                                         % session), or one session per run (file_pattern 'sub-*/ses-1/eeg/*.set')
@@ -127,7 +129,7 @@ S.window_overlap = 0.5;         % overlap of the phase windows: 50%
 S.aec_window    = 6;            % s, AEC windows (O'Neill et al. 2017) ...
 S.aec_step      = 0.5;          % s, ... every 0.5 s
 S.measure_windows = struct();   % windows of one measure instead of the common ones above, e.g.
-                                % struct('wpli', struct('window_length', 2), 'aec', struct('aec_window', 10, 'aec_step', 1));
+                                % struct('wpli', struct('window_length', 2), 'aec_orth', struct('aec_window', 10, 'aec_step', 1));
                                 % phase measures: window_cycles, window_length, window_overlap; AEC: aec_window, aec_step
                                 % (the band-pass filter's 'window' rule keeps the common windows)
 S.dwpli_epoch_cycles = 6;       % dwPLI's epochs (its trials): 6 cycles of the band centre ...
@@ -135,8 +137,10 @@ S.dwpli_epoch_length = [];      % ... or a fixed length in s for every band
                                 % dwPLI's windows are its own (at least 10 epochs each): 60 cycles of the
                                 % band centre every 30 cycles (10 epochs of 6 cycles: 6 s in alpha; 10
                                 % epochs when 60 cycles hold fewer), or S.measure_windows.dwpli
-S.conn          = {'plv', 'wpli', 'aec'};   % order of cmats{}; also available:
-%   'pli', 'ciplv' (corrected imaginary PLV), 'aec_orth' (pairwise orthogonalised AEC),
+S.conn          = {'plv', 'wpli', 'aec_orth'};   % order of cmats{}; 'aec_orth': AEC after pairwise
+%   orthogonalisation (zero-lag leakage removed); also available: 'aec' (plain AEC, like 'plv'
+%   dominated by leakage between neighbouring regions: a warning when tested), 'pli', 'ciplv'
+%   (corrected imaginary PLV),
 %   'aec_symorth', 'plv_symorth' (symmetric orthogonalisation; needs fewer ROIs than channels),
 %   'dwpli' (debiased wPLI of Vinck et al. 2011, by FieldTrip, epochs as trials; estimates the
 %   squared wPLI, can be negative)
@@ -146,6 +150,15 @@ S.dynamic       = true;         % windows and brain network states (stages 1 to 
 S.save_scouts   = true;
 S.parallel      = true;         % parfor over recordings / numbers of states when the
 S.max_workers   = 8;            % Parallel Computing Toolbox is present
+S.run_name      = '';           % name of the run folder of the states and statistics (stages 3 and 4,
+                                % results/Connectivity/BNS analysis/<run_name>/) and of the PSD folder
+                                % (results/PSD/<run_name>/); '' = named from the settings of the states
+S.analysis_name = '';           % a variant of the statistics (stages 2 and 4) on the same matrices and
+                                % states, e.g. other covariates: written next to the main one
+                                % (Analysis_<analysis_name>/, PSD/<run>_<analysis_name>/); '' = none
+S.replace_outputs = false;      % outputs made with other settings in the same folders stop the run, with the
+                                % settings that differ (one S.results per configuration of stage 1);
+                                % true = replace them
 
 %% Subjects and groups (stages 3 and 4)
 S.subs_info     = fullfile(S.data, 'participants.tsv');   % EDIT: subject table, .csv, .tsv or .xlsx

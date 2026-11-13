@@ -20,7 +20,9 @@ function report = check_subject_table(S, sizes)
 %   row (with examples of both kinds of ID, to fix S.id_regexp or
 %   S.id_column); S.group_column not a column; no recording in S.groups;
 %   a column of a comparison condition or of a covariate (S.covariates,
-%   S.correlations) not in the table. Otherwise a short summary.
+%   S.correlations) not in the table; a correlation set whose regular
+%   expression matches no numeric column. Otherwise a short summary, with
+%   the columns of every correlation set.
 %   Without a subject table (S.subs_info empty) only a note: the groups then
 %   come from the start of the IDs (S.group_column = ''). Without recordings
 %   in S.data, the recordings of stage1_summary.csv are checked; without
@@ -123,6 +125,32 @@ bad = setdiff(setdiff(need, cols), made);
 if ~isempty(bad)
     error('check_subject_table:column', 'Covariate(s) %s not in the subject table (S.covariates, S.correlations)', ...
         strjoin(bad, ', '));
+end
+% every correlation set (and covariate set with its own columns) matches
+% at least one numeric column of the table: a set that matches none would
+% not be tested at all (a typo in its regular expression)
+named = [string(S.id_column), string(S.group_column)];
+sets = struct('name', {}, 'columns', {}, 'covariates', {});
+for k = 1:numel(S.correlations)
+    sets(end + 1) = struct('name', S.correlations(k).name, 'columns', S.correlations(k).columns, ...
+        'covariates', {S.correlations(k).covariates}); %#ok<AGROW>
+end
+for k = 1:numel(S.covariate_sets)
+    if isfield(S.covariate_sets(k), 'columns') && ~isempty(S.covariate_sets(k).columns)
+        sets(end + 1) = struct('name', S.covariate_sets(k).name, 'columns', S.covariate_sets(k).columns, ...
+            'covariates', {S.covariate_sets(k).covariates}); %#ok<AGROW>
+    end
+end
+for k = 1:numel(sets)
+    sc = string(cols(~cellfun(@isempty, regexp(cols, sets(k).columns, 'once'))));
+    sc = setdiff(sc, [string(sets(k).covariates), named], 'stable');
+    sc = sc(arrayfun(@(v) isnumeric(T.(v)) || islogical(T.(v)), sc));
+    if isempty(sc)
+        error('check_subject_table:correlations', ['Correlation set %s: no numeric column of the subject table ' ...
+            'matches ''%s'' (a typo would leave the set untested). Numeric columns: %s'], sets(k).name, ...
+            sets(k).columns, some(string(cols(cellfun(@(v) isnumeric(T.(v)), cols)))));
+    end
+    fprintf('  correlation set %s: %d column(s): %s\n', sets(k).name, numel(sc), some(sc));
 end
 for k = 1:numel(S.covariate_sets)                 % a set with an absent column is skipped (with a message)
     bad = setdiff(setdiff(S.covariate_sets(k).covariates, cols), made);

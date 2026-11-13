@@ -28,7 +28,7 @@ nodes = load_network_table(S, R.results.roi_labels);
 P = table();
 if isempty(nodes), return; end
 n = size(M, 1);
-out = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', tag);
+out = fullfile(analysis_dir(S), 'Network visualization', tag);
 if ~isfolder(out), mkdir(out); end
 rs = RandStream('mrg32k3a', 'Seed', S.seed);
 has_xyz = all(ismember({'x_mni', 'y_mni', 'z_mni'}, nodes.Properties.VariableNames));

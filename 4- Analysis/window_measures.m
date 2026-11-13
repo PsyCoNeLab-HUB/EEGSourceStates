@@ -89,7 +89,7 @@ if isfile(x)
 end
 [P, BS, BR] = window_measures_summary(R, K, S.network_tests.min_windows);
 P = [table(string(ids(:)), 'VariableNames', {'id'}), P];
-out = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 if ~isfolder(out), mkdir(out); end
 writetable(P, fullfile(out, 'window_measures.csv'));
 if height(BS)
@@ -190,7 +190,7 @@ end
 function state_region_figure(S, A, roi, K, tag)
 % the z of every region's power in each state (A: the "all" rows of BR)
 % on the cortex: one row per state, seen from the left, above and right
-out = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', tag);
+out = fullfile(analysis_dir(S), 'Network visualization', tag);
 if ~isfolder(out), mkdir(out); end
 geo = cortex_geometry(S, struct('level', 'source', 'units', {cellstr(roi')}));
 views = {'left lateral', 'dorsal', 'right lateral'};

@@ -7,7 +7,7 @@
 |---|---|---|
 | 1 | `Connectivity/cmats/<recording>/cmats_<inv>_<cap>_<atlas>_<band>.mat` | `cmats{k}`: windows × regions × regions for each measure; `info`: windows (samples, times), channels, regions, file details (`info.file`: units of the file's EEG channels `unit`, factors to µV `unit_scale`, seconds removed `nan_s`, `flat_s`, `bad_s`), `info.not_computed` (each measure that could not be computed for this recording, NaN in its matrices, and why) |
 | 1 | `.../static_cmats_*.mat` | `static_cmats` (mean of the windows; empty without windows), `static_full_cmats` (whole recording), `static_power` (band power of each region: the mean of the squared envelope \|z\|², which is twice the variance of the band-passed signal; in the units of the inverse solution, from data in µV), `static_halves` and `static_power_halves` (the same on the odd and on the even blocks, for the split-half reliability; NaN for a half without samples, and dwPLI NaN in a half of fewer than 10 of its epochs); with windows, `static_halves_window` (the window mean on each half: the windows wholly inside its blocks, each measure in blocks of `static_halves_block` s, max(`S.reliability_block`, 3 × its window)) |
-| 1 | `Connectivity/Scouts time-series/`, `stage1_summary.csv` | region time series and operator; one row per recording (rate, duration, channels, flat channels, data rank, head model (`anatomy`), cuts, seconds of the analysed segment removed as non-finite, flat or marked bad by events (`nan_removed_s`, `flat_removed_s`, `bad_removed_s`), the unit of the EEG channels in the file (`unit`), windows, errors, the measures that could not be computed and are NaN (`measures_nan`); with individual bands its IAF, the checks, flags and the bands left out). `analysed_s`, `n_pieces` and `n_windows` are those of the band with the least data (each output's `info` has its own band's); `n_windows` counts the windows of the state measure (`S.state_conn`), other measures have their own (`info.windows`) |
+| 1 | `Connectivity/Scouts time-series/`, `stage1_summary.csv` | region time series and operator; one row per recording (rate, duration, channels, flat channels, data rank, head model (`anatomy`), cuts, seconds of the analysed segment removed as non-finite, flat or marked bad by events (`nan_removed_s`, `flat_removed_s`, `bad_removed_s`), the unit of the EEG channels in the file (`unit`), windows, errors, the measures that could not be computed and are NaN (`measures_nan`); with individual bands its IAF, the checks, flags and the bands left out). `analysed_s`, `n_pieces` and `n_windows` are those of the band with the least data (each output's `info` has its own band's); `n_windows` counts the windows of the state measure (`S.state_conn`) of the run that made the outputs (a later run that reuses them with another state measure keeps that count), other measures have their own (`info.windows`) |
 | 1 | `Connectivity/iaf.csv` (individual bands only) | the IAF of each recording, by subject ID (also joined to the subject table: columns `IAF`, `IAF_PAF`, ...) |
 | 4 | `Connectivity/spectral_profile.csv`, `Connectivity/spectral_profile/` (`S.spectral_profile`) | the spectral measures of each recording, by subject ID (also joined to the subject table: columns `alpha_pw_post`, `exponent_all`, ...); each recording's spectra and specparam fits, with their key |
 | 2 | `PSD/<run_name or main>/` (`PSD/spectra/`: the spectra kept with their keys) | `recordings.csv`, `values_<level>_<measure>.csv`, `psd_values.mat`, `Statistical analysis/` (`summary.csv`, `families.csv`, `clusters.csv`, `<level>/<family>_group_comparison.csv`, `_correlations.csv`), `region_power_check.csv`, `vertex_values_<inverse>.mat`, `figures/` (spectra, box plots, scalp and cortex maps, clusters, the region check, the maps of every source's power), `psd_log.txt`, `provenance_psd.mat` (`docs/psd.md`) |
@@ -65,6 +65,9 @@ Every random step is seeded (`S.seed`; per-subject draws from the subject's
 ID, so adding a recording does not change the others); parallel and serial
 runs give the same results up to floating-point rounding; each stage saves
 its settings, the toolbox versions and a summary (`provenance_*.mat`).
+The keys hold the code and the toolboxes but not the MATLAB release or
+its numerical libraries: outputs made under another release are reused,
+and the tests pass on R2024b and R2026a.
 Re-running is safe: stage 1 recomputes a recording when the recording
 (with its .fdt/.eeg/.vmrk files), a stage 1 setting or the stage 1 code
 changed, and skips it otherwise; stages 3 and 4 use the recordings of
@@ -80,3 +83,23 @@ clustering code that clusters the same (a comment, for instance),
 `3- Dynamic connectivity/fun/Clustering/equivalent_code.txt` does the same
 for cached clusterings, with the stability, surrogate and continuum tests
 cached with them (each file says how).
+
+Outputs made with other settings are never replaced silently. Stage 1
+stops when a recording's outputs in `S.results` were made with other
+settings (a measure, the windows, the inverse, the head, ...; a change to
+or from a default value counts too; outputs of another version of the
+code or of the toolboxes, with the same settings, are recomputed as
+before, and outputs of a version before 1.4.0, which stored no settings,
+are recomputed with a warning): use one results folder (`S.results`) per
+configuration of stage 1. A run with windows also stops before replacing
+the outputs of a static-only run in the same folder. The PSD analysis, stage 3
+with a `S.run_name`, and stage 4 store their settings with their outputs
+(`provenance_*.mat`) and stop, naming the settings that differ, before
+replacing outputs made with others. A variant of the statistics on the
+same states and matrices (other covariates, comparisons or correlation
+sets) goes next to them with `S.analysis_name` (`<run>/Analysis_<name>/`,
+`Statistics/<run>_<name>/`, `PSD/<run>_<name>/`); `S.replace_outputs =
+true` replaces them instead. A run again with the same settings replaces
+its own outputs, as before. Stage 4 also stops when the states it would
+test were made with other state settings than those of `S` (the run
+folder of `S.run_name` holds another clustering).

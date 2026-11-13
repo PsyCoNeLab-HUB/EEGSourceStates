@@ -151,6 +151,8 @@ bad = fullfile(tempdir, 'network_table_without_labels.csv');
 writetable(table(["a"; "b"], [1; 2], 'VariableNames', {'name', 'x'}), bad);
 c2 = onCleanup(@() delete(bad));
 S.network_table = bad;  S.static_families = {'global'};
+verifyError(tc, @() run_quietly(S, 'from', last_stage(S)), 'run_full_pipeline:stage');   % other settings: kept
+S.replace_outputs = true;                          % (or S.analysis_name: next to them)
 log = evalc(sprintf('run_full_pipeline(S, ''from'', %d);', last_stage(S)));
 verifySubstring(tc, log, 'Done with errors');
 verifySubstring(tc, log, 'WITH 1 FAILURE(S)');

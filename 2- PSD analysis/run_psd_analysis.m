@@ -51,8 +51,9 @@ function failures = run_psd_analysis(S)
 %      Benjamini-Bogomolov (family_adjust: p_bb, significant); with
 %      S.psd.cluster, a cluster
 %      test over neighbouring channels or regions on the same permutations
-%      (cluster_perm_test, psd_adjacency; cluster_p, then Benjamini-
-%      Hochberg over all clusters of the PSD: cluster_q, cluster_significant).
+%      (cluster_perm_test, psd_adjacency; cluster_p, decided in the
+%      selected families: cluster_p_bb, cluster_significant; cluster_q,
+%      Benjamini-Hochberg over all clusters, a description).
 %   4. Figures (psd_figures, S.figures): group spectra (absolute and above
 %      the 1/f fit), box plots of the measures averaged over channels or
 %      regions, scalp and cortex maps of g (or r) with the
@@ -66,7 +67,10 @@ function failures = run_psd_analysis(S)
 %   6. The power of every source of the cortex (psd_vertex_maps, with
 %      S.psd.vertex_maps): values, group means and g (r) per band on the
 %      cortex, LORETA-style; descriptive, not tested.
-%   Outputs in results/PSD/<S.run_name, or main>/:
+%   Outputs in results/PSD/<S.run_name, or main>/ (psd_dir; with
+%   S.analysis_name, <S.run_name, or main>_<S.analysis_name>/). A run again
+%   replaces the outputs of the same settings; outputs made with other
+%   settings stop the run (guard_outputs), unless S.replace_outputs = true:
 %     psd_log.txt, provenance_psd.mat    the log, the settings and versions
 %     failures.csv                       the steps that failed (none: no file)
 %     recordings.csv                     each recording: what was analysed,
@@ -93,10 +97,18 @@ addpath(fileparts(here));
 if nargin < 1, S = []; end
 S = setup_toolboxes(stage_settings(S, 'run_psd_analysis'));
 o = S.psd;
-name = 'main';
-if isfield(S, 'run_name') && ~isempty(S.run_name), name = char(S.run_name); end
-out = fullfile(S.results, 'PSD', name);
-if isfolder(out), rmdir(out, 's'); end              % a new run: nothing of the earlier one kept
+out = psd_dir(S);
+if isfolder(out)                                    % a run again: nothing of the earlier one kept, unless it
+    prov = fullfile(out, 'provenance_psd.mat');     % was made with other settings (then the run stops)
+    if isfile(prov)
+        w = load(prov, 'provenance');
+        old = w.provenance.settings;
+        if isfield(w.provenance, 'snapshot'), old = w.provenance.snapshot; else, old = psd_snapshot(old); end
+        guard_outputs(S, out, old, psd_snapshot(S), ['Set S.analysis_name to write the new ' ...
+            'analysis next to it (results/PSD/<run>_<analysis_name>).']);
+    end
+    rmdir(out, 's');
+end
 mkdir(out);
 diary(fullfile(out, 'psd_log.txt'));
 stop_diary = onCleanup(@() diary('off'));
@@ -144,7 +156,7 @@ if ~isempty(failures)
         fullfile(out, 'failures.csv'));
 end
 provenance = struct('stage', 2, 'date', char(datetime('now')), 'settings', S, ...
-    'recordings', {stems}, 'families', stats.families, 'summary', stats.summary, ...
+    'snapshot', psd_snapshot(S), 'recordings', {stems}, 'families', stats.families, 'summary', stats.summary, ...
     'failures', failures);
 save(fullfile(out, 'provenance_psd.mat'), 'provenance');
 if isempty(failures)
@@ -155,6 +167,54 @@ else
     fprintf(2, '  %s: %s\n', failures');
     fprintf('Outputs: %s\n', out);
 end
+end
+
+function alpha_missing(S, names, share, name, level)
+% the share of a recording's channels or regions without an alpha peak
+% (alpha_frequency NaN there), per group: median, and a rank-sum test
+% between each two groups (a warning when p < 0.05)
+try
+    [~, grp] = get_subject_groups(S, names);
+catch
+    return
+end
+parts = strings(1, numel(S.groups));
+for g = 1:numel(S.groups)
+    parts(g) = sprintf('%s median %.0f%% (%d recordings)', S.groups{g}, 100 * median(share(grp == g), 'omitnan'), ...
+        nnz(grp == g));
+end
+fprintf('%s: %s without an alpha peak (alpha_frequency NaN), per recording: %s\n', name, unit_word(level), ...
+    strjoin(parts, ', '));
+for a = 1:numel(S.groups) - 1
+    for b = a + 1:numel(S.groups)
+        x = share(grp == a);  y = share(grp == b);
+        x = x(~isnan(x));  y = y(~isnan(y));
+        if numel(x) < 2 || numel(y) < 2, continue; end
+        p = ranksum(x, y);
+        if p < 0.05
+            warning('psd:alpha_missing', ['%s: %s and %s differ in the share of %s without an alpha peak ' ...
+                '(rank-sum p = %.3g): alpha_frequency compares the %s with a peak, a selected sample that ' ...
+                'differs between the groups (recordings.csv: alpha_peak_share_%s)'], name, S.groups{a}, ...
+                S.groups{b}, unit_word(level), p, unit_word(level), name);
+        end
+    end
+end
+end
+
+function V = psd_snapshot(S)
+% the settings that shape the outputs of the PSD analysis (settings_snapshot):
+% how the recordings are read and their sources computed, S.psd and S.iaf,
+% the subject table, groups and tests; not the connectivity, states or
+% stage 4 settings, which change nothing here
+keep = {'file_pattern', 'id_regexp', 'srate', 'resample', 'core_start', 'core_duration', 'boundary_events', ...
+    'bad_events', 'drop_flat_channels', 'channel_subset', 'min_channels', 'montages', 'atlases', 'inv', ...
+    'eloreta_lambda', 'lcmv_lambda', 'lcmv_kappa', 'wmne', 'orientation', 'scout_function', 'anatomy', ...
+    'anatomy_individual', 'anatomy_fallback', 'iaf', 'psd', 'subs_info', 'id_column', 'group_column', 'groups', ...
+    'group_files', 'comparisons', 'covariates', 'categorical_covariates', 'correlations', 'correlation_type', ...
+    'correlation_test', 'covariate_sets', 'n_perm', 'alpha', 'seed'};
+V = settings_snapshot(S);
+V = rmfield(V, setdiff(fieldnames(V), keep));
+if isfield(V, 'psd') && isfield(V.psd, 'run'), V.psd = rmfield(V.psd, 'run'); end   % only run_full_pipeline's switch
 end
 
 function failures = note_failure(failures, what, err, stop)
@@ -330,6 +390,23 @@ for k = 1:numel(L)                                   % fit quality, alpha peaks,
         warning('psd:rising', ['%s: %d %s in %d recording(s) have a spectrum that rises over the fit range ' ...
             '(a negative exponent; recordings.csv: rising_%s), usually an artefact such as muscle activity'], ...
             L(k).name, sum(u, 'omitnan'), unit_word(L(k).level), nnz(u > 0), L(k).name);
+    end
+end
+% who is lost, per group: recordings without an IAF (bands anchored on it
+% NaN), and the channels or regions without an alpha peak (alpha_frequency
+% then NaN there: a selected sample, which can differ between groups)
+anchored = false;
+for b = 1:numel(o.bands)
+    [~, ~, a] = band_edges(o.bands(b), 10, S.iaf);
+    anchored = anchored || a;
+end
+if anchored && strcmp(S.iaf.no_peak, 'exclude')
+    group_counts(S, stems, isnan(Q.iaf) & Q.status == "ok", ...
+        'PSD: no individual alpha frequency (bands anchored on it NaN, S.iaf.no_peak = ''exclude'')');
+end
+if ismember('alpha_frequency', o.measures)
+    for k = 1:numel(L)
+        alpha_missing(S, stems(L(k).rec), 1 - mean(L(k).M.alpha_peak, 2), L(k).name, L(k).level);
     end
 end
 if ismember('periodic', o.measures)                  % bands whose periodic power starts near the fit's start

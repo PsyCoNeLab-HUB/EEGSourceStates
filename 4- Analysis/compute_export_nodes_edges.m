@@ -6,8 +6,8 @@ function compute_export_nodes_edges(S, tag)
 %     CAT_IC_states_<kk>_<tag>.edge           state map
 %     CAT_IC_states_<kk>_strength_<tag>.node  coordinates (MNI), colour =
 %       Yeo-7 network, size = node strength (S.network_table)
-%   for the state maps (kept_maps), as *_meanwPLI_*, the mean
-%   connectivity of each state's windows and, as *_deviation_*, that mean
+%   for the state maps (kept_maps), as *_mean<measure>_* (e.g. _meanwpli_),
+%   the mean connectivity of each state's windows (S.state_conn) and, as *_deviation_*, that mean
 %   minus the mean of all windows (state_deviation_maps: signed, what is
 %   specific to the state; its node size is the summed absolute weight).
 %   Figures of the same maps: plot_state_networks. Details: the top 5%
@@ -21,9 +21,9 @@ R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'resul
 results = R.results;
 nodes = load_network_table(S, results.roi_labels);
 if isempty(nodes), return; end
-base = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', tag);
+base = fullfile(analysis_dir(S), 'Network visualization', tag);
 sets = {'No thresholding', 1; 'Top 5percent edges', 0.05};
-maps = {'', results.kept_maps, 'positive'; '_meanwPLI', results.mean_wpli_maps, 'positive'; ...
+maps = {'', results.kept_maps, 'positive'; ['_mean' S.conn{S.co}], results.mean_wpli_maps, 'positive'; ...
         '_deviation', state_deviation_maps(results), 'absolute'};
 for k = 1:size(sets, 1)
     out = fullfile(base, sets{k, 1});

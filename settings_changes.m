@@ -1,0 +1,51 @@
+function d = settings_changes(A, B, prefix)
+%SETTINGS_CHANGES The settings that differ between two runs.
+%   d = settings_changes(A, B): names of the fields whose values differ
+%   (cell of char; fields of nested structs as 'psd.n_perm'), for two
+%   structs of settings (settings_snapshot, states_settings, or the
+%   settings part of a stage 1 key), A the earlier run's. Some settings are
+%   left out of these structs when they have their default value (the
+%   scout function 'mean', an empty S.k_fixed, ...: omitted_defaults
+%   below): when only one of the two has such a field, it is compared with
+%   that default. Any other field that only one of the two has is not
+%   counted: a setting added by a later version takes its default, which
+%   is what the earlier version did. S.measure_windows is compared as a
+%   whole (its fields are measures). Empty values ([], '', {}) are equal.
+if nargin < 3, prefix = ''; end
+d = cell(1, 0);
+omitted = omitted_defaults();
+f = union(fieldnames(A), fieldnames(B), 'stable');
+for i = 1:numel(f)
+    name = [prefix f{i}];
+    inA = isfield(A, f{i});
+    inB = isfield(B, f{i});
+    if inA && inB
+        a = A.(f{i});
+        b = B.(f{i});
+    elseif isempty(prefix) && isfield(omitted, f{i})   % left out with its default value
+        if inA, a = A.(f{i}); b = omitted.(f{i}); else, a = omitted.(f{i}); b = B.(f{i}); end
+    else
+        continue                                    % a setting of another version
+    end
+    if isstruct(a) && isstruct(b) && isscalar(a) && isscalar(b) && ~strcmp(name, 'measure_windows')
+        d = [d, settings_changes(a, b, [name '.'])]; %#ok<AGROW>
+    elseif ~same_value(a, b)
+        d{end + 1} = name; %#ok<AGROW>
+    end
+end
+end
+
+function o = omitted_defaults()
+% the settings that settings_key, states_settings and settings_snapshot
+% leave out when they have this value
+o = struct('scout_function', 'mean', 'bad_events', {{'bad*'}}, 'lcmv_kappa', [], ...
+    'measure_windows', struct(), 'k_fixed', [], 'sequence_features', true, ...
+    'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'individual_bands', false);
+end
+
+function tf = same_value(a, b)
+tf = isequaln(a, b) || (isempty(a) && isempty(b));
+if ~tf && (ischar(a) || isstring(a) || iscellstr(a)) && (ischar(b) || isstring(b) || iscellstr(b))
+    tf = isequal(string(a), string(b));      % 'x', "x" and {'x'}: one setting
+end
+end

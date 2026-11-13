@@ -120,7 +120,7 @@ if ~isempty(iK)
 end
 
 % stage 4
-st = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+st = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 m2 = match(min(2, K0));
 rep.group_effect = table();  rep.n_group_tests = 0;  rep.n_group_significant_fdr = 0;
 f = fullfile(st, 'microfeatures_smoothed_group_comparison.csv');

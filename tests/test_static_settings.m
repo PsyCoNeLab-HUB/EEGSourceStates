@@ -73,7 +73,10 @@ function test_settings_of_the_windows_are_reported(tc)
 % and the window settings that the filter's 'window' rule reads, are not reported
 verifyWarningFree(tc, @() check_settings(static_test_settings()));
 S = pipeline_settings();
-S.dynamic = false;
+S.dynamic = false;                                 % every measure of S.conn tested,
+S.conn = union(S.conn, {'plv'}, 'stable');         % PLV among them (a template may have none):
+verifyWarning(tc, @() check_settings_quietly(S), 'check_settings:leakage');   % the leakage warning
+S.conn = setdiff(S.conn, {'plv'}, 'stable');
 verifyWarningFree(tc, @() check_settings_quietly(S));        % (the window mean's windows: test_window_mean_of_a_static_run)
 S = static_test_settings();
 S.NCs = 4:8;
@@ -320,7 +323,7 @@ keys = strings(1, 4);
 fun = {'pca', 'max', 'power', 'rms'};
 for i = 1:4
     S2 = static_test_settings();  S2.scout_function = upper(fun{i});   % any case
-    S2.conn = {'aec', 'aec_orth'};                                       % amplitude only: no warning
+    S2.conn = {'aec_orth'};                                              % amplitude only: no warning
     S2 = verifyWarningFree(tc, @() check_settings(S2));
     verifyEqual(tc, S2.scout_function, fun{i});
     S2.conn = S.conn;

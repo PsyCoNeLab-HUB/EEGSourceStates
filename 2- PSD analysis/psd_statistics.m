@@ -34,9 +34,13 @@ function stats = psd_statistics(S, L, out)
 %   passes the two-sided p < S.psd.cluster.alpha with the same sign, tested
 %   by their mass against the largest cluster of the same sign in each
 %   permutation, p doubled for the two tails (cluster_perm_test, FieldTrip's
-%   cluster test: cluster_p, family-wise over the map); then
-%   Benjamini-Hochberg over every cluster of the PSD analysis (cluster_q;
-%   cluster_significant = cluster_q <= S.alpha).
+%   cluster test: cluster_p, family-wise over the map); decided within the
+%   Benjamini-Bogomolov selection of the families: in a selected family,
+%   cluster_p_bb = cluster_p x (maps of the family: 1 for a comparison, its
+%   scales for a correlation set) x F / R, cluster_significant =
+%   cluster_p_bb <= S.alpha (NaN, not significant, in the families not
+%   selected); cluster_q, Benjamini-Hochberg over every cluster of the PSD
+%   analysis, is a description only.
 %   Writes in out: <level>/<family>_group_comparison.csv, _correlations.csv
 %   (.xlsx too; columns Level, Measure, Band, Unit added), summary.csv (one
 %   row per family), families.csv (family_adjust), clusters.csv (one row
@@ -116,9 +120,9 @@ end
 [res, families] = adjust(res, S.alpha, Sx.n_perm);
 if height(families)                                  % the number of families now known
     [note, e] = resolution_note(Sx.n_perm, S.alpha, families.F(1));
-    if e < 0, warning('psd:resolution', '%s', note); else, fprintf('%s\n', note); end
+    if e < 9, warning('psd:resolution', '%s', note); else, fprintf('%s\n', note); end   % < 9: decided by a few permutations
 end
-[res, clusters] = cluster_fdr(res, S.alpha, o.cluster.run);
+[res, clusters] = cluster_fdr(res, S.alpha, o.cluster.run, families);
 summary = table();
 for r = 1:numel(res)
     x = res(r);
@@ -143,7 +147,8 @@ if height(families)
     fprintf(['PSD: %d families with tests, %d selected (FDR %.2f over the PSD families); %d significant tests ' ...
         'after the selection adjustment'], families.F(1), families.R(1), S.alpha, sum(families.n_significant));
     if o.cluster.run
-        fprintf('; %d clusters, %d significant (q <= %.2f)', height(clusters), nnz(clusters.cluster_significant), S.alpha);
+        fprintf('; %d clusters, %d significant (cluster_p_bb <= %.2f, in the selected families)', height(clusters), ...
+            nnz(clusters.cluster_significant), S.alpha);
     end
     fprintf('\n');
 end
@@ -247,8 +252,14 @@ for i = 1:numel(tabs)
 end
 end
 
-function [res, clusters] = cluster_fdr(res, alpha, run)
-% one row per cluster of every test; Benjamini-Hochberg over all of them
+function [res, clusters] = cluster_fdr(res, alpha, run, fams)
+% one row per cluster of every test. Decision within the families of the
+% Benjamini-Bogomolov selection (family_adjust): a cluster's p (family-wise
+% over its map) times the number of maps of its family (one per
+% comparison; one per scale of a correlation set: Bonferroni over them)
+% and F / R, in a selected family (cluster_p_bb, NaN otherwise);
+% cluster_significant = cluster_p_bb <= alpha. cluster_q, Benjamini-
+% Hochberg over all clusters of the analysis, is kept as a description
 clusters = table();
 if ~run, return; end
 rows = {};
@@ -284,17 +295,33 @@ else
     clusters = cell2table(rows, 'VariableNames', names);
     clusters.cluster_q = fdr_bh(clusters.cluster_p);
 end
-clusters.cluster_significant = clusters.cluster_q <= alpha;
-for r = 1:numel(res)                                 % the q of each row's cluster in the tables
+clusters.cluster_p_bb = nan(height(clusters), 1);
+for i = 1:height(clusters)
+    if clusters.table(i) == 1
+        fam = clusters.family(i) + " | " + clusters.test(i);   % as adjust names the families
+        n_maps = 1;
+    else
+        fam = clusters.family(i) + " | " + clusters.test(i) + " (correlations)";
+        X = res(clusters.res(i)).C;
+        n_maps = numel(unique(X.Scale(X.CorrelationSet == clusters.test(i))));
+    end
+    j = find(fams.family == fam, 1);
+    if isempty(j) || ~fams.family_selected(j), continue; end
+    clusters.cluster_p_bb(i) = min(1, clusters.cluster_p(i) * n_maps * fams.F(j) / fams.R(j));
+end
+clusters.cluster_significant = clusters.cluster_p_bb <= alpha;
+for r = 1:numel(res)                                 % the p and q of each row's cluster in the tables
     for kind = 1:2
         if kind == 1, X = res(r).G; else, X = res(r).C; end
         if isempty(X) || height(X) == 0 || ~ismember('cluster', X.Properties.VariableNames), continue; end
         X.cluster_q = nan(height(X), 1);
+        X.cluster_p_bb = nan(height(X), 1);
         X.cluster_significant = false(height(X), 1);
         if kind == 1, key = X.Comparison + "|"; else, key = X.CorrelationSet + "|" + X.Scale; end
         for i = find(clusters.res == r & clusters.table == kind)'
             in = key == clusters.test(i) + "|" + clusters.scale(i) & X.cluster == clusters.cluster(i);
             X.cluster_q(in) = clusters.cluster_q(i);
+            X.cluster_p_bb(in) = clusters.cluster_p_bb(i);
             X.cluster_significant(in) = clusters.cluster_significant(i);
         end
         if kind == 1, res(r).G = X; else, res(r).C = X; end

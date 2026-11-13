@@ -25,6 +25,6 @@ F = vertcat(rows{:});
 
 %% 3. Group comparisons and correlations
 tag = sprintf('%s_%s_%s', inv, band, S.conn{S.co});
-out_dir = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out_dir = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 [G, C] = permu_ttest_permu_corr_BNS(S, F, ['static_language_' which_static], out_dir);
 end

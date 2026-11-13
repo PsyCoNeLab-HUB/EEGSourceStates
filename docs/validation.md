@@ -304,7 +304,8 @@ null dataset.
   temporal pole) have the largest power and large frontal ones the
   smallest; compare a region between recordings or groups.
 - **Data rank** (`stage1_summary.csv`, `data_rank`):
-  the number of independent signals in the channels used, from the
+  the number of independent signals in the channels used, after the
+  average reference (as the inverse solutions see them), from the
   eigenvalues of their covariance, by MNE-Python's
   rule for data stored as 32-bit floats (`connectivity.signal_rank`:
   singular values above n × eps(single) times the largest, eigenvalues
@@ -312,8 +313,10 @@ null dataset.
   so that the rounding of 32-bit or 16-bit files is not counted as
   signal. The symmetric orthogonalisation counts the
   regions' rank with the same rule. A rank below `S.min_channels` gives a
-  warning. Reused outputs keep the rank stored with them; outputs without
-  one get it added, nothing recomputed (`test_static_stage1`). The
+  warning. Reused outputs keep the rank stored with them (before version
+  1.4.0, taken before the average reference: one more for a recording
+  that was not average-referenced); outputs without one get it added,
+  nothing recomputed (`test_static_stage1`). The
   simulated recordings have rank 63 of 64 (average-referenced), in EDF
   files too.
 - **Other head models** (`docs/anatomy.md`). Three heads

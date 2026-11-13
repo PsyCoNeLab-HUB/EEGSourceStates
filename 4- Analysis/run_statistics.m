@@ -93,7 +93,13 @@ function failures = run_statistics(S)
 % the settings and a summary of every family in Statistical analysis/.
 % Static only (S.dynamic = false: no windows, no states): the spectral
 % profile, the IAF and the static analyses, in results/Statistics/<run>/
-% (analysis_dir).
+% (analysis_dir). With S.analysis_name, a variant of the statistics next
+% to them: Analysis_<analysis_name>/ (Statistics/<run>_<analysis_name>/).
+% A run again replaces the statistics of the same settings; statistics
+% made with other settings stop the run before anything is deleted
+% (guard_outputs), unless S.replace_outputs = true. The states must be
+% those of the current settings of the states (stored with them by stage
+% 3): else the run stops (run the states again).
 % Settings from pipeline_settings.m, or the argument S.
 
 stage_dir = fileparts(mfilename('fullpath'));
@@ -102,6 +108,8 @@ if nargin < 1, S = []; end
 S = setup_toolboxes(stage_settings(S, 'run_statistics'));
 adir = analysis_dir(S);
 out = fullfile(adir, 'Statistical analysis');
+if S.dynamic, check_states(S); end              % the states tested are those of the current settings
+guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
 clear_outputs(adir);
 mkdir(out);
 diary(fullfile(out, 'analysis_log.txt'));
@@ -320,10 +328,10 @@ if height(families)
         families.F(1), families.R(1), S.alpha, sum(families.n_significant), sum(summary.group_significant), ...
         sum(summary.corr_significant), S.alpha, sum(families.n_q_fdr));
     [note, e] = resolution_note(S.n_perm, S.alpha, families.F(1));
-    if e < 0, warning('run_statistics:resolution', '%s', note); else, fprintf('%s\n', note); end
+    if e < 9, warning('run_statistics:resolution', '%s', note); else, fprintf('%s\n', note); end   % < 9: decided by a few permutations
 end
 provenance = struct('stage', stage_n, 'date', char(datetime('now')), 'settings', S, 'summary', summary, ...
-    'families', families, 'code', code, 'subject_table', table_fp);
+    'families', families, 'code', code, 'subject_table', table_fp, 'snapshot', statistics_snapshot(S));
 save(fullfile(out, sprintf('provenance_stage%d.mat', stage_n)), 'provenance');
 if isempty(failures)
     fprintf('%s finished in %.1f min: %s\n', stage_name, toc(t_start) / 60, fileparts(out));
@@ -334,6 +342,58 @@ else
     fprintf('Outputs: %s\n', fileparts(out));
 end
 diary off
+end
+
+function V = statistics_snapshot(S)
+% the settings that shape the statistics (settings_snapshot): all but the
+% PSD analysis's own (S.psd), which changes nothing here
+V = settings_snapshot(S);
+if isfield(V, 'psd'), V = rmfield(V, 'psd'); end
+end
+
+function guard_statistics(S, adir)
+% the statistics in adir were made with the settings in their provenance
+% file: other settings stop the run (guard_outputs) before anything is
+% deleted, unless S.replace_outputs; the same settings are run again
+p = dir(fullfile(adir, 'Statistical analysis', 'provenance_stage*.mat'));
+if isempty(p), return; end
+w = load(fullfile(p(1).folder, p(1).name), 'provenance');
+if isfield(w.provenance, 'snapshot'), old = w.provenance.snapshot; else, old = statistics_snapshot(w.provenance.settings); end
+guard_outputs(S, adir, old, statistics_snapshot(S), ['Set S.analysis_name to write the new statistics ' ...
+    'next to them (Analysis_<analysis_name>, or Statistics/<run>_<analysis_name> without states).']);
+end
+
+function check_states(S)
+% the states of every band and inverse were made with the current settings
+% of the states (states_settings, stored with them by stage 3; outputs of
+% an earlier version: the settings of provenance_stage3.mat); else they are
+% not the states these settings describe, and the run stops
+run = bns_run_dir(S);
+prov = [];
+for b = 1:numel(S.bands)
+    for iv = 1:numel(S.inv)
+        tag = sprintf('%s_%s_%s', S.inv{iv}, S.bands(b).name, S.conn{S.co});
+        f = fullfile(run, 'Results', ['CAT_IC_dyn_' tag '.mat']);
+        if ~isfile(f), continue; end              % none: its families say so
+        w = whos('-file', f);
+        if ismember('states', {w.name})
+            old = getfield(load(f, 'states'), 'states');
+        else
+            if isempty(prov)
+                pf = fullfile(run, 'provenance_stage3.mat');
+                if ~isfile(pf), return; end       % nothing to compare with
+                prov = getfield(load(pf, 'provenance'), 'provenance');
+            end
+            old = states_settings(prov.settings);
+        end
+        d = settings_changes(old, states_settings(S));
+        if ~isempty(d)
+            error('run_statistics:states', ['The states of %s in %s were made with other settings of the ' ...
+                'states (%s): run the states again with these settings (run_full_pipeline(S, ''from'', 3)), ' ...
+                'or give S.run_name of the run that has them'], tag, run, strjoin(d, ', '));
+        end
+    end
+end
 end
 
 function clear_outputs(adir)

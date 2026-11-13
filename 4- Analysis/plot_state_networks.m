@@ -26,7 +26,7 @@ cols = cols(startsWith(cols, 'rsn_') & ~endsWith(cols, {'_code', '_fraction', '_
 if isempty(cols), fprintf('No rsn_* column in the network table: no state figures\n'); return; end
 net = cols(1);
 if any(cols == "rsn_yeo7"), net = "rsn_yeo7"; end
-out = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', tag);
+out = fullfile(analysis_dir(S), 'Network visualization', tag);
 if ~isfolder(out), mkdir(out); end
 M = results.mean_wpli_maps;
 [D, ~, coverage] = state_deviation_maps(results);

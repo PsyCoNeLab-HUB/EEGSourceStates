@@ -2,10 +2,10 @@
 # Fetch the toolboxes of the pipeline at the versions validated with it
 # (toolbox_manifest.m), into the folder setup_toolboxes looks in.
 #
-# Usage (from the pipeline folder; bash,
-# git, curl, unzip and patch: on Windows, Git Bash):
+# Usage (bash, git, curl, unzip and patch: on Windows, Git Bash):
 #   bash tools/fetch_toolboxes.sh [destination] [--static] [--dry-run]
-#   destination: default ../Toolboxes (S.toolboxes); --static: only the
+#   destination: default Toolboxes next to the pipeline's folder (S.toolboxes,
+#   wherever the script is run from); --static: only the
 #   toolboxes of a static-only run (S.dynamic = false: FieldTrip, Brainstorm,
 #   restingIAF); --dry-run prints the commands only.
 #
@@ -32,14 +32,18 @@
 # CVIK's two signatures). NBS 1.2 is not
 # fetched: the two functions used are included in "Analysis/fun/NBS" (the
 # statistics' folder).
-# Each git toolbox is fetched as one commit (no history). Afterwards,
+# Each git toolbox is fetched as one commit (no history). A download or
+# patch that fails stops the script with a message and leaves no partial
+# folder behind (a later run fetches it again); a folder that exists is
+# left as it is (an empty one is an error). Afterwards,
 # setup_toolboxes compares every toolbox with the validated files
 # (toolbox_reference.json) and names any that differ: run in MATLAB
 #   S = pipeline_settings(); S.toolboxes = '<destination>';
 #   S = setup_toolboxes(S); disp(S.versions.toolboxes(:, {'toolbox', 'status'}))
 set -euo pipefail
 
-DEST="../Toolboxes"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEST="$(dirname "$(dirname "$HERE")")/Toolboxes"   # next to the pipeline's folder (S.toolboxes)
 DRY=0
 STATIC=0
 for a in "$@"; do
@@ -61,18 +65,35 @@ run() {
   if [ "$DRY" = 1 ]; then printf '  %s\n' "$*"; else "$@"; fi
 }
 
-fetch_at() {   # url folder commit: that commit only, no history (status 1: the folder exists)
-  local url="$1" dir="$2" rev="$3"
-  if [ -d "$DEST/$dir" ]; then echo "$DEST/$dir exists: left as it is"; return 1; fi
-  echo "== $dir ($rev)"
-  run git init --quiet "$DEST/$dir"
-  run git -C "$DEST/$dir" config core.autocrlf false   # the files' own bytes (Windows: no CRLF, same fingerprints)
-  run git -C "$DEST/$dir" remote add origin "$url"
-  run git -C "$DEST/$dir" fetch --quiet --depth 1 origin "$rev"
-  run git -C "$DEST/$dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+fail() {   # message, folder to remove (a partial download): stop the script
+  echo "ERROR: $1" >&2
+  if [ -n "${2:-}" ] && [ "$DRY" != 1 ]; then rm -rf "$2"; echo "  (removed $2: run the script again)" >&2; fi
+  exit 1
 }
 
-[ "$DRY" = 1 ] || mkdir -p "$DEST"
+fetch_at() {   # url folder commit: that commit only, no history (status 1: the folder exists)
+  # explicit checks: set -e does not act inside a function called with ||
+  local url="$1" dir="$2" rev="$3"
+  if [ -d "$DEST/$dir" ]; then
+    if [ "$DRY" != 1 ] && [ -z "$(ls -A "$DEST/$dir" | grep -v '^\.git$' || true)" ]; then
+      fail "$DEST/$dir exists but holds no files (an earlier download failed?): delete it and run again"
+    fi
+    echo "$DEST/$dir exists: left as it is"
+    return 1
+  fi
+  echo "== $dir ($rev)"
+  run git init --quiet "$DEST/$dir" || fail "git init $DEST/$dir" "$DEST/$dir"
+  run git -C "$DEST/$dir" config core.autocrlf false || fail "git config in $DEST/$dir" "$DEST/$dir"   # the files' own bytes (Windows: no CRLF, same fingerprints)
+  run git -C "$DEST/$dir" remote add origin "$url" || fail "git remote add in $DEST/$dir" "$DEST/$dir"
+  run git -C "$DEST/$dir" fetch --quiet --depth 1 origin "$rev" || fail "could not fetch $url at $rev" "$DEST/$dir"
+  run git -C "$DEST/$dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD || \
+    fail "could not check out $rev in $DEST/$dir" "$DEST/$dir"
+}
+
+if [ "$DRY" != 1 ]; then
+  mkdir -p "$DEST"
+  DEST="$(cd "$DEST" && pwd)"      # absolute: the folders below do not depend on where the script runs
+fi
 echo "Toolboxes into $DEST"
 
 fetch_at https://github.com/fieldtrip/fieldtrip.git fieldtrip-toolbox "$FIELDTRIP_REV" || true
@@ -84,22 +105,32 @@ if fetch_at https://github.com/brainstorm-tools/brainstorm3.git brainstorm3 "$BR
     printf '\n%% github %s' "$BRAINSTORM_REV" >> "$DEST/brainstorm3/doc/version.txt"
   fi
   # Brainstorm's fix of the GIfTI reader for Java 9+ (commit 952475b), on this version
-  PATCH="$(cd "$(dirname "$0")" && pwd)/brainstorm_base64_952475b.patch"
+  PATCH="$HERE/brainstorm_base64_952475b.patch"
   if [ "$DRY" = 1 ]; then
     printf '  %s\n' "patch -d $DEST/brainstorm3 -p1 --binary --forward < $PATCH"
   else
-    patch -d "$DEST/brainstorm3" -p1 --binary --forward --quiet < "$PATCH"
+    patch -d "$DEST/brainstorm3" -p1 --binary --forward --quiet < "$PATCH" || \
+      fail "the patch $PATCH did not apply to Brainstorm" "$DEST/brainstorm3"
   fi
   # java/brainstorm.jar: in the zip, not in git (Brainstorm downloads it at its first start)
   JAR="$DEST/brainstorm3/java/brainstorm.jar"
   run mkdir -p "$DEST/brainstorm3/java"
-  if run curl -fsSL -o "$JAR" "$BST_JAR_URL" && [ "$DRY" != 1 ]; then
-    if command -v shasum > /dev/null; then SUM="$(shasum -a 256 "$JAR")"; else SUM="$(sha256sum "$JAR")"; fi
-    if [ "${SUM%% *}" != "$BST_JAR_SHA256" ]; then
-      echo "WARNING: $JAR (bst-java e931f54) differs from the validated jar (SHA-256 $BST_JAR_SHA256):"
-      echo "  Brainstorm's interface and database code; the pipeline's filter and scout functions do not use it"
+  if run curl -fsSL -o "$JAR" "$BST_JAR_URL"; then
+    if [ "$DRY" != 1 ]; then
+      if command -v shasum > /dev/null; then SUM="$(shasum -a 256 "$JAR")"; else SUM="$(sha256sum "$JAR")"; fi
+      if [ "${SUM%% *}" != "$BST_JAR_SHA256" ]; then
+        echo "WARNING: $JAR (bst-java e931f54) differs from the validated jar (SHA-256 $BST_JAR_SHA256;"
+        echo "  a web page instead of the jar if it is small): Brainstorm's interface and database code;"
+        echo "  the pipeline's filter and scout functions do not use it"
+      fi
     fi
+  else
+    echo "WARNING: $BST_JAR_URL could not be downloaded: Brainstorm will download its jar at its first start"
+    echo "  (needed only by the Brainstorm tests and tools/compare_with_brainstorm.m)"
   fi
+elif [ "$DRY" != 1 ] && [ ! -f "$DEST/brainstorm3/toolbox/misc/bst_base64.m" ]; then
+  echo "WARNING: $DEST/brainstorm3 lacks Brainstorm's GIfTI fix (toolbox/misc/bst_base64.m, $HERE/brainstorm_base64_952475b.patch):"
+  echo "  tools/make_anatomy.m cannot read CAT12's surfaces; delete the folder and run this script again"
 fi
 fetch_at https://github.com/corcorana/restingIAF.git restingIAF b25db386c3fbbc9a40394b56cf94aaa7ad5824cc || true
 
@@ -113,10 +144,15 @@ if [ ! -f "$DEST/modkmeans/modkmeans.m" ]; then
   echo "== modkmeans (modkmeans.m, calc_fitmeas.m of the Microstate EEGlab toolbox, folder MST1.0)"
   TMP="$(mktemp -d)"
   DEST_SAVED="$DEST"; DEST="$TMP"
-  fetch_at https://github.com/atpoulsen/Microstate-EEGlab-toolbox.git ms "$MICROSTATE_REV"
+  fetch_at https://github.com/atpoulsen/Microstate-EEGlab-toolbox.git ms "$MICROSTATE_REV" || true
   DEST="$DEST_SAVED"
+  made=""                                       # removed on failure only if made here
+  [ -d "$DEST/modkmeans" ] || made="$DEST/modkmeans"
   run mkdir -p "$DEST/modkmeans"
-  run cp "$TMP/ms/MST1.0/modkmeans.m" "$TMP/ms/MST1.0/calc_fitmeas.m" "$DEST/modkmeans/"
+  if ! run cp "$TMP/ms/MST1.0/modkmeans.m" "$TMP/ms/MST1.0/calc_fitmeas.m" "$DEST/modkmeans/"; then
+    rm -rf "$TMP"
+    fail "modkmeans.m or calc_fitmeas.m not found in the Microstate EEGlab toolbox at $MICROSTATE_REV" "$made"
+  fi
   rm -rf "$TMP"
 fi
 
@@ -128,9 +164,13 @@ if [ ! -d "$DEST/BCT/2019_03_03_BCT" ]; then
   TMP="$(mktemp -d)"
   if run curl -fsSL -o "$TMP/BCT.zip" "$BCT_URL" && run unzip -q "$TMP/BCT.zip" -d "$TMP/bct"; then
     run mkdir -p "$DEST/BCT"
-    run mv "$TMP/bct/2019_03_03_BCT" "$DEST/BCT/"
+    if ! run mv "$TMP/bct/2019_03_03_BCT" "$DEST/BCT/"; then
+      rm -rf "$TMP"
+      fail "the BCT zip does not hold the folder 2019_03_03_BCT, or it could not be moved into $DEST/BCT"
+    fi
   else
-    echo "  BCT could not be downloaded: get BCT.zip (2019-03-03) from https://sites.google.com/site/bctnet/ and unzip it into $DEST/BCT" >&2
+    rm -rf "$TMP"
+    fail "BCT could not be downloaded (or the download is not the zip): get BCT.zip (2019-03-03) from https://sites.google.com/site/bctnet/ and unzip it into $DEST/BCT"
   fi
   rm -rf "$TMP"
 fi

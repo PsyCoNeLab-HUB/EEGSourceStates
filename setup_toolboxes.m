@@ -64,8 +64,8 @@ for k = 1:size(need, 1)
             folder = fullfile(folder, inner);              % the toolbox's root was given
         end
     end
-    if ~isfolder(folder) && isempty(which(fun))
-        missing{end + 1} = sprintf('%s (%s)', name, folder); %#ok<AGROW>
+    if isempty(which(fun)) && ~isfile(fullfile(folder, [fun '.m']))   % no folder, or an empty or misnested one
+        missing{end + 1} = sprintf('%s (no %s.m in %s)', name, fun, folder); %#ok<AGROW>
         continue
     end
     switch name

@@ -57,7 +57,12 @@ average reference). Then:
   spectral profile of the statistics (`S.spectral_profile`). A spectrum
   that rises over the fit range gets a negative exponent (specparam's
   MATLAB code returns the exponent's absolute value; the sign is taken
-  from its aperiodic curve).
+  from its aperiodic curve). It is Brainstorm's MATLAB port of specparam:
+  its peaks are fitted by `fmincon` within their bounds when the
+  Optimization Toolbox is there (otherwise by `fminsearch`, with the
+  bounds checked after the fit), so exponents, peaks and R² are close to
+  but not identical with those of the Python package. The optimiser used
+  is part of the spectra's key.
 
 The spectra are kept in `results/PSD/spectra/<sensor|source>/` with a key
 (the recording's file content, the settings each level depends on, the
@@ -131,11 +136,20 @@ tests are the channels or regions:
   hemispheres (`psd_adjacency.m`; listed in `neighbours_<level>.csv`).
   On a sparse or irregular cap the triangulation can still join distant
   channels at its edge (links up to the mean + 3 SD of the link lengths
-  are kept): check `neighbours_sensor.csv`, or use the regions. The p of all clusters of the PSD are adjusted
-  together: Benjamini-Hochberg over every cluster of every level, measure,
-  band and test (`cluster_q`; `cluster_significant` = `cluster_q` ≤
-  `S.alpha`), outside the adjustment over families of the other tests
-  (exploratory, as the NBS).
+  are kept): check `neighbours_sensor.csv`, or use the regions. A cluster
+  is decided inside the selection of the families, as the tests of the
+  channels and regions: in a family selected by Benjamini-Hochberg over the
+  F families (R selected), `cluster_p_bb` = `cluster_p` × the family's maps
+  (1 for a comparison, the number of scales of a correlation set:
+  Bonferroni over them, since `cluster_p` is family-wise over one map) ×
+  F / R, and `cluster_significant` = `cluster_p_bb` ≤ `S.alpha`; in a
+  family not selected, `cluster_p_bb` is NaN and no cluster is significant.
+  The figures mark these clusters. `cluster_q`, Benjamini-Hochberg over
+  every cluster of every level, measure, band and test, is kept as a
+  description: over the thousands of maps of a run with many correlation
+  sets it guarantees nothing, and it decides nothing. The cluster test is
+  a second test of the family's maps, at the same level as its channels or
+  regions.
   A cluster says that the effect is spread over neighbouring channels or
   regions; it does not locate it at any single one of them.
 
@@ -151,7 +165,8 @@ comparisons and correlation sets: 324 families, for instance, need at
 least 6,479 permutations at `S.alpha` = 0.05), hence its own
 `S.psd.n_perm` when run_statistics needs fewer; the line says how many permutations may reach a family's
 largest statistic for it to be selected, and how many permutations would
-allow 9 (`docs/validation.md`, "Permutation resolution"). The counts of
+allow 9 (`docs/validation.md`, "Permutation resolution"); with fewer
+than 9 a warning (`psd:resolution`). The counts of
 each family's line are `q_fdr` < alpha within the family; the last line
 gives the tests significant after the adjustment over the PSD families,
 and the figures mark only those. A
@@ -159,6 +174,12 @@ covariate that is a measure of the spectral profile (e.g.
 `alpha_pw_post`), which run_statistics computes later, is computed first
 (`prepare_spectral_covariates.m`, the same cache as run_statistics); with
 `S.spectral_profile = false` the statistics stop with a message naming it.
+A covariate that measures what the tested feature measures is left out
+of that feature's tests (`own_covariates`): the IAF measures for
+`alpha_frequency`, the aperiodic measures for the exponent and offset,
+the alpha power measures for a band covering at least 2 Hz of 8–12 Hz,
+and the temporal high-frequency index for bands above 30 Hz (adjusting
+alpha power for alpha power leaves nothing to interpret).
 
 **4. Figures** (`psd_figures.m`, `S.figures`), per level and comparison:
 
@@ -190,7 +211,10 @@ covariate that is a measure of the spectral profile (e.g.
 always with the regions). A region's signal is the sign-flipped mean of
 its sources (stage 1's scout function `'mean'`): sources whose activity is
 out of phase cancel in it, and its power is at most the mean of its
-sources' power (Cauchy-Schwarz; equal when they act together).
+sources' power (Cauchy-Schwarz; equal when they act together). This
+bound holds for the scout function `'mean'` only: with another
+(`S.scout_function = 'pca'`, ...) the region's signal is not a mean of
+its sources, and the ratio below can exceed 1.
 `region_power_check.csv` gives, per inverse, region and band, the ratio of
 the two band powers over the recordings (`ratio_median`, `ratio_q1`,
 `ratio_q3`), their correlation over the recordings for the absolute,
@@ -262,6 +286,15 @@ with a message, and steps 1 to 5 are unchanged.
   `S.psd.fit_range = [3 40]`) and check that the groups do not differ in
   the recordings concerned: an anchored band reaches the fit start only
   in recordings with a low IAF, which may be more frequent in one group.
+  The periodic power of a band is taken over its part inside the fit
+  range only: periodic delta (1–4 Hz) is its 2–4 Hz part with the
+  defaults.
+- The aperiodic offsets of the spectral profile of the statistics
+  (`S.spectral_profile`, `offset_all`) are on another
+  scale than those of this analysis: FieldTrip's `mtmfft` gives the
+  power in each 0.25 Hz bin, the density times 0.25 Hz, so its offsets
+  are log10(0.25) = 0.60 lower (checked on white noise: 0.599). The
+  exponents are comparable.
 
 ## Checks before reading the results
 

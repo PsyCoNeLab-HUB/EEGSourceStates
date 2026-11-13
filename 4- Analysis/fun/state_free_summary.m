@@ -17,12 +17,13 @@ nr = size(R(1).strength, 2);
 P = table();
 P.mean_conn = arrayfun(@(r) mean(r.conn), R(:));
 P.sd_conn = arrayfun(@(r) std(r.conn), R(:));
-P.cv_conn = 100 * P.sd_conn ./ P.mean_conn;
+P.cv_conn = 100 * P.sd_conn ./ abs(P.mean_conn);   % |mean|: as surrogate_variability and
+                                                    % split_half_reliability (a signed measure's mean can be < 0)
 P.ac_conn = arrayfun(@(r) acf(r.conn, r.lag1, r.ok1), R(:));
 P.ac3s_conn = arrayfun(@(r) acf(r.conn, r.lag3, r.ok3), R(:));
 for m = ["clustering", "path_length"]
     P.("sd_" + m) = arrayfun(@(r) std(r.(m), 'omitnan'), R(:));
-    P.("cv_" + m) = 100 * P.("sd_" + m) ./ arrayfun(@(r) mean(r.(m), 'omitnan'), R(:));
+    P.("cv_" + m) = 100 * P.("sd_" + m) ./ abs(arrayfun(@(r) mean(r.(m), 'omitnan'), R(:)));
 end
 % change of node strength from the recording's mean; components pooled
 D = arrayfun(@(r) r.strength - mean(r.strength, 1), R(:), 'UniformOutput', false);

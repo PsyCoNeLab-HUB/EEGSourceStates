@@ -21,8 +21,8 @@ function psd_figures(S, L, stats, fig_dir)
 %       and the whole cortex from above and from below, L and R marked),
 %       a row or panel per band, one colour scale per figure (blue: A < B,
 %       red: A > B). Filled black dots: significant channel or region (p_bb <=
-%       S.alpha); open circles: in a significant cluster (cluster_q <=
-%       S.alpha). On the cortex the regions neither significant nor in a
+%       S.alpha); open circles: in a significant cluster (cluster_p_bb <=
+%       S.alpha, psd_statistics). On the cortex the regions neither significant nor in a
 %       significant cluster are paler
 %   map_source_<inverse>_..._<comparison>.fig   the same cortex maps in 3-D,
 %       one brain per band, to turn with the mouse in MATLAB (openfig, or
@@ -284,7 +284,7 @@ end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
 cb.Label.String = clabel;
-title(tl, {strrep(ttl, '_', '\_'), 'filled dot: significant (q_{bb} \leq \alpha); open circle: in a significant cluster'}, ...
+title(tl, {strrep(ttl, '_', '\_'), 'filled dot: significant (p_{bb} \leq \alpha); open circle: in a significant cluster'}, ...
     'FontSize', 10, 'Interpreter', 'tex');
 exportgraphics(fig, file, 'Resolution', 150);
 close(fig);
@@ -307,7 +307,7 @@ end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
 cb.Label.String = clabel;
-title(tl, {strrep(ttl, '_', '\_'), ['filled dot: significant (q_{bb} \leq \alpha); open circle: in a ' ...
+title(tl, {strrep(ttl, '_', '\_'), ['filled dot: significant (p_{bb} \leq \alpha); open circle: in a ' ...
     'significant cluster. Turn a brain with the mouse']}, 'FontSize', 10, 'Interpreter', 'tex');
 set(fig, 'CreateFcn', ['set(gcbo, ''Visible'', ''on''); r = rotate3d(gcbo); ' ...   % when opened: visible,
     'r.ActionPostCallback = @(~, e) camlight(findobj(e.Axes, ''Type'', ''light''), ''headlight''); ' ...   % turned
@@ -375,22 +375,52 @@ for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
         [ok, row] = ismember(string(Lk.ids), string(T.(S.id_column)));
         x = nan(numel(y), 1);
         x(ok) = double(T.(char(Cl.scale(i)))(row(ok)));
+        % the set's subjects and covariates: a correlation set, or a
+        % covariate set (the subjects of its correlation set, its covariates)
         cs = S.correlations(strcmp({S.correlations.name}, Cl.test(i)));
+        covs = {};
+        if ~isempty(cs)
+            covs = cs.covariates;
+        elseif isfield(S, 'covariate_sets') && ~isempty(S.covariate_sets)
+            k = find(strcmp({S.covariate_sets.name}, Cl.test(i)), 1);
+            if ~isempty(k)
+                cs = S.correlations(strcmp({S.correlations.name}, S.covariate_sets(k).correlations));
+                covs = S.covariate_sets(k).covariates;
+            end
+        end
         if ~isempty(cs)
             tested = false(numel(y), 1);
-            tested(ok) = select_subjects(T(row(ok), :), cs.subjects);
+            tested(ok) = select_subjects(T(row(ok), :), cs(1).subjects);
             x(~tested) = NaN;
         end
+        adj = '';
+        if ~isempty(covs)                         % partial, as tested: both residualised on the covariates
+            try
+                cat_cov = {};
+                if isfield(S, 'categorical_covariates'), cat_cov = cellstr(S.categorical_covariates); end
+                Zc = covariate_matrix(T(row(ok), :), covs, cat_cov);
+                Z = nan(numel(y), size(Zc, 2));
+                Z(ok, :) = Zc;
+                use = ~isnan(x) & ~isnan(y) & all(~isnan(Z), 2);
+                D = [ones(nnz(use), 1), Z(use, :)];
+                x(use) = x(use) - D * (D \ x(use));
+                y(use) = y(use) - D * (D \ y(use));
+                x(~use) = NaN;
+                adj = sprintf(' (adjusted for %s)', strjoin(cellstr(covs), ', '));
+            catch
+                adj = ' (not adjusted)';
+            end
+        end
         scatter(ax, x, y, 26, [0.2 0.2 0.2], 'filled', 'MarkerFaceAlpha', 0.7);
-        xlabel(ax, Cl.scale(i), 'Interpreter', 'none');
+        xlabel(ax, [char(Cl.scale(i)) adj], 'Interpreter', 'none');
         eff = sprintf('mean partial r %.2f', Cl.mean_effect(i));
     end
     ylabel(ax, sprintf('%s, cluster mean', measure_label(char(Cl.measure(i)), Lk.level)), 'Interpreter', 'none');
     members = strjoin(units, ' ');
     if strlength(members) > 90, members = extractBefore(members, 88) + " ..."; end
-    title(ax, {sprintf('%s %s, %s: cluster %d (%d %s), %s, p = %.4f, q = %.4f', Lk.name, ...
+    title(ax, {sprintf('%s %s, %s: cluster %d (%d %s), %s, p = %.4f, p_bb = %.4f', Lk.name, ...
         strtrim(Cl.measure(i) + " " + Cl.band(i)), Cl.test(i), Cl.cluster(i), Cl.size(i), unit_word(Lk.level), ...
-        eff, Cl.cluster_p(i), Cl.cluster_q(i)), members}, 'Interpreter', 'none', 'FontSize', 8);
+        eff, Cl.cluster_p(i), Cl.cluster_p_bb(i)), members}, 'Interpreter', 'none', 'FontSize', 8);
     box(ax, 'on');
     exportgraphics(fig, fullfile(fig_dir, sprintf('cluster_%s_%d.png', Lk.name, i)), 'Resolution', 150);
     close(fig);

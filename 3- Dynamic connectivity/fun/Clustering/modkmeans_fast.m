@@ -34,7 +34,9 @@ best_sig2 = inf;
 A_best = [];
 for r = 1:opts.reps
     A = X(:, randperm(N, K));               % K random windows, scaled as in modkmeans
-    A = A ./ sqrt(sum(A.^2, 2));
+    nrm = sqrt(sum(A.^2, 2));
+    nrm(nrm == 0) = 1;                      % an edge at 0 in all K seeds: left at 0 (not 0/0)
+    A = A ./ nrm;
     Z = A' * X;
     sig2_old = 0;
     sig2 = inf;

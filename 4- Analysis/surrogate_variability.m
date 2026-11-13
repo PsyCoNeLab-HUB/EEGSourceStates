@@ -59,7 +59,7 @@ for f = ["mean_conn", "sd_conn", "cv_conn", "mean_conn_surrogate", "sd_conn_surr
     P.(f) = [R.(f)]';
 end
 P.sd_ratio = P.sd_conn ./ P.sd_conn_surrogate;
-out = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 if ~isfolder(out), mkdir(out); end
 writetable(P, fullfile(out, 'surrogate_variability.csv'));
 fprintf(['Window-to-window SD of mean %s, %d recordings, %d surrogate(s) each: real %.4f, surrogate %.4f, ' ...

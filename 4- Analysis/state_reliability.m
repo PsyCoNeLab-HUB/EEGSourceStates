@@ -36,7 +36,7 @@ for s = 1:numel(files)                                  % a recording the states
     if ~isempty(labels{s}) && numel(labels{s}) ~= numel(centre{s}), labels{s} = []; end
 end
 T = split_half_reliability(labels, centre, K, conn, S.reliability_block);
-out = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 if ~isfolder(out), mkdir(out); end
 writetable(T, fullfile(out, 'reliability.csv'));
 cv = T.r_sb(T.measure == "coverage");

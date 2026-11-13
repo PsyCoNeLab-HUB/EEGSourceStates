@@ -10,7 +10,7 @@ if isempty(S.language_file) || ~isfile(S.language_file), return; end
 R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'results');
 opt = struct('cCAT', size(R.results.kept_maps, 3), 'language_file', S.language_file);
 rows = {};
-for which = ["state map", "mean wPLI"]
+for which = ["state map", "mean " + string(S.conn{S.co})]   % the mean of the state measure's windows
     if which == "state map", M = R.results.kept_maps; else, M = R.results.mean_wpli_maps; end
     try
         V = extract_language_GT_metrics(opt, {1}, M, {M(:, :, 1)}, 1, R.results.roi_labels);
@@ -28,7 +28,7 @@ for which = ["state map", "mean wPLI"]
     end
 end
 L = cell2table(rows, 'VariableNames', {'matrix', 'state', 'measure', 'value'});
-out = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', tag);
+out = fullfile(analysis_dir(S), 'Network visualization', tag);
 if ~isfolder(out), mkdir(out); end
 writetable(L, fullfile(out, ['language_strength_' tag '.csv']));
 end

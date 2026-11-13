@@ -70,8 +70,8 @@ T = numeric_text_columns(T, S.id_column);
 text_covariates(T, S, opts);
 missing_codes(T, S);
 if ~ismember(S.id_column, T.Properties.VariableNames)
-    error('read_subject_table:id', 'Column %s (S.id_column) not in %s; columns: %s', S.id_column, ...
-        S.subs_info, strjoin(T.Properties.VariableNames, ', '));
+    error('read_subject_table:id', 'Column %s (S.id_column) not in %s; columns: %s%s', S.id_column, ...
+        S.subs_info, strjoin(T.Properties.VariableNames, ', '), id_column_hint(T, S));
 end
 T.(S.id_column) = strtrim(string(T.(S.id_column)));
 d = unique(T.(S.id_column)(duplicated_ids(T.(S.id_column))));
@@ -139,11 +139,10 @@ for c = cols
 end
 end
 
-function [T, matched] = match_recording_ids(T, S)
-% IDs of the table without an exact recording, matched one to one ignoring
-% case (pass 1), then also leading zeros of numbers (pass 2), replaced by
-% the recording's ID
-matched = table(strings(0, 1), strings(0, 1), 'VariableNames', {'table_id', 'recording_id'});
+function rec = recording_ids(S)
+% the subject IDs of the recordings of S.data (subject_ids); none when
+% they cannot be listed
+rec = strings(0, 1);
 if ~isfield(S, 'data') || isempty(S.data) || ~isfolder(S.data) || ~isfield(S, 'file_pattern') || ...
         isempty(which('get_subs'))
     return
@@ -151,10 +150,39 @@ end
 try
     subs = get_subs(S.data, S.file_pattern);
 catch
-    return                                          % no recordings there: exact matching only
+    return                                          % no recordings there
 end
 [~, stems] = cellfun(@fileparts, subs, 'UniformOutput', false);
 rec = unique(subject_ids(S, stems));
+end
+
+function h = id_column_hint(T, S)
+% the column of the table holding the most recording IDs, as a suggestion
+h = '';
+rec = lower(recording_ids(S));
+if isempty(rec), return; end
+names = T.Properties.VariableNames;
+n = zeros(1, numel(names));
+for k = 1:numel(names)
+    v = T.(names{k});
+    if iscellstr(v) || isstring(v) || iscategorical(v) || isnumeric(v)
+        n(k) = nnz(ismember(lower(strtrim(string(v))), rec));
+    end
+end
+[m, k] = max(n);
+if m > 0
+    h = sprintf('. Column %s holds %d of the %d recording IDs (S.id_regexp on the file names): S.id_column = ''%s''?', ...
+        names{k}, m, numel(rec), names{k});
+end
+end
+
+function [T, matched] = match_recording_ids(T, S)
+% IDs of the table without an exact recording, matched one to one ignoring
+% case (pass 1), then also leading zeros of numbers (pass 2), replaced by
+% the recording's ID
+matched = table(strings(0, 1), strings(0, 1), 'VariableNames', {'table_id', 'recording_id'});
+rec = recording_ids(S);
+if isempty(rec), return; end
 tid = T.(S.id_column);
 free_r = rec(~ismember(rec, tid));                 % recordings without an exact row
 free_t = find(~ismember(tid, rec) & ~ismissing(tid) & tid ~= "");

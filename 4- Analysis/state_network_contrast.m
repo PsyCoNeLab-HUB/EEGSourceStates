@@ -30,7 +30,7 @@ results = R.results;
 P = table();
 nodes = load_network_table(S, results.roi_labels);
 if isempty(nodes), return; end
-out = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', tag);
+out = fullfile(analysis_dir(S), 'Network visualization', tag);
 if ~isfolder(out), mkdir(out); end
 opt = S.network_tests;
 K = size(results.mean_wpli_maps, 3);

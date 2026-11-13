@@ -76,7 +76,9 @@ verifyGreaterThan(tc, corr(a(low), h(low)), corr(o(low), h(low)));
 end
 
 function test_rerun_skips_and_redoes(tc)
-% the same files and settings: skipped; another setting of stage 1: redone
+% the same files and settings: skipped; another setting of stage 1: the
+% outputs are kept and the run stops (one S.results per configuration),
+% unless S.replace_outputs, which redoes them
 S = tc.TestData.S;
 evalc('run_all(S);');
 Q = readtable(fullfile(S.results, 'Connectivity', 'stage1_summary.csv'), 'TextType', 'string');
@@ -92,14 +94,29 @@ w0 = load(f, 'info');
 evalc('run_all(S2);');
 Q = readtable(fullfile(S2.results, 'Connectivity', 'stage1_summary.csv'), 'TextType', 'string');
 verifyEqual(tc, Q.status, "skipped (up to date)");
-S2.conn = {'wpli'};
-S2.static_measures = {};                           % S2 was checked with three measures
+S2.conn = {'wpli'};                                % (S2 was checked with three measures: S.derived
+S2 = check_settings(S2);                           % gives the static measures of these settings)
+verifyEqual(tc, S2.static_measures, {'wpli'});
+verifyError(tc, @() run_all(S2), 'guard_outputs:other_settings');
+verifyEqual(tc, load(f, 'info'), w0);              % kept as they were
+S2.replace_outputs = true;
 evalc('run_all(S2);');
 Q = readtable(fullfile(S2.results, 'Connectivity', 'stage1_summary.csv'), 'TextType', 'string');
 verifyEqual(tc, Q.status, "ok");
 w1 = load(f);
 verifyEqual(tc, size(w1.static_full_cmats), [1, 68, 68]);
 verifyNotEqual(tc, w1.info.settings_key, w0.info.settings_key);
+w1.info = rmfield(w1.info, 'settings');            % an output of an earlier version, which stored
+w1.info.settings_key = 'earlier';                  % no settings: recomputed, with a warning
+save(f, '-struct', 'w1');
+S2.replace_outputs = false;
+verifyWarning(tc, @() run_quietly(S2), 'run_all:no_stored_settings');
+Q = readtable(fullfile(S2.results, 'Connectivity', 'stage1_summary.csv'), 'TextType', 'string');
+verifyEqual(tc, Q.status, "ok");
+run_quietly(S2);                                   % now up to date
+Q = readtable(fullfile(S2.results, 'Connectivity', 'stage1_summary.csv'), 'TextType', 'string');
+verifyEqual(tc, Q.status, "skipped (up to date)");
+S2.replace_outputs = true;
 if isempty(stage_folder(S.root, 'Dynamic connectivity')), return, end   % no windows in this pipeline
 S2.dynamic = true;                                 % windows wanted: redone, with cmats_*.mat
 S2.null_test.n_surrogates = 0;                     % (no region time series kept)
@@ -318,8 +335,10 @@ function test_data_rank(tc)
 % the rank of the channels used (stage1_summary.csv: data_rank): the
 % recording with 20 of its 64 dimensions removed (as ICA removes
 % components) has rank 44; with 50 removed, rank 14 and a warning (below
-% S.min_channels, 16). Outputs whose summary row has no rank get it when
-% they are reused: the recording is read, nothing is recomputed
+% S.min_channels, 16). The rank is taken after the average reference: a
+% recording not average-referenced (rank 64) has rank 63. Outputs whose
+% summary row has no rank get it when they are reused: the recording is
+% read, nothing is recomputed
 S = tc.TestData.S;
 E = load(fullfile(S.data, 'sub-control01', 'eeg', 'sub-control01_task-rest_eeg.set'), '-mat');
 X = double(E.EEG.data);  labels = {E.EEG.chanlocs.labels};
@@ -330,6 +349,9 @@ for k = [20, 50]
     P = U(:, k + 1:end) * U(:, k + 1:end)';         % k dimensions removed
     sim.write_eeg(fullfile(d, sprintf('removed%d', k)), P * X, E.EEG.srate, labels, 'set');
 end
+ref = X + 0.5 * std(X(:)) * randn(rs, 1, size(X, 2));   % another reference: a common signal added
+verifyEqual(tc, connectivity.signal_rank(ref), 64);
+sim.write_eeg(fullfile(d, 'other_reference'), ref, E.EEG.srate, labels, 'set');
 S.results = fullfile(tc.TestData.tmp, 'rank_results');
 out = fullfile(S.results, 'Connectivity');
 qc = run_pipeline('removed20.set', d, out, S);
@@ -339,6 +361,9 @@ verifyEqual(tc, qc.data_rank, 44);
 verifyEqual(tc, S.min_channels, 16);
 qc = verifyWarning(tc, @() run_pipeline('removed50.set', d, out, S), 'run_pipeline:low_rank');
 verifyEqual(tc, qc.data_rank, 14);
+qc = run_pipeline('other_reference.set', d, out, S);
+verifyEqual(tc, qc.status, "ok", qc.message);
+verifyEqual(tc, qc.data_rank, 63);                  % after the average reference
 f = output(S.results, 'removed20');
 s = load(f, 'info');
 verifyEqual(tc, s.info.qc.data_rank, 44);
@@ -512,6 +537,10 @@ c = load(fullfile(S2.results, 'Connectivity', 'cmats', rec, 'cmats_eloreta_ASA_1
 verifyEqual(tc, c.info.scout_function, 'max');
 verifyTrue(tc, all(cellfun(@(m) all(isfinite(m(:))), c.cmats)));
 verifyEqual(tc, scouts(S2.results).src_data, src.max, 'AbsTol', 1e-12);
+end
+
+function run_quietly(S) %#ok<INUSD> (used by evalc)
+evalc('run_all(S);');
 end
 
 function copy_recording(from, id, to)

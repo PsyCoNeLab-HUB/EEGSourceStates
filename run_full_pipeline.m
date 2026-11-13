@@ -106,7 +106,7 @@ for k = from:to
             f = run_psd_analysis(S);
             if ~isempty(f)
                 failures = [failures; "PSD: " + f(:, 1), f(:, 2)]; %#ok<AGROW>
-                fail_files{end + 1} = fullfile(Sc.results, 'PSD', psd_run(Sc), 'failures.csv'); %#ok<AGROW>
+                fail_files{end + 1} = fullfile(psd_dir(Sc), 'failures.csv'); %#ok<AGROW>
             end
         elseif k == 4
             f = run_statistics(S);
@@ -149,7 +149,7 @@ if ~isnan(n)
 end
 if ~isnan(minutes(2))
     fprintf(['  %s: psd_log.txt (channels left out, failures), recordings.csv (fit quality, IAF), ' ...
-        'Statistical analysis/summary.csv and clusters.csv\n'], fullfile(Sc.results, 'PSD', psd_run(Sc)));
+        'Statistical analysis/summary.csv and clusters.csv\n'], psd_dir(Sc));
 end
 if Sc.dynamic && to >= 3
     fprintf(['  %s: k_criteria_*.csv (stability of the number of states), null_test_*.csv (states against ' ...
@@ -161,12 +161,6 @@ if to == 4
 end
 end
 
-
-function run = psd_run(S)
-% the PSD analysis's run folder name (results/PSD/<run>)
-run = 'main';
-if isfield(S, 'run_name') && ~isempty(S.run_name), run = char(S.run_name); end
-end
 
 function k = stage_index(x, num)
 % the position (1 connectivity, 2 PSD, 3 states, 4 statistics) of the stage

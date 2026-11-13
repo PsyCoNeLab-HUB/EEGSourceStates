@@ -17,7 +17,7 @@ function [G, C] = permu_ttest_permu_corr_sequencefeatures_BNS(S, tag, labelset)
 %   and sequence_<labelset>_correlations.csv (Analysis/Statistical analysis/<tag>).
 params = {'Memory', 'Irreversibility', 'ReturnEnrichment', 'SwitchEntropy', 'NonStationarity', ...
           'CoverageEntropy', 'SyntaxZ', 'DwellCoVRatio'};
-out_dir = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis', tag);
+out_dir = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 folder = fullfile(bns_run_dir(S), 'Results');
 if strcmp(labelset, 'smoothed'), folder = fullfile(bns_run_dir(S), 'Results - smoothing'); end
 if isempty(dir(fullfile(folder, ['sequence_features_*_' tag '.mat'])))

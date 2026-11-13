@@ -1,8 +1,8 @@
-function [key, input_key, accepted] = settings_key(S, file, inv, band)
+function [key, input_key, accepted, settings] = settings_key(S, file, inv, band)
 %SETTINGS_KEY Fingerprints of the stage 1 settings and of one input recording.
 %   [key, input_key] = settings_key(S, file)
 %   [key, input_key] = settings_key(S, file, inv, band)
-%   [key, input_key, accepted] = settings_key(...)
+%   [key, input_key, accepted, settings] = settings_key(...)
 %   key        changes when anything that shapes stage 1 changes: its
 %              settings, its code (code_fingerprint 'stage1', with the
 %              FieldTrip and Brainstorm versions) and the built-in inputs it
@@ -18,6 +18,13 @@ function [key, input_key, accepted] = settings_key(S, file, inv, band)
 %              the window mean, also the keys of the same run with it
 %              (S.static_matrices with 'window_mean': those outputs also
 %              hold the whole-recording matrices)
+%   settings   the settings part of key (a struct, without the code, the
+%              toolboxes' files and the inputs, and without the window mean
+%              of a static-only run, whose outputs hold everything a run
+%              without it reads): stored with each output (info.settings),
+%              so that a run with other settings is told which ones differ
+%              and stops before replacing it (run_all, guard_outputs), while
+%              newer code or toolboxes alone recompute it
 %   Runs with dwPLI (computed by FieldTrip with epochs as trials, in
 %   windows of 60 cycles by default: V.dwpli) or a symmetric
 %   orthogonalisation (its rank rule: V.rank_rule) have keys of their own,
@@ -140,6 +147,7 @@ for iv = 1:numel(variants)
     end
 end
 key = accepted{1};
+settings = settings_only(variants{1});
 input_key = '';
 if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
     [folder, stem] = fileparts(file);
@@ -177,6 +185,16 @@ for c = [cellstr(S.montages), cellstr(S.atlases)]
     end                                            % with a space or a leading digit is found too)
 end
 h = file_fingerprint(fullfile(in, sort(names(use))));
+end
+
+function V = settings_only(V)
+% the settings of a key's struct: without what only code or toolboxes
+% change (dwPLI's estimator, windows rule and FieldTrip files, the rank
+% rule, the anchoring rule and restingIAF's files) and the window mean
+V = rmfield(V, intersect(fieldnames(V), {'rank_rule', 'anchored', 'restingiaf', 'window_mean'}));
+if isfield(V, 'dwpli')
+    V.dwpli = rmfield(V.dwpli, intersect(fieldnames(V.dwpli), {'estimator', 'windows', 'fieldtrip_files'}));
+end
 end
 
 function v = field_or(S, f, default)
