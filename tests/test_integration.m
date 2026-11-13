@@ -1,0 +1,251 @@
+function tests = test_integration
+%TEST_INTEGRATION The three stages on a varied dataset, end to end.
+%   From the pipeline folder:  results = runtests('tests/test_integration.m')
+%   The tests' eight recordings (example_recordings: recordings of the OpenNeuro example, or
+%   simulated stand-ins when they are not there) are turned into a "foreign" dataset
+%   in a temporary folder: a BIDS layout (sub-XX/eeg/ folders, found by a
+%   pattern with subfolders), three file formats (BrainVision,
+%   EDF with 'EEG Fp1-REF' labels and old 10-20 names, EEGLAB), two
+%   sampling rates, missing channels, a rejected stretch (boundary event),
+%   an epoched file, a flat channel; and a participants.tsv with other column names, text
+%   groups, a text covariate and missing values. The pipeline runs with the
+%   template 10-05 montage and reduced settings (few restarts and
+%   permutations), the three stages by run_full_pipeline, and every stage
+%   must produce its outputs.
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(tc)
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(root);
+tc.TestData.root = root;
+tc.TestData.tmp = tempname;
+mkdir(tc.TestData.tmp);
+end
+
+function teardownOnce(tc)
+rmdir(tc.TestData.tmp, 's');
+end
+
+function test_foreign_dataset_end_to_end(tc)
+S0 = setup_toolboxes(dev_settings());
+data = fullfile(tc.TestData.tmp, 'data');
+mkdir(data);
+[src_dir, ~, src] = example_recordings(S0);
+n_channels = zeros(1, numel(src));                             % expected in stage1_summary.csv
+removed = [0 0 1 2];               % channels removed below, by mod(i, 4): epoched, BrainVision, EDF, EEGLAB
+for i = 1:numel(src)
+    f = fullfile(src_dir, src{i});
+    hdr = ft_read_header(f);
+    fs = hdr.Fs;
+    dur = 40 * fs;
+    dat = ft_read_data(f);
+    dat = dat(:, 1:dur);
+    n_channels(i) = hdr.nChans - removed(mod(i, 4) + 1) - (i == 5);   % sub-05: flat Pz
+    name = sprintf('sub-%02d_task-rest_eeg', i);
+    sd = fullfile(data, sprintf('sub-%02d', i), 'eeg');            % BIDS: one folder per subject
+    mkdir(sd);
+    switch mod(i, 4)
+        case 1                                   % BrainVision, all channels (sub-05: Pz flat)
+            if i == 5, dat(strcmp(hdr.label, 'Pz'), :) = 0; end
+            ft_write_data(fullfile(sd, [name '.vhdr']), dat, 'header', hdr, 'dataformat', 'brainvision_eeg');
+        case 2                                   % EDF, EDF-style labels, T3 instead of T7, no Oz
+            h = hdr;
+            h.label = strcat('EEG ', hdr.label, '-REF');
+            h.label(strcmp(hdr.label, 'T7')) = {'EEG T3-REF'};
+            keep = ~strcmp(hdr.label, 'Oz');
+            h.label = h.label(keep);  h.nChans = nnz(keep);  h.chantype = repmat({'eeg'}, h.nChans, 1);
+            h.chanunit = repmat({'uV'}, h.nChans, 1);
+            ft_write_data(fullfile(sd, [name '.edf']), dat(keep, :), 'header', h, 'dataformat', 'edf');
+        case 3                                   % EEGLAB at half the rate, boundary at 20 s, two channels removed
+            EEG = load(f, '-mat');
+            x = resample(double(EEG.data(:, 1:dur))', 1, 2)';
+            keep = ~ismember({EEG.chanlocs.labels}, {'Fp1', 'AF4'});
+            EEG.data = single(x(keep, :));  EEG.chanlocs = EEG.chanlocs(keep);  EEG.nbchan = nnz(keep);
+            EEG.srate = fs / 2;  EEG.pnts = size(x, 2);  EEG.xmax = (EEG.pnts - 1) / EEG.srate;
+            EEG.event = struct('type', 'boundary', 'latency', 20 * EEG.srate + 0.5, 'duration', 0, 'urevent', []);
+            save(fullfile(sd, [name '.set']), '-struct', 'EEG', '-mat');
+        case 0                                   % EEGLAB, epoched (4 x 10 s)
+            EEG = load(f, '-mat');
+            EEG.data = reshape(EEG.data(:, 1:dur), EEG.nbchan, 10 * fs, 4);
+            EEG.pnts = 10 * fs;  EEG.trials = 4;  EEG.xmax = (EEG.pnts - 1) / fs;  EEG.event = [];
+            save(fullfile(sd, [name '.set']), '-struct', 'EEG', '-mat');
+    end
+end
+rng(1);
+diagnosis = [repmat("control", 4, 1); repmat("patient", 4, 1)];
+age = round(22 + 6 * rand(8, 1));
+age(3) = NaN;                                                  % missing covariate
+sex = ["F"; "M"; "M"; "F"; "M"; "F"; "M"; "F"];
+cog_score = round(50 + 10 * randn(8, 1));
+symptoms = [nan(4, 1); round(30 + 5 * randn(4, 1))];
+P = table(compose("sub-%02d", (1:8)'), diagnosis, age, sex, cog_score, symptoms, 'VariableNames', ...
+    {'participant_id', 'diagnosis', 'age', 'sex', 'cog_score', 'symptoms'});
+writetable(P, fullfile(data, 'participants.tsv'), 'FileType', 'text', 'Delimiter', '\t');
+
+% settings for this dataset: the template (pipeline_settings) and what differs
+S = pipeline_settings();
+S.data = data;
+S.results = fullfile(tc.TestData.tmp, 'results');
+S.file_pattern = {'sub-*/eeg/*.vhdr', 'sub-*/eeg/*.edf', 'sub-*/eeg/*.set'};
+S.id_regexp = '^(sub-\d+)';
+S.srate = [];  S.resample = 256;
+S.core_duration = [];  S.min_segment = 4;
+S.static_matrices = {'full', 'window_mean'};          % both (the default: the window mean only)
+S.montages = {'ASA_10-05_343'};
+S.conn = {'plv', 'wpli', 'aec'};
+S.bands = struct('name', {'beta1'}, 'fmin', {13}, 'fmax', {20});   % the band of the file names below
+S.subs_info = fullfile(data, 'participants.tsv');
+S.id_column = 'participant_id';  S.group_column = 'diagnosis';
+S.groups = {'control', 'patient'};
+S.NCs = 2:4;  S.reps = 5;  S.parallel = false;
+S.stability = struct('splits', 3, 'reps', 3);
+S.null_test = struct('n_surrogates', 2, 'reps', 3);
+S.continuum_test = struct('n_null', 2, 'nulls', {{'recording', 'pooled'}}, 'n_windows', 2000, 'reps', 3, ...
+    'splits', 3, 'stab_reps', 2);
+S.n_perm = 200;  S.figures = true;  S.nbs.perms = 100;
+S.label_sets = {'smoothed'};
+S.comparisons = struct('name', 'patient - control', 'A', {{'diagnosis', '==', 'patient'}}, ...
+    'B', {{'diagnosis', '==', 'control'}});
+S.covariates = {'sex'};
+S.correlations = struct('name', 'Cognition', 'columns', '^cog_', 'subjects', {{}}, ...
+    'covariates', {{}}, 'zero_as_missing', false);
+S.covariate_sets = struct('name', 'Cognition, age adjusted', 'correlations', 'Cognition', ...
+    'covariates', {{'age'}}, 'columns', '^cog_');
+
+S.psd.run = false;                                     % the PSD step: test_static_integration, test_psd
+log = evalc('run_full_pipeline(S);');                 % the stages, one after the other
+for k = [1 3 4]
+    verifySubstring(tc, log, sprintf('Stage %d of 4: ', k));
+end
+verifySubstring(tc, log, 'Stage 2 of 4 (PSD analysis): skipped, S.psd.run = false');
+verifySubstring(tc, log, 'stage1_summary.csv: 8 recordings, all made or reused');
+verifySubstring(tc, log, 'k_criteria_*.csv');
+Q = readtable(fullfile(S.results, 'Connectivity', 'stage1_summary.csv'), 'TextType', 'string');
+verifyEqual(tc, height(Q), 8);
+verifyEqual(tc, string(Q.status), repmat("ok", 8, 1), strjoin(string(Q.message), ' | '));
+verifyEqual(tc, unique(Q.srate), 256);
+verifyEqual(tc, Q.n_channels', n_channels);                   % sub-05: flat Pz left out
+verifyEqual(tc, find(strlength(Q.flat_channels) > 0)', 5);
+verifyEqual(tc, Q.flat_channels(5), "Pz");
+verifyEqual(tc, Q.n_pieces', [1 1 2 4 1 1 2 4]);
+
+res = fullfile(bns_run_dir(S), 'Results');
+verifyTrue(tc, isfile(fullfile(res, 'CAT_IC_dyn_eloreta_beta1_wpli.mat')));
+Ct = readtable(fullfile(res, 'continuum_test_eloreta_beta1_wpli.csv'), 'TextType', 'string');
+verifyEqual(tc, sort(unique(Ct.null))', ["pooled", "recording"]);
+for g = {'ctrl', 'psych'}
+    verifyTrue(tc, isfile(fullfile(res, ['microfeatures_' g{1} '_eloreta_beta1_wpli.mat'])));
+    verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results - smoothing', ['GT_metrics_' g{1} '_eloreta_beta1_wpli.mat'])));
+end
+Kc = readtable(fullfile(res, 'k_criteria_eloreta_beta1_wpli.csv'));        % k by stability
+verifyTrue(tc, all(ismember({'stability', 'ari_p10', 'ari_p90'}, Kc.Properties.VariableNames)));
+R = load(fullfile(res, 'CAT_IC_dyn_eloreta_beta1_wpli.mat'), 'results');
+ik = find(Kc.stability >= max(Kc.stability) - 0.02, 1, 'last');
+verifyEqual(tc, size(R.results.kept_maps, 3), Kc.K_with_members(ik));
+cover = accumarray(R.results.labels(:), 1);
+verifyEqual(tc, cover, sort(cover, 'descend'));                         % states numbered by coverage
+N = readtable(fullfile(res, 'null_test_eloreta_beta1_wpli.csv'), 'TextType', 'string');
+verifyEqual(tc, N.criterion', ["mean_fit", "CH", "DB"]);
+verifyEqual(tc, N.role', ["test", "descriptive", "descriptive"]);              % one criterion tested
+verifyTrue(tc, N.p(1) >= 1/3 - 1e-9 && N.p(1) <= 1 && all(isnan(N.p(2:3))) && all(N.n_surrogates == 2));   % p >= 1/(n+1)
+verifyEqual(tc, N.excess, N.real - N.surrogate_mean, 'AbsTol', 1e-4);         % CSV rounding
+verifyEqual(tc, N.relative_excess(1), N.excess(1) / (1 - N.surrogate_mean(1)), 'RelTol', 1e-3);
+
+out = fullfile(bns_run_dir(S), 'Analysis', 'Statistical analysis');
+M = readtable(fullfile(out, 'summary.csv'), 'TextType', 'string');
+verifyGreaterThanOrEqual(tc, height(M), 6);
+verifyTrue(tc, all(M.group_tests > 0));
+verifyTrue(tc, all(M.correlations > 0));
+verifyTrue(tc, all(ismember(["spectral", "state_free"], M.family)));   % spectral profile, state-free features
+verifyTrue(tc, isfile(fullfile(S.results, 'Connectivity', 'spectral_profile.csv')));
+verifyTrue(tc, ismember("window_measures", M.family));               % power, frequency, artefacts of the windows
+tg = fullfile(out, 'eloreta_beta1_wpli');
+Wb = readtable(fullfile(tg, 'window_measures_by_state.csv'), 'TextType', 'string');
+verifyEqual(tc, unique(Wb.state)', 1:size(R.results.maps, 3));
+verifyTrue(tc, all(ismember(["power", "freq", "muscle", "eye"], Wb.measure)));
+Wr = readtable(fullfile(tg, 'window_measures_by_state_regions.csv'), 'TextType', 'string');   % each region's power in each state
+verifyEqual(tc, unique(Wr.state)', 1:size(R.results.maps, 3));
+verifyTrue(tc, ismember("all", Wr.group) && numel(unique(Wr.region)) > 1);
+verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', 'eloreta_beta1_wpli', ...
+    'state_region_power_eloreta_beta1_wpli.png')));
+verifyTrue(tc, all(ismember("sequence_" + string(S.label_sets), M.family)));   % Markov and information features
+gf = default_group_files(S.groups);                                   % S.group_files is filled in by check_settings
+Q = load(fullfile(bns_run_dir(S), 'Results', ['sequence_features_' gf{1} '_eloreta_beta1_wpli.mat']));
+Q = Q.(['sequencefeatures_' gf{1}]);
+verifyEqual(tc, numel(Q.Memory), numel(Q.ids));
+verifyEqual(tc, numel(unique([Q.NWindows{:}])), 1);                 % one length for every recording
+verifyEqual(tc, size(Q.DwellCoVRatio{1}), [1, size(R.results.maps, 3)]);
+Gq = readtable(fullfile(tg, ['sequence_' S.label_sets{1} '_group_comparison.csv']), 'TextType', 'string');   % the family of S.label_sets
+verifyTrue(tc, ismember("CoverageEntropy", Gq.Parameter));
+v = [];                                                               % memory, irreversibility: NaN without df (2
+for g = gf                                                            % states, or few switches: sequence_measures)
+    D = load(fullfile(bns_run_dir(S), 'Results - smoothing', ['sequence_features_' g{1} '_eloreta_beta1_wpli.mat']));
+    D = D.(['poulsen_temporal_smoothed_sequencefeatures_' g{1}]);
+    v = [v; cell2mat(D.Memory(:)), cell2mat(D.Irreversibility(:))]; %#ok<AGROW>
+end
+tested = arrayfun(@(c) numel(unique(v(~isnan(v(:, c)), c))) > 1, 1:2);   % missing or constant for everyone:
+verifyEqual(tc, ismember(["Memory", "Irreversibility"], Gq.Parameter), tested);   % left out (permu_ttest_permu_corr_BNS)
+if size(R.results.maps, 3) == 2, verifyFalse(tc, any(~isnan(v(:)))); end
+verifyTrue(tc, ismember("surrogate_variability", M.family));         % variability against stationary surrogates
+Sv = readtable(fullfile(tg, 'surrogate_variability.csv'), 'TextType', 'string');
+verifyTrue(tc, all(Sv.sd_conn_surrogate > 0));
+verifyEqual(tc, Sv.sd_ratio, Sv.sd_conn ./ Sv.sd_conn_surrogate, 'RelTol', 1e-6);
+Gv = readtable(fullfile(tg, 'surrogate_variability_group_comparison.csv'), 'TextType', 'string');
+verifyTrue(tc, all(contains(Gv.StatisticalTest(Gv.Parameter == "sd_conn"), "sd_conn_surrogate")));
+Sk = setup_toolboxes(S);                                              % the windows recomputed as stage 1 (S.versions enter the settings key)
+[sv_subs, ~, ~, sv_files] = stage1_outputs(Sk, Sk.inv{1}, 'beta1');
+Mc = load(sv_files{1}, 'cmats', 'info');
+Sc = load(fullfile(S.results, 'Connectivity', 'Scouts time-series', sv_subs{1}, ...
+    ['Scouts_' Sk.inv{1} '_' file_tag(Sk.montages{1}) '_' file_tag(Sk.atlases{1}) '.mat']));
+[mw, fw] = window_mean_connectivity(double(Sc.src_data), Sc.srate, Mc.info.band_hz, Sc.segments, Sc.onset_s, Sk);
+A = double(Mc.cmats{Sk.co});
+A = reshape(A, size(A, 1), []);
+verifyEqual(tc, fw, double(Mc.info.windows{Sk.co}.first_sample(:)));
+verifyEqual(tc, mw, mean(A(:, tril(true(sqrt(size(A, 2))), -1)), 2), 'AbsTol', 1e-5);
+verifyEqual(tc, Sv.mean_conn(1), mean(mw), 'AbsTol', 1e-5);
+Rl = readtable(fullfile(tg, 'reliability.csv'), 'TextType', 'string');   % split-half reliability
+verifyEqual(tc, height(Rl), 3 * size(R.results.maps, 3) + 3);
+for ls = S.label_sets                                                 % duration checks
+    Du = readtable(fullfile(tg, ['durations_' ls{1} '.csv']), 'TextType', 'string');
+    verifyEqual(tc, height(Du), size(R.results.maps, 3) * numel(S.comparisons));
+end
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'tools'));
+Tc = compare_runs(struct('S', S, 'band', 'beta1', 'name', 'a'), struct('S', S, 'band', 'beta1', 'name', 'b'), ...
+    fullfile(S.results, 'compare_runs'));                             % a run against itself
+verifyEqual(tc, Tc.windows.ari_time, 1, 'AbsTol', 1e-12);
+verifyEqual(tc, Tc.windows.ari_backfit_A_maps, 1, 'AbsTol', 1e-12);
+verifyEqual(tc, Tc.maps.r_dev, ones(height(Tc.maps), 1), 'AbsTol', 1e-9);
+C = readtable(fullfile(out, 'eloreta_beta1_wpli', 'GT_smoothed_correlations.csv'), 'TextType', 'string');
+verifyEqual(tc, sort(unique(C.CorrelationSet))', ["Cognition", "Cognition, age adjusted"]);
+verifyTrue(tc, all(ismember({'p_maxT_family', 'family_p', 'family_q', 'family_selected', 'p_bb', 'significant'}, ...
+    C.Properties.VariableNames)));
+Fm = readtable(fullfile(out, 'families.csv'), 'TextType', 'string');   % every family of the run, with F and R
+verifyEqual(tc, unique(Fm.F), nnz(~isnan(Fm.family_p)));
+verifyEqual(tc, unique(Fm.family_test), "max-statistic");
+verifyGreaterThanOrEqual(tc, height(Fm), 2 * height(M));             % comparisons and correlation sets of each family
+nbs_file = fullfile(bns_run_dir(S), 'Analysis', 'NBS', 'eloreta_beta1_wpli', 'NBS_full.csv');
+verifyTrue(tc, isfile(nbs_file));
+Nb = readtable(nbs_file, 'TextType', 'string');
+if height(Nb)                                  % p = (b + 1) / (perms + 1): never 0
+    verifyTrue(tc, all(Nb.p >= 1 / 101 - 1e-9) && all(abs(Nb.p * 101 - round(Nb.p * 101)) < 1e-3));
+end
+
+% a file left by an earlier run (energy-entropy, off in this run) is removed
+% by stage 3, so stage 4 cannot read it
+stale = fullfile(bns_run_dir(S), 'Results', 'signal_energy_entropy_eloreta_beta1_wpli.mat');
+x = 1; save(stale, 'x');
+compute_modkmeans_states_meta_crit(S);
+verifyFalse(tc, isfile(stale));
+verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results', 'CAT_IC_dyn_eloreta_beta1_wpli.mat')));
+
+% the alternative clustering method (stage 3): its own run folder, signed states
+S.clustering = 'kmeans_correlation';  S.null_test.n_surrogates = 0;
+compute_modkmeans_states_meta_crit(S);
+verifyTrue(tc, startsWith(string(fileparts(fullfile(bns_run_dir(S), 'x'))), ...
+    string(fullfile(S.results, 'Connectivity', 'BNS analysis', 'kmeans_correlation_2_4_'))));
+R = load(fullfile(bns_run_dir(S), 'Results', 'CAT_IC_dyn_eloreta_beta1_wpli.mat'), 'results');
+verifyEqual(tc, R.results.clustering, 'kmeans_correlation');
+verifyTrue(tc, isnan(R.results.anticorrelated_windows));
+verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results - smoothing', 'microfeatures_psych_eloreta_beta1_wpli.mat')));
+end

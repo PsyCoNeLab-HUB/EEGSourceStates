@@ -1,0 +1,42 @@
+# The tests on Linux, Windows and macOS, with the oldest MATLAB release
+# tested here (R2024b) and the latest. No real data: the tests simulate
+# the recordings they need (EEGSOURCESTATES_TESTS_SIMULATED=1). The toolboxes are
+# fetched at their validated versions (tools/fetch_toolboxes.sh) into
+# ../Toolboxes, where setup_toolboxes looks for them. MathWorks' actions
+# need no licence for a public repository.
+name: tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  matlab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        release: [R2024b, latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    steps:
+      - name: Line endings as committed (Windows; the toolboxes fetched by git too)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: pipeline
+      - name: Toolboxes at their validated versions
+        shell: bash
+        run: cd pipeline && bash tools/fetch_toolboxes.sh ../Toolboxes
+      - name: Visual C++ 2010 runtime (Windows; FieldTrip's MEX files need it)
+        if: runner.os == 'Windows'
+        run: choco install vcredist2010 -y --no-progress
+      - uses: matlab-actions/setup-matlab@v2
+        with:
+          release: ${{ matrix.release }}
+          products: Signal_Processing_Toolbox Statistics_and_Machine_Learning_Toolbox Parallel_Computing_Toolbox
+      - name: Tests
+        uses: matlab-actions/run-command@v2
+        env:
+          EEGSOURCESTATES_TESTS_SIMULATED: '1'
+        with:
+          command: cd('pipeline'); results = runtests('tests'); disp(table(results)); assertSuccess(results);

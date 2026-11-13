@@ -1,0 +1,581 @@
+function compute_modkmeans_states_meta_crit(S)
+%COMPUTE_MODKMEANS_STATES_META_CRIT  Stage 3: brain network states and their features.
+%   compute_modkmeans_states_meta_crit() or run(...) uses pipeline_settings();
+%   compute_modkmeans_states_meta_crit(S) uses the settings S. A variable S in
+%   the workspace is not used.
+% Sections:
+%   1. subjects and settings
+%   2. load and concatenate the windowed connectivity of all subjects
+%   3. modified k-means (Poulsen's modkmeans; or another method,
+%      S.clustering) for 3-7 states, choice of the number of states
+%      (calc_criteria_ignoring_no_members: median vote or meta-criterion);
+%      the states against phase-randomised surrogates (S.null_test); clusters or a continuum
+%      (S.continuum_test: the windows against Gaussian-copula datasets
+%      without clusters)
+%   4. state maps, thresholded state networks (IC_net_*.xlsx)
+%   5. energy and entropy of the state activations
+%   6. backfitting of every window, per group (controls, patients)
+%   7. smoothing of the labels (rejection of short segments)
+%   8. microstate parameters, temporal ("microfeatures"), graph-theory and
+%      language-network features, from raw and from smoothed labels
+% Outputs in results/Connectivity/BNS analysis/<run>/Results and
+% "Results - smoothing", with fixed file and variable names
+% (ctrl/psych = S.group_files). Settings from pipeline_settings.m, or the
+% argument S (another dataset).
+% Subjects come from the stage 1 folders and groups from the subject table;
+% the k-means is seeded; the windows are scaled before clustering;
+% backfitting and smoothing use one similarity, the one of the clustering
+% (modkmeans by default); cuts in the recordings are respected; any number
+% of regions.
+
+stage_dir = fileparts(mfilename('fullpath'));
+addpath(fileparts(stage_dir));
+if nargin < 1, S = []; end
+S = setup_toolboxes(stage_settings(S, 'compute_modkmeans_states_meta_crit'));
+if ~S.dynamic
+    error('compute_modkmeans_states_meta_crit:static', ['S.dynamic is false (static only): stage 1 made no ' ...
+        'windows, so there are no states to find. Run stage 4 (run_statistics) for the static analyses']);
+end
+
+%% 1. Define basic parameters
+path_to_save = fullfile(bns_run_dir(S), 'Results');
+path_to_save_smoothing = fullfile(bns_run_dir(S), 'Results - smoothing');
+if ~isfolder(path_to_save), mkdir(path_to_save); end
+if ~isfolder(path_to_save_smoothing), mkdir(path_to_save_smoothing); end
+inv = S.inv;
+conn = S.conn;
+bands = {S.bands.name};
+co = S.co;                                          % S.state_conn in cmats{}
+diary(fullfile(bns_run_dir(S), 'stage3_log.txt'));
+fprintf('Stage 3, %s\n', char(datetime('now')));
+
+nb_groups = numel(S.groups);
+if numel(S.montages) > 1 || numel(S.atlases) > 1
+    warning('Stages 3 and 4 analyse the first montage and atlas only (%s, %s)', S.montages{1}, S.atlases{1});
+end
+
+method = clustering_method(S);
+for b = 1:numel(bands)
+    for iv = 1:numel(inv)
+        tag = [inv{iv} '_' bands{b} '_' conn{co}];
+        % outputs of an earlier run of this tag are removed first (the caches
+        % excepted, they carry their own keys), so that stage 4 never reads a
+        % file from another run
+        clear_outputs({path_to_save, path_to_save_smoothing}, tag, ...
+            {[method.name '_' tag '.mat'], ['null_test_' tag '.mat'], ['stability_' tag '.mat'], ['continuum_test_' tag '.mat']});
+        % recordings of S.data with stage 1 outputs made with these settings;
+        % IDs and groups from the subject table
+        [subs, subs_id, subs_group, cmat_list] = stage1_outputs(S, inv{iv}, bands{b});
+        cmat_list = cmat_list(:)';
+        nb_subs = numel(subs);
+        if nb_subs < 2 && (strcmp(S.k_selection, 'stability') || S.continuum_test.n_null > 0)
+            error('stage3:one_recording', ['One recording with stage 1 outputs (%s): the stability of the number ' ...
+                'of states and the continuum test need recordings to split. With one recording set ' ...
+                'S.k_selection = ''median_vote'' (or S.k_fixed) and S.continuum_test.n_null = 0'], subs{1});
+        end
+        for g = 1:nb_groups
+            fprintf('%s: %d recordings\n', S.groups{g}, nnz(subs_group == g));
+        end
+        I = load(cmat_list{1}, 'info');
+        roi_labels = I.info.roi_labels;
+        nb_rois = numel(roi_labels);
+
+        %% 2. Load and concatenate the cmats of all subjects (once)
+        cfg = [];
+        cfg.conn = co;
+        cfg.data = cmat_list;
+        cfg.n_parcels = nb_rois;
+        [cmat_all, index, sub_trials, cmat_time, pieces, deltat] = load_and_concatenate(cfg);
+        [~, ~, anchored] = band_edges(S.bands(b), 10, S.iaf);
+        if max(deltat) - min(deltat) > 0.01 * min(deltat) && ~anchored   % anchored bands: by design
+            warning('Window steps differ between recordings (%.4f-%.4f s): sampling rates differ', min(deltat), max(deltat));
+        end
+        % each recording's band edges and individual alpha frequency (anchored bands)
+        band_hz = nan(nb_subs, 2);  iaf_hz = nan(nb_subs, 1);  stage1_keys = cell(1, nb_subs);
+        for s = 1:nb_subs
+            w = load(cmat_list{s}, 'info');
+            stage1_keys{s} = [w.info.settings_key ':' w.info.input_key];   % checked by stage1_outputs
+            if isfield(w.info, 'band_hz'), band_hz(s, :) = w.info.band_hz; end
+            if isfield(w.info, 'iaf') && isfield(w.info.iaf, 'value'), iaf_hz(s) = w.info.iaf.value; end
+        end
+        if anchored
+            fprintf('Band %s anchored on the IAF: %.2f-%.2f Hz (lower edge) to %.2f-%.2f Hz (upper edge)\n', ...
+                bands{b}, min(band_hz(:, 1)), max(band_hz(:, 1)), min(band_hz(:, 2)), max(band_hz(:, 2)));
+        end
+
+        % the windows in the form modkmeans takes them (edges x
+        % windows), scaled to unit norm, NOT centred
+        % (fun/Clustering/window_matrix: stops on NaN, Inf or all-zero windows)
+        X = window_matrix(cmat_all, sub_trials, subs);
+        memory_check(size(X, 2), size(X, 1), nb_subs);
+
+        %% 3. Clustering (S.clustering; modkmeans, Poulsen, by default), seeded per number of states
+        cfg = [];
+        cfg.NCs = S.NCs;
+        cfg.reps = S.reps;
+        cfg.max_iterations = S.max_iterations;
+        cfg.engine = S.clustering_engine;   % 'fast': the method's algorithm, one matrix product per iteration
+        % cached: the clustering is the slow step; it is redone only when the
+        % recordings (IDs, order, number of windows, stage 1 keys), the method,
+        % its code or its settings change
+        cache = fullfile(path_to_save, [method.name '_' tag '.mat']);
+        keys = clustering_cache_keys(S, struct('ids', {cellstr(subs_id)}, 'windows', sub_trials, ...
+            'stage1', {stage1_keys}, 'cfg', cfg, 'seed', S.seed, 'method', method.name));
+        % a clustering cached by another run of this results folder is reused
+        % when its key matches (runs that differ only in the surrogates, the
+        % smoothing or S.k_fixed share it), and so is one cached by earlier
+        % clustering code listed in fun/Clustering/equivalent_code.txt; key
+        % is then the key it was cached with, which the stability, surrogate
+        % and continuum tests cached with it also carry
+        [Res, key] = load_cached(cache, 'Res', 'key', keys);
+        if ~isempty(Res), fprintf('%s: cached result reused\n', method.name); end
+        if isempty(Res)
+            t0 = tic;
+            Res = run_clustering_by_k(X, cfg.NCs, method, cfg, S.seed, S.parallel, S.max_workers);
+            fprintf('%s: %d windows, k = %s, %d restarts each (%.0f s)\n', method.name, size(X, 2), ...
+                mat2str(cfg.NCs), cfg.reps, toc(t0));
+            save(cache, 'Res', 'key', '-v7.3');
+        end
+        % the criteria compare windows and maps as the method does
+        Xcrit = X;
+        if strcmp(method.similarity, 'correlation')
+            Xcrit = X - mean(X, 1);
+            Xcrit = Xcrit ./ vecnorm(Xcrit, 2, 1);
+        end
+        t0 = tic;
+        evalCrit = calc_criteria_ignoring_no_members(Xcrit, Res.A_all, Res.L_all, cfg.NCs, ...
+            struct('polarity', method.polarity, 'k_selection', S.k_selection));
+        clear Xcrit
+        % the number of states: by default the one whose states are most
+        % reproducible across halves of the recordings (k_stability); the
+        % validity criteria followed the range of k tested and are
+        % kept in k_criteria_<tag>.csv for information
+        if strcmp(S.k_selection, 'stability')
+            stab_cache = fullfile(path_to_save, ['stability_' tag '.mat']);
+            % the groups too: the split-halves are stratified by group (a group
+            % corrected in the subject table, or S.groups in another order,
+            % draws other halves)
+            stab_key = hash_text(jsonencode(struct('key', key, 'stability', S.stability, 'groups', subs_group(:)')));
+            St = load_cached(stab_cache, 'St', 'stab_key', stab_key);
+            if ~isempty(St), fprintf('Stability of the states: cached result reused\n'); end
+            if isempty(St)
+                t1 = tic;
+                o = cfg;  o.reps = S.stability.reps;
+                St = k_stability(X, sub_trials, subs_group, cfg.NCs, method, o, S.seed, S.stability.splits, ...
+                    S.parallel, S.max_workers);
+                fprintf('Stability of the states: %d split-halves x %d numbers of states, %d restarts (%.0f s)\n', ...
+                    S.stability.splits, numel(cfg.NCs), S.stability.reps, toc(t1));
+                save(stab_cache, 'St', 'stab_key');
+            end
+            % the largest k as reproducible as the best (within 0.02), or
+            % S.k_fixed; the other numbers of states within S.k_alternatives of
+            % the best are flagged as solutions worth analysing too (choose_k)
+            best = max(St.stability);
+            k_best = cfg.NCs(find(St.stability == best, 1));
+            [evalCrit.indOptClu, alternatives] = choose_k(St.stability, cfg.NCs, S.k_alternatives, S.k_fixed);
+            evalCrit.optClu = cfg.NCs(evalCrit.indOptClu);
+            evalCrit.optNumClu = evalCrit.optClu;
+            evalCrit.stability = St;
+            evalCrit.alternatives = alternatives;
+            St.nearly_as_stable = ismember(St.K, alternatives);
+            evalCrit.table = [evalCrit.table, St(:, {'stability', 'ari_p10', 'ari_p90', 'nearly_as_stable'})];
+            disp(St);
+            if ~isempty(S.k_fixed)
+                fprintf('Number of states fixed at %d (S.k_fixed): stability %.2f, best %.2f at k = %d\n', S.k_fixed, ...
+                    St.stability(evalCrit.indOptClu), best, k_best);
+            end
+            if ~isempty(alternatives)
+                % named against the best, not the analysed k: with S.k_fixed
+                % the analysed k can be the less stable one
+                warning('stage3:alternatives', ['Numbers of states within %.2f of the best stability (%.2f at k = %d) ' ...
+                    'besides the k = %d analysed (stability %.2f): k = %s (stability %s). Each is a solution worth ' ...
+                    'analysing too: run stages 3 and 4 again with S.k_fixed = <k> (own run folder; the clustering and ' ...
+                    'stability of this run are reused)'], S.k_alternatives, best, k_best, evalCrit.optClu, ...
+                    St.stability(evalCrit.indOptClu), mat2str(alternatives), ...
+                    mat2str(St.stability(ismember(St.K, alternatives))', 2));
+            end
+            % below 0.6: in the validation grid (16 simulated recordings) this
+            % flagged every dataset without states and 48 of 55 with states not
+            % recovered (under 0.15 above chance), and none of 82 recovered ones;
+            % 0.5 missed 4 of 10 without states
+            if best < 0.6
+                warning('stage3:unstable', ['No stable states: the best agreement between halves of the recordings ' ...
+                    'is ARI %.2f (k = %d); the states may not be reproducible'], best, k_best);
+            end
+        end
+        if ~isempty(S.k_fixed) && ~strcmp(S.k_selection, 'stability')
+            evalCrit.indOptClu = find(cfg.NCs == S.k_fixed, 1);    % S.k_fixed overrides the criteria too
+            evalCrit.optClu = S.k_fixed;  evalCrit.optNumClu = S.k_fixed;
+        end
+        indNbClu = evalCrit.indOptClu;
+        maps = Res.A_all{indNbClu, 1};
+        rule = S.k_selection;
+        if ~isempty(S.k_fixed), rule = 'S.k_fixed'; end
+        fprintf('Chosen k = %d (%s; median vote %d, meta-criterion %d; votes %s; %.0f s)\n', cfg.NCs(indNbClu), ...
+            rule, evalCrit.optClu_vote, evalCrit.optClu_meta, mat2str(evalCrit.votes), toc(t0));
+        disp(evalCrit.table(:, {'K', 'K_with_members', 'IQM', 'IQR', 'MetaCrit'}));
+
+        L_opt = Res.L_all{indNbClu, 1};
+        % states numbered by coverage, the largest first, so that state 1 is
+        % the same state whatever the clustering's starts; empty states last
+        cover = accumarray(L_opt(:), 1, [size(maps, 2), 1]);
+        [~, state_order] = sort(cover, 'descend');
+        [~, new_number] = sort(state_order);
+        maps = maps(:, state_order);
+        L_opt = reshape(new_number(L_opt), size(L_opt));
+        Z_opt = Res.Z_all{indNbClu, 1}(state_order, :);
+        anticorrelated = NaN;
+        if strcmp(method.polarity, 'ignore')
+            % sign convention: each map is turned so that it correlates
+            % positively with its own windows (modkmeans maps have an arbitrary sign)
+            for i = 1:size(maps, 2)
+                if any(maps(:, i)) && sum(maps(:, i)' * X(:, L_opt == i)) < 0
+                    maps(:, i) = -maps(:, i);
+                end
+            end
+            % share of windows assigned to a state they are anti-correlated with
+            % (allowed by a method that ignores polarity)
+            Zo = maps' * X;
+            fit = Zo(L_opt + size(maps, 2) * (0:numel(L_opt) - 1));
+            clear Zo
+            anticorrelated = mean(fit < 0);
+            fprintf('Windows anti-correlated with their state: %.1f%%\n', 100 * anticorrelated);
+            if anticorrelated > 0.05
+                warning(['%.0f%% of the windows are anti-correlated with their state: with a signed measure ' ...
+                    '(e.g. AEC) a method that ignores polarity mixes patterns and their opposites'], 100 * anticorrelated);
+            end
+        end
+        %% 3b. Are the states more than chance? Phase-randomised surrogates (S.null_test)
+        null_test = table();
+        if S.null_test.n_surrogates > 0
+            K = cfg.NCs(indNbClu);
+            null_cache = fullfile(path_to_save, ['null_test_' tag '.mat']);
+            null_key = {key, S.null_test, K, file_fingerprint({which('state_null_test'), which('phase_randomise')})};
+            if isfile(null_cache)
+                C = load(null_cache, 'null_test', 'null_key');
+                if isequal(C.null_key, null_key), null_test = C.null_test; end
+            end
+            if isempty(null_test)
+                fprintf('Surrogate test: %d phase-randomised datasets, %d states, %d restarts\n', ...
+                    S.null_test.n_surrogates, K, S.null_test.reps);
+                t0 = tic;
+                null_test = state_null_test(S, method, cfg, K, X, subs, inv{iv}, bands{b});
+                fprintf('Surrogate test: %.0f s\n', toc(t0));
+                save(null_cache, 'null_test', 'null_key');
+            end
+            writetable(null_test, fullfile(path_to_save, ['null_test_' tag '.csv']));
+            disp(null_test(:, {'criterion', 'role', 'real', 'surrogate_mean', 'surrogate_sd', 'z', 'p', 'excess', 'relative_excess'}));
+        end
+        %% 3c. Clusters, or a continuum that the clustering divides? (S.continuum_test)
+        continuum = table();
+        if S.continuum_test.n_null > 0
+            K = cfg.NCs(indNbClu);
+            cont_cache = fullfile(path_to_save, ['continuum_test_' tag '.mat']);
+            cont_key = hash_text(jsonencode(struct('key', key, 'test', S.continuum_test, 'K', K, ...
+                'code', file_fingerprint({which('continuum_test')}), 'groups', subs_group(:)')));
+            continuum = load_cached(cont_cache, 'continuum', 'cont_key', cont_key);
+            if ~isempty(continuum), fprintf('Continuum test: cached result reused\n'); end
+            if isempty(continuum)
+                continuum = continuum_test(S, method, cfg, cmat_all, sub_trials, subs_group, K);
+                save(cont_cache, 'continuum', 'cont_key');
+            end
+            writetable(continuum, fullfile(path_to_save, ['continuum_test_' tag '.csv']));
+            disp(continuum(continuum.k == K, :));
+            g = continuum(continuum.k == K & continuum.measure == "gain", :);
+            if any(g.real <= g.null_max)    % not above every null (p > 1/(n_null + 1); with fewer
+                                            % than 19 nulls p cannot reach 0.05, so p is not the rule)
+                warning('stage3:continuum', ['The windows form a continuum, not clusters: at k = %d the states ' ...
+                    'explain no more than in datasets without clusters that keep every edge''s distribution ' ...
+                    'and the edges'' dependence (gain %s against nulls up to %s; %s nulls). The states are then ' ...
+                    'a partition of one cloud of windows: coverage is a position along it, durations and ' ...
+                    'transitions follow from coverage and the window overlap; read the state-free features ' ...
+                    '(stage 4, S.state_free) first'], K, mat2str(g.real', 3), mat2str(g.null_max', 3), ...
+                    strjoin(cellstr(g.null), ', '));
+            end
+        end
+        results = struct();
+        for i = 1:size(maps, 2)
+            tmp = zeros(nb_rois, nb_rois);
+            tmp(index) = maps(:, i);
+            results.maps(:, :, i) = tmp + tmp';
+        end
+        % keep the states that have members (empty states have null maps;
+        % a state left without windows by the final relabelling too)
+        isNonZeroColumn = any(maps, 1) & accumarray(L_opt(:), 1, [size(maps, 2), 1])' > 0;
+        kept_clust = maps(:, isNonZeroColumn);
+        kept_idx = find(isNonZeroColumn);
+        cCAT = size(kept_clust, 2);
+        for i = 1:cCAT
+            tmp = zeros(nb_rois, nb_rois);
+            tmp(index) = kept_clust(:, i);
+            results.kept_maps(:, :, i) = tmp + tmp';
+            % mean connectivity of the windows of the state, for display (not used to classify)
+            tmp = zeros(nb_rois, nb_rois);
+            tmp(index) = mean(cmat_all(L_opt == kept_idx(i), :), 1);
+            results.mean_wpli_maps(:, :, i) = tmp + tmp';
+        end
+        results.labels = L_opt;
+        results.activations = Z_opt(isNonZeroColumn, :);
+        results.state_order = state_order;            % state i = state state_order(i) of results.Res
+        results.Res = rmfield(Res, 'Z_all');
+        results.evalCrit = evalCrit;
+        results.time = (cmat_time - 1) * deltat(end);
+        results.deltat = deltat;
+        results.band_hz = band_hz;                    % per recording (anchored bands differ)
+        results.iaf = iaf_hz;
+        results.subjects = subs;
+        results.ids = subs_id;
+        results.groups = S.groups(subs_group);
+        results.sub_trials = sub_trials;
+        results.pieces = pieces;
+        results.roi_labels = roi_labels;
+        results.anticorrelated_windows = anticorrelated;
+        results.clustering = method.name;
+        results.null_test = null_test;
+        results.continuum_test = continuum;
+        results.seed = S.seed;
+        % fingerprint of this run, stored with every output of the tag;
+        % stage 4 checks that all the files it reads carry the same;
+        % the field name 'stage2' is fixed, so that run IDs stay the same
+        run_id = hash_text(jsonencode(struct('key', key, 'k', cfg.NCs(indNbClu), 'stage2', states_settings(S))));
+        results.run_id = run_id;
+        save(fullfile(path_to_save, ['CAT_IC_dyn_' tag '.mat']), 'results', 'run_id', '-v7.3');
+        writetable(evalCrit.table, fullfile(path_to_save, ['k_criteria_' tag '.csv']));
+
+        %% 4. Thresholded state networks for plotting (strongest 0.5% of edges)
+        NCs = size(results.kept_maps, 3);
+        for i = 1:NCs
+            temp_mat = threshold_FCmat(squeeze(results.kept_maps(:, :, i)), 0.995, 'thresh_conn');
+            temp_mat(isnan(temp_mat)) = 0;
+            thresholded_mat = double(logical(temp_mat));
+            degrees = degrees_und(thresholded_mat);
+            writematrix(thresholded_mat, fullfile(path_to_save, sprintf('IC_net_%s_%d.xlsx', tag, i)));
+            writematrix(degrees(:), fullfile(path_to_save, sprintf('IC_net_%s_%d_degree.xlsx', tag, i)));
+        end
+
+        %% 5. Energy and entropy of the state activations (optional, S.energy_entropy)
+        if S.energy_entropy
+            stop = cumsum(sub_trials);
+            start = stop - sub_trials + 1;
+            [energy, entropy, R] = normalized_energy_entropy(results.activations, nb_subs, start, stop, S.signal_entropy_dir);
+            signal_names = {'signalAll'};
+            signal_values = {struct('energy', energy, 'entropy', entropy, 'R', R, 'subjects', {subs}, 'ids', subs_id)};
+            for g = 1:nb_groups
+                in = subs_group == g;
+                sg = struct('energy', energy(:, in), 'entropy', entropy(:, in), 'subjects', {subs(in)}, 'ids', subs_id(in));
+                sg.R = struct('rho', NaN, 'p', NaN);
+                if cCAT > 2
+                    [sg.R.rho, sg.R.p] = corr(log10(mean(sg.energy, 2, 'omitnan')), mean(sg.entropy, 2, 'omitnan'), 'rows', 'complete');
+                end
+                signal_names{end + 1} = ['signal' upper(S.group_files{g}(1)) S.group_files{g}(2:end)]; %#ok<AGROW> signalCtrl, signalPsych
+                signal_values{end + 1} = sg; %#ok<AGROW>
+            end
+            save_vars(fullfile(path_to_save, ['signal_energy_entropy_' tag '.mat']), [signal_names, {'run_id'}], [signal_values, {run_id}]);
+        end
+
+        %% 6. Backfitting, per group, with the similarity of the clustering
+        states_maps_all = results.kept_maps;
+        cfg_algo = [];
+        cfg_algo.cCAT = cCAT;
+        cfg_algo.states_maps_all = states_maps_all;
+        cfg_algo.conn = co;
+        cfg_algo.method = method;                         % the similarity of the clustering
+        G = struct();
+        groups_present = find(arrayfun(@(g) any(subs_group == g), 1:nb_groups));
+        for g = groups_present
+            in = subs_group == g;
+            gf = S.group_files{g};
+            G(g).subjects = subs(in);
+            G(g).ids = subs_id(in);
+            G(g).pieces = pieces(in);
+            G(g).deltat = deltat(in);
+            [G(g).corr_tw, G(g).max_tw, G(g).ind_tw, G(g).cmat_all] = do_backfitting(cfg_algo, cmat_list(in), nnz(in));
+            save_vars(fullfile(path_to_save, ['backfitting_' gf '_' tag '.mat']), ...
+                {['corr_tw_' gf], ['max_tw_' gf], ['ind_tw_' gf], 'subjects', 'ids', 'run_id'}, ...
+                {G(g).corr_tw, G(g).max_tw, G(g).ind_tw, G(g).subjects, G(g).ids, run_id});
+        end
+
+        %% 7. Smoothing: segments of up to minTime windows rejected
+        cfg_algo_poulsen = [];
+        cfg_algo_poulsen.minTime = S.minTime;
+        if ~isempty(S.minTime_s)                          % band-independent threshold
+            cfg_algo_poulsen.minTime = round(S.minTime_s / median(deltat));   % 0 s: no smoothing
+            if S.minTime_s > 0, cfg_algo_poulsen.minTime = max(1, cfg_algo_poulsen.minTime); end
+        end
+        if strcmpi(S.state_conn, 'dwpli')                 % dwPLI's windows (60 cycles): its own
+            cfg_algo_poulsen.minTime = 0;                 % threshold, none by default (S.minTime_dwpli)
+            if isfield(S, 'minTime_dwpli'), cfg_algo_poulsen.minTime = S.minTime_dwpli; end
+        end
+        cfg_algo_poulsen.method = method;
+        for g = groups_present
+            gf = S.group_files{g};
+            cfg_algo_poulsen.pieces = G(g).pieces;
+            G(g).smoothed = MicroSmoothConn(G(g).cmat_all, states_maps_all, 'reject segments', cfg_algo_poulsen, numel(G(g).subjects));
+            save_vars(fullfile(path_to_save_smoothing, ['backfitting_' gf '_' tag '.mat']), ...
+                {['corr_tw_' gf], ['max_tw_' gf], ['ind_tw_' gf], ['poulsen_temporal_smoothedLabels_' gf], ...
+                'cfg_algo_poulsen', 'subjects', 'ids', 'run_id'}, ...
+                {G(g).corr_tw, G(g).max_tw, G(g).ind_tw, G(g).smoothed, cfg_algo_poulsen, G(g).subjects, G(g).ids, run_id});
+        end
+
+        %% 8. Features from raw and smoothed labels
+        cfg_ms = [];
+        cfg_ms.cCAT = cCAT;
+        cfg_ms.ind_0s = 1;                                % resting state: no onset
+        cfg_ms.polarity = strcmp(method.polarity, 'signed');
+        cfg_ms.method = method;                          % the similarity of the explained variance
+        cfg_ms.seed = S.seed;
+        do_language = ~isempty(S.language_file) && isfile(S.language_file);
+        if do_language
+            cfg_ms.language_file = S.language_file;
+            try                                   % the spreadsheet must name every region of the atlas
+                extract_language_GT_metrics(struct('cCAT', 1, 'language_file', S.language_file), {1}, ...
+                    zeros(nb_rois), {zeros(nb_rois)}, 1, roi_labels);
+            catch err
+                warning('Language features skipped: %s', err.message);
+                do_language = false;
+            end
+        end
+        % graph metrics of every window, computed once per subject (shared by both label sets)
+        t0 = tic;
+        for g = groups_present
+            G(g).gt = cell(1, numel(G(g).subjects));
+            for s = 1:numel(G(g).subjects)
+                G(g).gt{s} = gt_window_metrics(G(g).cmat_all{s});
+            end
+        end
+        fprintf('Graph metrics of every window: %.0f s\n', toc(t0));
+        % the sequence features use the same number of windows of every recording (S.sequence_windows):
+        % their entropies and G statistics depend on the length of the sequence
+        seq_n = [];
+        if S.sequence_features
+            nwin = arrayfun(@(g) cellfun(@numel, G(g).ind_tw(:)'), groups_present, 'UniformOutput', false);
+            nwin = [nwin{:}];
+            if isnumeric(S.sequence_windows)
+                seq_n = S.sequence_windows;
+            elseif strcmp(S.sequence_windows, 'shortest')
+                seq_n = min(nwin);
+            end
+            if isempty(seq_n)
+                fprintf('Sequence features: every window of each recording (%d-%d windows)\n', min(nwin), max(nwin));
+            else
+                fprintf('Sequence features: the first %d windows of every recording (%d-%d windows, median %g)\n', ...
+                    seq_n, min(nwin), max(nwin), median(nwin));
+                if seq_n < 0.8 * median(nwin)
+                    warning('states:sequence_windows', ['Sequence features: every recording cut to %d windows, ' ...
+                        'less than 80%% of the median recording (%g windows; S.sequence_windows)'], seq_n, median(nwin));
+                end
+            end
+        end
+        label_sets = {path_to_save, 'ind_tw', '', 'raw'; path_to_save_smoothing, 'smoothed', 'poulsen_temporal_smoothed_', 'smoothed'};
+        for k = 1:size(label_sets, 1)
+            [folder, labels_field, prefix, labels_name] = label_sets{k, :};
+            for g = groups_present
+                gf = S.group_files{g};
+                lab = G(g).(labels_field);
+                n = numel(G(g).subjects);
+                cfg_g = cfg_ms;
+                cfg_g.deltat = G(g).deltat;
+                cfg_g.pieces = G(g).pieces;
+                cfg_g.window_metrics = G(g).gt;
+                cfg_g.state_maps = states_maps_all;
+                microparams = extract_microstates(cfg_g, G(g).corr_tw, lab, G(g).cmat_all, n);
+                microfeatures = extract_microfeatures(cfg_g, lab, states_maps_all, G(g).cmat_all, n);
+                GT = extract_GT_metrics(cfg_g, lab, states_maps_all, G(g).cmat_all, n);
+                feats = {microparams, 'microparam', 'microparams'; microfeatures, 'microfeatures', 'microfeatures'; ...
+                         GT, 'GT_metrics', 'GT'};
+                if do_language
+                    language_GT = extract_language_GT_metrics(cfg_g, lab, states_maps_all, G(g).cmat_all, n, roi_labels);
+                    feats(end + 1, :) = {language_GT, 'language_GT_metrics', 'language_GT'}; %#ok<AGROW>
+                end
+                if S.sequence_features                    % Markov and information features
+                    cfg_g.ids = G(g).ids;
+                    cfg_g.n_windows = seq_n;
+                    cfg_g.n_surr = S.sequence_surrogates;
+                    cfg_g.min_run = 1;                    % the shortest run: smoothed labels have none
+                    if strcmp(labels_name, 'smoothed')    % of up to minTime windows
+                        cfg_g.min_run = cfg_algo_poulsen.minTime + 1;
+                    end
+                    [seqf, note] = extract_sequence_features(cfg_g, lab, n);
+                    feats(end + 1, :) = {seqf, 'sequence_features', 'sequencefeatures'}; %#ok<AGROW>
+                    if ~isempty(note), fprintf('Sequence features, %s labels, %s: %s\n', labels_name, gf, note); end
+                end
+                for f = 1:size(feats, 1)
+                    V = feats{f, 1};
+                    V.subjects = G(g).subjects;
+                    V.ids = G(g).ids;
+                    V.run_id = run_id;
+                    save_vars(fullfile(folder, sprintf('%s_%s_%s.mat', feats{f, 2}, gf, tag)), ...
+                        {[prefix feats{f, 3} '_' gf]}, {V});
+                end
+            end
+        end
+        clear G cmat_all X Res results
+        fprintf('Stage 3 %s finished: %s\n', tag, bns_run_dir(S));
+    end
+end
+provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, ...
+    'subjects', {subs}, 'ids', subs_id, 'groups', {S.groups(subs_group)});
+save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
+diary off
+end
+
+function clear_outputs(folders, tag, keep)
+% delete every file of FOLDERS named *_<tag>.* or *_<tag>_* except KEEP
+for k = 1:numel(folders)
+    d = [dir(fullfile(folders{k}, ['*_' tag '.*'])); dir(fullfile(folders{k}, ['*_' tag '_*']))];
+    for f = d(~[d.isdir])'
+        if ~ismember(f.name, keep), delete(fullfile(f.folder, f.name)); end
+    end
+end
+end
+
+function memory_check(n_windows, n_edges, n_subs)
+% warning when stage 3's working copies of the windows may not fit in memory:
+% the windows in single and double precision, a copy per number of states in
+% the criteria, and the full matrices of the backfitting (about 4 doubles
+% per window and edge in all); the continuum test adds a copula of
+% edges x edges (3 copies). Large atlases (Destrieux, Schaefer 400, ...)
+% at many recordings exceed it: fewer regions, or chunks of recordings
+need = 4 * 8 * n_windows * n_edges + 3 * 8 * n_edges ^ 2;
+avail = available_memory();
+fprintf('Stage 3: %d recordings, %d windows x %d edges: about %.1f GB of working memory (%.1f GB free)\n', ...
+    n_subs, n_windows, n_edges, need / 2^30, avail / 2^30);
+if need > 0.8 * avail
+    warning('stage3:memory', ['Stage 3 needs about %.1f GB for %d windows x %d edges, more than the %.1f GB ' ...
+        'free: it may fail or swap. Fewer regions (a coarser atlas), fewer recordings per run, or ' ...
+        'S.continuum_test.n_null = 0 (its copula is edges x edges) reduce it'], need / 2^30, n_windows, ...
+        n_edges, avail / 2^30);
+end
+end
+
+function [V, key] = load_cached(file, var, key_var, keys)
+% variable VAR of the cache FILE if its KEY_VAR is one of KEYS (a key, or
+% the keys accepted, as clustering_cache_keys gives them); otherwise of a
+% cache of the same name in another run folder of the same BNS analysis
+% folder with such a key (the key names everything the result depends on);
+% [] if none. key: the key of the cache read (KEYS{1} if none)
+if ~iscell(keys), keys = {keys}; end
+key = keys{1};
+[results_dir, name, ext] = fileparts(file);
+others = dir(fullfile(fileparts(fileparts(results_dir)), '*', 'Results', [name ext]));
+candidates = [{file}, setdiff(fullfile({others.folder}, {others.name}), {file}, 'stable')];
+V = [];
+for c = candidates
+    if ~isfile(c{1}), continue, end
+    K = load(c{1}, key_var);
+    if isfield(K, key_var) && any(cellfun(@(k) isequal(K.(key_var), k), keys))
+        key = K.(key_var);
+        C = load(c{1}, var);
+        V = C.(var);
+        if ~strcmp(c{1}, file), fprintf('(from %s)\n', fileparts(fileparts(c{1}))); end
+        return
+    end
+end
+end
+
+function save_vars(file, names, values)
+% save VALUES under the fixed variable NAMES
+for i = 1:numel(names), V.(names{i}) = values{i}; end
+save(file, '-struct', 'V', '-v7.3');
+end
+

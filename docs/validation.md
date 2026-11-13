@@ -1,0 +1,785 @@
+# Tests and validation
+
+
+## Tests
+
+```matlab
+results = runtests('tests');  table(results)
+```
+
+`test_stage1`, `test_stage3`, `test_stage4` check every corrected function
+against its definition, the toolboxes or planted effects (file formats,
+cuts, channel matching, localisation by the three inverse methods,
+connectivity measures, leakage correction, smoothing, temporal features,
+criteria, the clustering methods and `modkmeans_fast` against
+`modkmeans`, graph metrics, network profiles, statistics).
+`test_simulation` checks the simulator and the surrogates.
+`test_integration` runs the three stages (`run_full_pipeline`) on a
+"foreign" dataset built from the tests' eight recordings (a BIDS layout of `sub-XX/eeg/`
+folders; BrainVision, EDF and EEGLAB files, two sampling rates, missing,
+renamed and flat channels, a rejected stretch, an epoched file, a
+`participants.tsv` with other column names), with the surrogate test and
+both clustering methods. `test_ground_truth` simulates six
+recordings with three planted states and runs stages 1 and 3 on the
+files (without the continuum test, which `test_stage3` and
+`test_integration` check): at the planted number of states most windows
+must get their planted state, that number must be stable across split
+halves, and stability must choose it or one fewer (two states merged),
+never more; the same files with shuffled channel labels must fail (near
+chance, no stable number of states). The margins come from ten seeds
+(below). `test_settings` checks the validation of
+the settings and the toolbox versions; `test_surrogate_variability` that
+coupling switched on and off is more variable than its stationary
+surrogates and stationary coupling is not; `test_window_measures`,
+`test_duration_checks` and `test_compare_runs` the window measures, the
+split-half reliability, the duration checks and the comparison of runs on
+synthetic data with known answers; `test_sequence_features` the sequence
+features of the states against a Python reference, eeg_microstates and mstsa, on
+planted structure and under the null (below, "Sequence features"); `tests/python` the checks of the
+leadfield tool.
+
+The static-only mode has its own tests, on simulated recordings only
+(`tests/static_test_settings.m`, `tests/static_test_recordings.m`):
+`test_static_estimators` every whole-recording measure against its direct
+formula and against the windowed functions over the whole stretch, the
+split halves; `test_static_settings` the static settings, the outputs
+folder, the cache keys and the scout function's checks; `test_static_stage1` stage 1 without windows
+(outputs, cache, the same recording in EEGLAB, BrainVision, EDF and BDF
+formats, the individual bands of a recording without alpha, flat channels, channel subsets, the data rank (recordings with 20 and 50 of their 64 dimensions removed; added to reused outputs that lack it), boundary events, seven measures
+against the stored region time series; the five scout functions against
+their definitions and through stage 1, with and without windows); `test_static_statistics` the
+features against their definitions, the graph metrics against the Brain
+Connectivity Toolbox (when installed), the reliability, the enrichment,
+the NBS and its figures on matrices with a planted network, temporal
+channels named T3/T4, groups from the IDs, the sample-size report and the
+channel sets of a cap without 10-20 names;
+`test_static_integration` both steps and the PSD analysis on a BIDS dataset, run by
+`run_full_pipeline` (the order of the stages, stage 3 skipped, `'from'`
+and `'to'`, its errors), and that stage 3 refuses a static run; `test_static_ground_truth` the recovery of planted
+DMN coupling, and a null dataset (**Validation**, below).
+
+`test_psd` checks the PSD analysis (stage 2, `docs/psd.md`): Welch's
+scaling and cuts (and `pwelch` itself on one piece), specparam and the
+band measures on synthetic spectra, the cluster test on a planted
+cluster, on noise and against FieldTrip's `clusterstat`, the neighbours of
+channels and regions, the region signals against stage 1's saved scouts,
+the settings' checks, and the whole step on 8 + 8 simulated recordings
+with a planted occipital alpha increase that a score follows (found at
+the occipital channels and regions and in a cluster; the score
+correlation found; nothing in absolute or periodic beta2; a second run
+recomputes nothing), and a covariate from the spectral profile on a fresh
+run (computed before the tests; an error with `S.spectral_profile = false`).
+The channels' cross-spectra (their diagonal is `pwelch`'s, to 1e-12) give
+the power of every source point: equal to the spectrum of each source's
+own signal (to 1e-9) for eLORETA, wMNE and LCMV, normal and free
+orientation (the sum of the three); equal to FieldTrip's eLORETA source
+power from the same cross-spectra (`ft_inverse_eloreta`, to 1e-10; with
+free orientation FieldTrip keeps the dominant orientation, between a third
+of the sum and the sum) and to Brainstorm's PSD of the source map and of a
+scout (`process_psd` on the imaging kernel); a region's signal never has
+more power than the mean of its sources'.
+`test_static_integration` also runs it inside `run_full_pipeline`.
+
+`test_anatomy` checks the other head models (`docs/anatomy.md`), on two
+of the simulated recordings of the static tests: a head folder holding
+the shipped ICBM152's files gives exactly the shipped results; individual
+heads, the fallback, a missing folder or file; atlases by name and their
+order; the settings; a leadfield made again when its head changes; and
+`make_anatomy` with Brainstorm's ICBM152 template gives the shipped
+cortex, scalp, atlas and cap (skipped without Brainstorm's full tree).
+
+`test_reference_connectivity` checks stage 1's connectivity measures
+against verified toolboxes, on simulated region signals (10 regions, 90 s
+at 250 Hz; lagged, zero-lag and envelope coupling in alpha) and one
+analytic signal for both (9 tests, about 1.5 minutes; Brainstorm runs
+headless with a temporary user folder, as `tools/compare_with_brainstorm.m`).
+PLV, ciPLV, wPLI and PLI over the whole recording and in the 299 windows
+of 0.6 s against Brainstorm's `process_plv1n` (`bst_connectivity`,
+Hilbert); AEC against Brainstorm's `bst_henv` (`penv`, whole recording and
+169 windows of 6 s) and FieldTrip's `ft_connectivityanalysis` `amplcorr`;
+`aec_orth` against ROInets' `do_pairwise_calculation` (Brookes et al.
+2012), and its windows against ROInets' orthogonalised envelopes;
+`aec_symorth` and `plv_symorth` (whole recording and windows) against
+ROInets' `remove_source_leakage(..., 'closest')` (Colclough et al. 2015)
+with its `aec` and `plv`, and plain PLV, PLI and AEC against its `plv`,
+`pli` and `aec` (ROInets as used in var-EEG-FC, Allouch et al. 2023; the
+pipeline's own copy of the six ROInets functions it uses is byte-identical
+to it). All equal:
+largest difference 7 × 10⁻¹⁴ over the whole recording, 3 × 10⁻⁸ in the
+windows (stored in single precision). Brainstorm's
+orthogonalised envelope correlation (`oenv`, Hipp et al. 2012) is another
+estimator: it is `aec_orth`'s formula with the regression coefficient
+taken at every sample of the complex analytic signals,
+Re(z_y z_x*) / |z_x|², instead of once over the real signals of the
+recording, and the absolute values of the two directions averaged
+(equal to 4 × 10⁻¹⁵ with that formula). The two agree in what they are
+for (r 0.986 over the edges, largest difference 0.14): a zero-lag mixture
+gives plain AEC 0.72 and both corrected values 0.05; envelope coupling
+with independent phases keeps 0.95 and 0.94.
+
+The debiased wPLI (`dwpli`) is computed by FieldTrip, with epochs of 6
+cycles of the band centre as trials: `ft_freqanalysis` mtmfft
+with a Hanning taper at the Fourier frequencies of the epochs inside the
+band, `ft_connectivity_wpli` with `debias`, the mean over those
+frequencies. Against FieldTrip's own entry points on the same epochs of
+the band-passed signals (`ft_freqanalysis`, `ft_connectivityanalysis`
+`wpli_debiased`): equal over the whole recording (largest difference 0)
+and in each of the 8 windows of 20 s (3 × 10⁻⁸: single precision).
+Against Vinck et al.'s (2011) formula written directly, without FieldTrip
+(each epoch demeaned and tapered, X_e = Im(F_i F_j*) per frequency,
+((ΣX)² − ΣX²) / ((Σ|X|)² − ΣX²)): equal to 10⁻¹⁰ over the whole
+recording, with 2 s or 10-cycle epochs, and in windows
+(`test_static_estimators`). FieldTrip's usual dwPLI takes the broadband
+signals; this pipeline gives it the band-passed ones, which at a
+frequency inside the band changes both signals' Fourier coefficients by
+the same factor: on the simulation (10–80 s, 116 epochs) r 1.000 over the
+edges, largest difference 0.027, lagged pairs 0.77–0.87 against
+0.74–0.87, the others within 0.047 and 0.045 of 0. Without coupling it is
+about 0 (simulated 8–12 Hz noise, 200 s: 0.000, SD 0.005; in 20 s windows
+the mean over pairs and windows below 0.02, where wPLI of the 6-cycle
+windows is above 0.3: `tests/test_static_estimators.m`, `test_debiased_wpli`). A window holds at least 10
+epochs; an estimate with fewer is NaN with a note.
+
+The tests that read recordings use eight recordings of the OpenNeuro
+dataset ds003944 (the first four controls and the first four patients by
+ID; `tests/dev_settings.m`, `tests/example_recordings.m`) when cleaned
+copies of them are found where `tests/dev_settings.m` expects them.
+Otherwise, or with the environment variable
+`EEGSOURCESTATES_TESTS_SIMULATED=1`, they use eight simulated recordings
+with the same names, channels and sampling rate. No private data are
+needed.
+
+`.github/workflows/tests.yml` runs the suite on GitHub (Linux, Windows,
+macOS; R2024b and the latest release), fetching the toolboxes with
+`tools/fetch_toolboxes.sh`. Most of the time goes to `test_ground_truth`,
+`test_integration` and `test_static_ground_truth`. A test whose reference
+is missing is skipped (reported as incomplete, not failed):
+the reference checks of `test_reference_connectivity`,
+`test_reference_states` and `test_reference_statistics` without the code
+they compare with (FieldTrip, ROInets as used in var-EEG-FC, which
+`tools/fetch_toolboxes.sh` does not fetch, Brainstorm, the microstate
+toolbox of Poulsen et al., PALM, Python with statsmodels or the other
+modules they name);
+`test_psd/test_cluster_test_equals_fieldtrip` without FieldTrip;
+`test_static_statistics/test_graph_metrics_equal_bct` without BCT;
+`test_stage4/test_fdr_bh_equals_mafdr` without the Bioinformatics
+Toolbox; `test_anatomy/test_make_anatomy_template` without Brainstorm's
+full tree, and `test_anatomy/test_leadfield_of_a_changed_head` when
+OpenMEEG's programs are installed (the other route is then taken);
+`test_static_stage1/test_lcmv_kappa` when FieldTrip's own limit would
+keep the same components; `test_stage3/test_energy_entropy` without the
+optional NMF toolbox; and
+`test_stage3/test_cvik_index_rule_equals_the_validated_copy` without a
+version of CVIK whose index functions take the number of clusters as a
+third argument (the test checks that `cvi_index` gives the same value
+with either signature).
+
+## Simulated data
+
+```matlab
+addpath('simulation');
+rep = run_simulation_study('sim_states');   % 16 + 16 recordings, 3 planted states
+```
+
+simulates recordings on the pipeline's own forward model (cap, cortex,
+atlas): three states, each a Yeo-7 network (DMN, VIS, SAL) whose regions
+share a phase-lagged beta1 driver while the state is on; a group
+difference in the time spent in state 2; a correlation of that time with
+a symptom score in patients. It then runs the three stages and writes
+`simulated/<name>/results/recovery_report_<run>.md`: number of states
+found, windows labelled correctly (against chance), maps and time in
+each state against the truth, the surrogate test, the planted effects in
+stage 4 and the false-positive rate of the null correlations.
+`'sim_null'` has no effects (every significant result is a false
+positive), `'sim_weak'` coupling without amplitude change (the hard
+case). The recordings are analysed in the band of the planted states
+(beta1, 13–20 Hz), whatever `S.bands` says. Any change of method can be checked this way, e.g. another
+clustering method on the same recordings:
+`S = pipeline_settings(); S.montages = {'EEGLAB_61'}; S.clustering = 'kmeans_correlation';
+run_simulation_study('sim_states', {'pipeline', 'evaluate'}, [], S)` (the
+recordings are simulated on every position of the cap: the 61-channel
+cap, not the 343 positions of the template).
+
+For the static-only mode, `run_static_demo` (or
+`run_static_simulation(name, over, S)`) simulates 16 + 16 recordings in
+which the DMN regions share a lagged alpha driver, more strongly in the
+patients, with a score correlated with that coupling in the patients
+(`simulation/+sim/static_params.m`); runs stage 1 and the statistics with
+`S.dynamic = false` over the whole recording (`S.static_matrices =
+{'full'}`, which the report reads) on the files; and writes
+`simulated/<name>/results/recovery_report.md` (the planted coupling
+against the measured one, the group difference of the DMN block and of
+the other blocks, the enrichment, the NBS components and the share of
+their regions in the DMN, the score correlation). `over` changes the
+simulation, e.g. `struct('coupling', [0.3 0.3], 'planted_r', 0)` for a
+null dataset.
+
+## Validation
+
+- **Tests** (`runtests('tests')`, above): every corrected function
+  against its definition, the toolboxes or planted effects; the three
+  stages end to end on a deliberately unlike dataset; and the ground-truth
+  run below. They need no private data.
+- **Simulations** (`simulation/`). Six recordings (3 + 3, 90 s) with
+  three planted states, seeds 1–10 (`test_ground_truth`): at three
+  states 84–92% of the windows got their planted state
+  (chance 35%; adjusted Rand index 0.57–0.77), the stability of three
+  states was 0.70–0.93, and stability chose three in six seeds and two
+  (two states merged) in four, never more; with the channel labels
+  shuffled, 39–47% of the windows (ARI 0.01–0.05) and no stable number of
+  states (at most 0.09). 16 + 16 recordings (`run_simulation_study`):
+  0.91 of the windows labelled correctly, time in each state r 0.98–0.99
+  with the truth, the planted group difference found (q = 0.003). A grid
+  of 180 simulated datasets (8 + 8 recordings): the
+  stability and the surrogate test's relative excess tracked how well the
+  states were recovered (r 0.92 and 0.91); without states, a number of
+  states was still chosen, which the stability warning (below 0.6)
+  flagged in every such dataset and in none whose states were recovered;
+  null correlations had p < 0.05 in 4.8% of tests, and the adjustment
+  over families removed every discovery made in data without effects.
+- **Static-only mode** (`test_static_ground_truth`).
+  16 + 16 recordings of 60 s, DMN coupling 0.30 against 0.45: the
+  measured within-DMN wPLI followed each recording's planted coupling
+  (r = 0.77); the group difference was found (g = 1.78, q = 0.002; 0.005
+  after the selection of families), but not confined to the DMN: the
+  salience–DMN block differed more (g = 2.29) and 17 other blocks were
+  significant, and the one NBS component (64 edges, in the planted
+  direction) had 32% of its regions in the DMN (source leakage,
+  `docs/static_mode.md`); the score correlated r = 0.67 with within-DMN wPLI in the
+  patients (0.60 planted; q = 0.07). The null dataset (equal coupling, no
+  correlation): within-DMN g = 0.47, q = 0.58, no significant block, no
+  NBS component. The whole-recording matrices equal the windowed
+  functions over the whole stretch (`test_static_estimators`, 1e-10).
+- **The OpenNeuro example** (`examples/settings_openneuro.m`). The release
+  code runs it end to end. This shows that the code runs on real
+  recordings; it does not validate the methods, which the tests, the
+  simulations and the comparisons with reference software do.
+- **Same as Brainstorm.** `tools/compare_with_brainstorm.m` gives
+  Brainstorm's connectivity process (`process_plv1n`, `bst_connectivity`,
+  Hilbert transform) and this pipeline's measures the same analytic
+  signal: on three recordings of the OpenNeuro example (120 s, 24 regions,
+  alpha 8–13 Hz) PLV, ciPLV, wPLI and PLI were equal over the whole
+  stretch (largest difference 1e-14) and in 479 windows of 0.5 s (3e-8:
+  the windows are stored in single precision). dwPLI has no usable
+  Brainstorm counterpart on a continuous recording: Brainstorm's Hilbert
+  dwPLI (not offered in its interface) gave 1.2 to 2.0 over the stretch
+  and 1 to 14 in windows, above the largest possible value, 1, because
+  its sums are averaged before the debiasing. The tool also computes this
+  pipeline's dwPLI on Brainstorm's 1 s epochs taken as trials, beside
+  Brainstorm's Fourier dwPLI on the same epochs (Vinck et al. 2011).
+  Stage 1 passes every measure the right signal (`test_stage1`).
+- **Scout functions** (`S.scout_function`, `docs/settings.md`). The five
+  functions are checked against their definitions and through stage 1
+  (`test_static_stage1`). `'pca'` and `'max'` keep the regions'
+  oscillations, but each takes a region's signal from other sources than
+  the mean, so a recording's edges can differ from the mean's.
+  `'power'` and `'rms'` do not keep the oscillations: their wPLI measures
+  the coupling of the regions' power fluctuations within the band (the
+  warning says so); PLV and AEC keep part of the mean's pattern through
+  the leakage they share.
+- **Regularisation and the PCA.** eLORETA's λ of 0.05 (the default) lies
+  in a flat range: 0.01 and 0.1 change the matrices little, 0.5
+  regularises too much. The mean stays the default scout function, the
+  PCA a sensitivity analysis. Each of these choices changes the edges of
+  a recording more than its overall connectivity.
+- **Caps and subject tables** (`docs/settings.md`: "Caps", "Channels",
+  `spectral_profile`; `test_static_statistics`). A cap may be a CSV of
+  positions on the ICBM152 head and may have no 10-20 names (e.g. an
+  equidistant cap labelled Z1 … RR14): stage 1 builds its leadfield with
+  OpenMEEG and checks its sign and localisation at the electrodes nearest
+  to the positions of Cz, Fpz, Oz, T7 and T8, and the posterior, frontal,
+  frontopolar and temporal channel sets (the IAF, the alpha, muscle and
+  eye measures) are matched by position. The old names T3–T6 are
+  recognised; without a channel file, positions come from the ASA 10-05
+  cap by label. The groups can be taken from the IDs (e.g. their first
+  letter) and named in comparisons. A comparison or correlation with too
+  few recordings is reported as not testable, in the log before the
+  families. Two FieldTrip messages are harmless: "rounding sample index"
+  (fractional event latencies in an EEGLAB file) and its adding its own
+  copy of a few Brainstorm functions for specparam (none of them on the
+  pipeline's path otherwise).
+- **To know when reading the outputs**: the band power of a region is not
+  comparable between regions: with eLORETA and the mean of the region's
+  sources, small medial temporal regions (parahippocampal, entorhinal,
+  temporal pole) have the largest power and large frontal ones the
+  smallest; compare a region between recordings or groups.
+- **Data rank** (`stage1_summary.csv`, `data_rank`):
+  the number of independent signals in the channels used, from the
+  eigenvalues of their covariance, by MNE-Python's
+  rule for data stored as 32-bit floats (`connectivity.signal_rank`:
+  singular values above n × eps(single) times the largest, eigenvalues
+  above 5 × 10⁻¹¹ of the largest for 60 channels, 2.4 × 10⁻¹⁰ for 129),
+  so that the rounding of 32-bit or 16-bit files is not counted as
+  signal. The symmetric orthogonalisation counts the
+  regions' rank with the same rule. A rank below `S.min_channels` gives a
+  warning. Reused outputs keep the rank stored with them; outputs without
+  one get it added, nothing recomputed (`test_static_stage1`). The
+  simulated recordings have rank 63 of 64 (average-referenced), in EDF
+  files too.
+- **Other head models** (`docs/anatomy.md`). Three heads
+  made by `tools/make_anatomy.m` with Brainstorm 3.250107 (with its fix
+  952475b) and compared with the shipped head through their leadfields
+  (the 343 electrodes of the ASA 10-05 cap, the 68 Desikan-Killiany
+  regions; for each region the topography of its sources' summed gain,
+  whose overall sign is arbitrary: |r| between heads, and the ratio of
+  its norms).
+  - **ICBM152 from Brainstorm** (its current template; 9 minutes with the
+    leadfield): the cortex, scalp, atlas and cap of the shipped head
+    exactly (`test_anatomy`); its skulls have 1922 vertices instead of 642
+    and are another segmentation (inner skull 2007 against 2198 cm³, skull
+    4.9 against 4.1 mm, scalp 9.8 against 8.9 mm), hence a gain about 9%
+    lower (sources: r median 0.999; amplitude ratio 0.91, 5–95% 0.83–1.00).
+  - **Colin27_2016** (a Brainstorm template, downloaded; 1.4 minutes): the
+    cap moved by 1.3 mm (median; max 6.0) onto its scalp.
+  - **CAT12 on Colin27's T1** (`'t1'`: an individual head as made for a
+    subject, from the template's own MRI, so that it can be set against
+    the Colin27_2016 head; CAT12 12.9; 29 minutes, the caps and leadfield
+    5 more): cortex = CAT12's central surface (15,002 vertices), atlases
+    from CAT12 (Desikan-Killiany, Destrieux, Schaefer, HCP_MMP1, ...),
+    non-linear MNI normalization, BEM of 1922 vertices per surface. Its
+    scalp has two bumps on top of the head (57 vertices standing out by
+    more than 8 mm, up to 39 mm; none on the other heads: at most 7 mm),
+    which `make_anatomy` reports: the four electrodes on them moved by
+    12 to 34 mm (FCC3h, FCC4h, FCC2, FCC1); the cap otherwise by 2.0 mm
+    (median). The cap goes through the linear part of the MNI
+    normalization: through CAT12's non-linear deformation (fitted to the
+    brain) the electrodes moved by 3.7 mm (median), nine by more than 10
+    mm.
+
+  | Heads | Regions: \|r\| median (min) | Regions with \|r\| < 0.9 | Norm ratio median (range) |
+  |---|---|---|---|
+  | ICBM152 (Brainstorm) vs shipped | 0.999 (0.926) | 0 of 68 | 0.91 |
+  | Colin27_2016 vs shipped | 0.924 | 33 | 0.95 |
+  | CAT12 on Colin27 vs shipped | 0.910 | 32 | 0.83 |
+  | CAT12 on Colin27 vs Colin27_2016 | 0.969 (0.411) | 22 | 0.87 (0.68–1.14) |
+  | CAT12 on Colin27 vs ICBM152 (Brainstorm) | 0.909 | 32 | 0.92 |
+
+  The 60 electrode positions of the OpenNeuro example give the same (0.999,
+  0.920, 0.914, 0.967, 0.908). Another template changes the topographies
+  of about half of the regions (|r| < 0.9) more than another segmentation
+  of the same template does; CAT12 on the same MRI comes closer to that
+  template than to the ICBM152, as it should. Edge-level results are
+  specific to the head model, and a study should report which one it
+  used.
+
+## Statistics of stage 4 and of the PSD analysis
+
+Simulations with the pipeline's own functions (`perm_ancova_maxT`,
+`perm_partial_corr_maxT`, `cluster_perm_test`, `family_adjust`) check the
+tests of stage 4 and of the PSD analysis (stage 2). The simulations
+behind the tables of this section are in
+`tools/validation/`, one MATLAB function per table (its README lists them;
+the first argument of each is the number of simulations).
+
+- **Calibrated.** Partial correlations with permutations of the score
+  residualised on the covariates (Smith's method, Winkler et al. 2014):
+  p < 0.05 in 4.5–5.3% of null tests. Max-T over states with missing
+  values per state (the permutations restricted to each state's
+  recordings by cycle walking, which gives each state uniform
+  permutations): family-wise error 5.4%. The cluster mass test over
+  neighbouring channels, with FieldTrip's rules: family-wise error 4.2%
+  ("Where the methods come from"). Group comparisons with balanced or moderately unequal
+  groups, with or without covariates: p < 0.05 in 4.7–5.8% of null tests.
+- **Guards** (each covered by a test in `tests/`). A measure is never a
+  covariate of itself (the IAF with `S.covariates = {'age', 'IAF'}`):
+  adjusted for itself it fits perfectly, and its rounding-level residuals
+  give a p-value (G 1.92, p 0.044 on identical values; 23% of null tests
+  p < 0.05 when the covariate is the outcome); a perfect fit gives NaN. A
+  categorical covariate enters as indicators
+  (`S.categorical_covariates`): a numeric code of 3 sites entered as one
+  straight line gave 45% of null tests p < 0.05 when the middle site
+  differed and held most patients, indicators 5%. A covariate fixed at
+  one value in a group (a dose of 0 in every control) is left out: with
+  it, power fell from 0.84 to 0.20 (d = 1, 15 + 25). The duration beyond
+  coverage is an ANCOVA: d 0.79 for a planted 0.80 (power 0.63), where
+  residuals fitted without the group give 0.60 (0.54). A split-half r ≤ 0
+  is given without the Spearman–Brown correction, which would take it
+  below −1 (−3 for r = −0.6). With columns of different N, the maximum is
+  taken over |z|, each column's t as z on its own degrees of freedom (as
+  PALM), so that columns with fewer recordings do not weigh more, as they
+  would with the maximum over |r|. The sample-size check counts only the
+  covariates that the test uses.
+
+### Unequal groups
+
+With one group much larger than the other and the smaller group more
+variable, the groups are not exchangeable under the null, and permutation
+p-values of the raw Welch t or Welch-type G are somewhat too small in
+the far tail. The statistic of the data and of
+every permutation is therefore turned into z on its own degrees of freedom before
+counting, as PALM does (below), which removes the excess. 8 against 30
+recordings, the smaller group with 3 times the SD, no difference; 8,000
+simulations, 1,999 permutations each, the same datasets for every row;
+share of p below each level:
+
+| Test | p < 0.05 | p < 0.01 | p < 0.005 | p < 0.001 |
+|---|---|---|---|---|
+| Welch t, group labels permuted, z on its df (the pipeline) | 0.041 | 0.0070 | 0.0045 | 0.0006 |
+| ANCOVA (Welch-type G, Freedman–Lane, age), z on its df (the pipeline) | 0.044 | 0.0070 | 0.0045 | 0.0008 |
+| Welch t, raw | 0.059 | 0.018 | 0.0099 | 0.0026 |
+| ANCOVA, raw G | 0.062 | 0.020 | 0.011 | 0.0026 |
+| Welch t, sign flips (an alternative that does not help) | 0.049 | 0.014 | 0.0088 | 0.0036 |
+
+(`tools/validation/unequal_groups_table.m` gives the rows of the
+pipeline; the other rows are alternatives it does not use.) The check of
+sample sizes notes every comparison whose larger group is at least 3
+times the smaller, with the group SDs in the tables.
+
+### Correlations: the studentised slope
+
+A permutation test of r (or partial r) tests that feature and score are
+independent, not that they are uncorrelated (DiCiccio & Romano 2017).
+When the spread of the feature changes with the score but r is 0, it
+rejects too often. `perm_partial_corr_maxT` therefore permutes,
+in place of r, the slope of the feature on the score (covariates and
+intercept in the model) over its HC3 standard error (MacKinnon & White
+1985; Long & Ervin 2000), with the permutations of a test of r (the
+score, or its residuals on the covariates added back to their fitted
+values), each permutation studentised in the same way, then z on N − 2 − q
+degrees of freedom before p_unc, p_maxT and the family test. r is still
+reported, and `t_hc3` beside it.
+
+`S.correlation_test = 'wild_bootstrap'` takes the null distribution of
+the same statistic from a restricted wild bootstrap instead (the model
+without the score fitted, its residuals multiplied by Rademacher signs,
+one per subject and the same in every column, the full model refitted;
+Davidson & Flachaire 2008; MacKinnon 2013), which keeps the link between
+the score and the spread of the feature that a permutation breaks.
+
+Rejection at p < 0.05 under the null (correlation 0), age and sex as
+covariates, 499 permutations or draws, 2,000 datasets per row (Monte
+Carlo SE 0.005); the last column permutes r itself on the same
+datasets:
+
+| n | SD of the feature | studentised slope, permutations (default) | studentised slope, wild bootstrap | r, permutations |
+|---|---|---|---|---|
+| 20 | 0.2 + 2\|x\| | 0.102 | 0.057 | 0.207 |
+| 40 | 0.2 + 2\|x\| | 0.084 | 0.054 | 0.238 |
+| 60 | 0.2 + 2\|x\| | 0.078 | 0.055 | 0.215 |
+| 120 | 0.2 + 2\|x\| | 0.051 | 0.042 | 0.235 |
+| 20 | 1 + 0.5\|x\| | 0.073 | 0.057 | 0.100 |
+| 40 | 1 + 0.5\|x\| | 0.065 | 0.059 | 0.120 |
+| 60 | 1 + 0.5\|x\| | 0.064 | 0.052 | 0.121 |
+| 120 | 1 + 0.5\|x\| | 0.048 | 0.046 | 0.107 |
+| 20–120 | constant | 0.045–0.059 | 0.047–0.060 | 0.045–0.055 |
+
+The excess of the permutation test of r does not shrink with n. The studentised
+permutation test's does, as the theory says, but below about 100
+recordings a strongly heteroscedastic feature still gives 6–10% at 0.05;
+the wild bootstrap stays within 0.042–0.060 at every n. With a constant
+spread both lose a little power: a slope of 0.4 SD was found in 0.30,
+0.60, 0.80 and 0.98 of the datasets at n = 20, 40, 60 and 120 with
+permutations, 0.28, 0.58, 0.79 and 0.98 with the wild bootstrap, against
+0.34, 0.64, 0.83 and 0.99 for r. With fewer than about 100 recordings,
+or a feature whose spread visibly changes with the score, use the wild
+bootstrap; plot the feature against the score when a correlation
+matters. (`tools/validation/correlation_test_table.m`; the permutation
+test of r is also in `tools/validation/`.)
+
+Checks (`tests/test_reference_statistics.m`, `tests/test_stage4.m`):
+`t_hc3` equals statsmodels' `OLS(...).fit(cov_type='HC3')` t (1e-10;
+statsmodels 0.14.5, with and without covariates, Pearson and Spearman);
+the permutation statistics, p_unc and p_maxT equal those of the
+permutations redone one at a time with the textbook sandwich of the full
+model, a column with missing values included; 400 null datasets of 120
+recordings with SD 0.2 + 2|x|: within 0.03 of 5%. The wild bootstrap:
+its draws, p_unc and p_maxT equal those redone one at a time with the
+same signs; its p equals that of wildboottest 0.3.2's `WildboottestHC`
+(Python port of fwildclusterboot and Stata's boottest, Roodman et al.
+2019; Rademacher, null imposed, type 11) within Monte Carlo error, 20,000
+draws each, three columns (with the HC0 statistic, whose p is that of
+wildboottest's HC1, and whose t times sqrt((N − k)/(N − 1)) equals its t
+to 1e-10); 400 null datasets of 40 recordings, heteroscedastic and not:
+within 0.03 of 5%.
+
+### Effect size with covariates
+
+With covariates the group comparison tests the adjusted difference b1,
+and `g` is the effect size of that difference: b1 over the pooled within-group
+SD of the raw values, times Hedges' exact J on nA + nB − 2 degrees of
+freedom, as the What Works Clearinghouse handbook defines the effect size
+of an ANCOVA (version 5.0, 2022, appendix E: the covariate-adjusted
+difference, the unadjusted SD, Hedges' small-sample factor), with a
+percentile bootstrap CI (2,000 resamples within each group, the model
+refitted on each); `g_unadjusted` is the raw g with its CI. Both are on
+the scale of the raw values; over the residual SD instead, g grows
+without bound as the covariates explain more of the feature (1.08 for a
+difference the covariate mostly explained, in a test). Without
+covariates both are Hedges' g. Checks: `g` equals `hedges_g`
+times `fitlm`'s b1 over the raw difference of the means (1e-10).
+Simulation (age as covariate, uniform over 30 years, group B 5 years
+older on average, age raising the feature by 0.05 SD per year, 1,000
+datasets, 1,000 resamples each; the target is δ over the within-group SD
+of the raw values, 1.09):
+
+| Groups | true δ (target) | adjusted g, mean (SD) | 95% CI covers the target | raw g, mean |
+|---|---|---|---|---|
+| 20 + 20 | 0.5 (0.459) | 0.464 (0.316) | 0.932 | 0.684 |
+| 10 + 30 | 0.8 (0.734) | 0.742 (0.374) | 0.923 | 0.963 |
+| 30 + 30 | 0 (0) | 0.006 (0.257) | 0.941 | 0.232 |
+
+The raw g mixes the group difference with the age difference between the
+groups; the adjusted g does not. The percentile CI covers slightly less
+than 95% in groups of 10–30 (`tools/validation/adjusted_g_coverage.m`).
+
+### Multiple testing: the max-statistic family test
+
+A family is one feature family and one comparison or correlation set (for
+one band, inverse and measure). Every test of a family runs on the same
+permutations (the same seed and subjects; missing values by restricted
+permutations), and each test enters as a |z|: a group comparison's Welch
+t or G turned into z on its own Welch–Satterthwaite or Aspin–Welch
+degrees of freedom, in the data and in every permutation (as PALM), the
+t of a partial r into the |z| of the same tail probability on its
+degrees of freedom, so that tests of different N weigh the same. The
+family's largest |z| is compared with the
+largest of each permutation (Westfall & Young 1993): `family_p`, the family
+as a whole, and `p_maxT_family`, each test against the family's maximum.
+The families are selected by Benjamini–Hochberg over `family_p`, and a test
+of a selected family is significant when `p_bb` = `p_maxT_family` × F / R
+≤ alpha (Benjamini & Bogomolov 2014, with family-wise error within the
+families). Family and test agree: a selected family has at least one
+significant test, and both p-values reach 1 / (n_perm + 1) whatever the
+size of the family. `q_fdr` stays in the tables as a description. The
+decision inside a family is family-wise: an effect spread thinly over
+many tests, none strong, is found less often than with FDR inside the
+family (table below); the PSD's cluster tests cover spread effects.
+
+A rule built on the tests' own permutation p-values instead (each family
+tested by the Simes combination of its p-values, the families selected by
+Benjamini–Hochberg, the tests of a selected family judged by their
+within-family FDR q times F / R) has a floor at both steps: a family p
+and a q of m tests cannot go below m / (n_perm + 1), so a family whose
+only signal is one strong test can be selected only when n_perm ≥ m F /
+alpha (about 30,000 permutations for families of 100 tests among 15;
+millions for an analysis with hundreds of families of hundreds of
+tests). The max-statistic test has no such floor.
+
+Checks (`tools/validation/family_maxT_checks.m`, with PERMUTOOLS' folder as
+its second argument for the first check):
+
+- **Against PERMUTOOLS** (Crosse et al. 2024, `permuttest2`, Welch t, max
+  correction; complete data, no covariates, where both compute the same
+  thing on different random permutations): 5 datasets of 2 features × 10
+  states, 19,999 permutations: family p 0.2051 / 0.2019, 0.0044 / 0.0045,
+  0.1881 / 0.1909, 0.0391 / 0.0397, 0.0001 / 0.0001 (ours / PERMUTOOLS);
+  the 20 tests' p-values correlate r ≥ 0.9999, largest difference 0.009
+  (Monte Carlo SD of a p of 0.05: 0.0015 per estimate).
+- **Calibration, no effect anywhere** (1000 simulated studies each, 499
+  permutations): group comparison of 20 against 30 subjects, the smaller
+  group twice as variable, age as covariate, 10% missing values in one
+  feature, 2 features × 8 states correlated 0.5: family p ≤ 0.05 in 4.4%
+  (≤ 0.01 in 1.0%; Monte Carlo SD 0.7%) with the z of each permutation on
+  its own degrees of freedom, as PALM (6.1% and 1.4% with the raw t or
+  G); partial correlations (the studentised slope), N 40, two
+  scores with 10% missing values, age partialled out: 4.5% (0.9%). The
+  whole adjustment (`family_adjust`) over 10 null families of 5 tests, 400
+  runs, 199 permutations: a significant test in 6.0% of runs (the
+  Simes–FDR rule: 0%, its floor 5 / 200 being above alpha / F = 0.005).
+- **Simes–FDR rule against max-statistic**: 15 families of 10 features × 10 states
+  (correlated 0.3), 40 + 40 subjects, 9,999 permutations, 20 datasets per
+  scenario; share of the planted tests found significant, and datasets
+  with at least one false positive anywhere in the run:
+
+  | Signal (all in one family) | Found, Simes–FDR | Found, max-statistic | Runs with a false positive, Simes–FDR | max-statistic |
+  |---|---|---|---|---|
+  | one strong test, d = 1.5 | 0.00 | 1.00 | 0 / 20 | 1 / 20 |
+  | 30 tests, d = 0.6 | 0.07 | 0.04 | 0 / 20 | 3 / 20 |
+  | 30 tests, d = 0.8 | 0.51 | 0.26 | 4 / 20 | 2 / 20 |
+
+  The Simes–FDR rule can never find a lone strong test; the max-statistic
+  test finds about half as many tests of an effect spread over a third of
+  a family. Neither controls the chance of any false positive in a run:
+  Benjamini–Bogomolov controls the error averaged over the selected
+  families (a null family selected with the true one brings its
+  strongest test along).
+
+### Permutation resolution
+
+A permutation p is at least 1 / (n_perm + 1), and so are `family_p` and
+`p_maxT_family`, whatever the size of the family. With F families of
+which one has signal, Benjamini–Hochberg selects it when its `family_p` ≤
+alpha / F, and its strongest test is then significant: a family is
+selected alone when at most alpha (n_perm + 1) / F − 1 permutations reach
+its largest statistic. So
+
+    n_perm ≥ F / alpha − 1
+
+at the least, and about 10 F / alpha leaves room (9 permutations). Stage 4
+states the rule at its start and the number for its families at its end,
+the PSD statistics at their start (`resolution_note.m`); the PSD has its
+own `S.psd.n_perm`. With 300 families (an analysis of several bands,
+measures and comparisons), 10,000 permutations allow none (the family's
+largest statistic must beat every permutation) and 50,000 allow 7. A study
+with one comparison and a few feature families (10–20 families) is well
+served by 10,000 (24–49).
+
+### Where the methods come from
+
+The PSD analysis and the family test are taken from published toolboxes,
+called where they fit and adapted where they do not, and checked against
+them:
+
+| Step | Source | Here | Check |
+|---|---|---|---|
+| Welch spectra | MATLAB `pwelch` (Signal Processing Toolbox) | called on each continuous piece (`psd_welch.m`) | one piece gives `pwelch` itself (`test_psd`) |
+| specparam (1/f fit, peaks) | Brainstorm's `process_fooof` (FieldTrip's `external/brainstorm`), as `ft_freqanalysis` uses it | called (`psd_specparam.m`) | synthetic spectra (`test_psd`) |
+| Channel neighbours | FieldTrip `ft_prepare_neighbours` (triangulation) | called (`psd_adjacency.m`) | |
+| Region neighbours | Brainstorm's vertex adjacency of the cortex (`VertConn`, `tess_vertconn`) | read (`psd_adjacency.m`) | the same pairs as the cortex triangles (`test_psd`) |
+| Cluster test | FieldTrip `clusterstat` (commit 0beabe6) as `ft_statistics_montecarlo` calls it: `maxsum`, parametric threshold per column, `correcttail = 'prob'` (Maris & Oostenveld 2007) | adapted to take every permutation at once (`cluster_perm_test.m`); FieldTrip's own loop is 3.5 times slower | the same clusters, masses and p as FieldTrip's `clusterstat` on 3 maps × 3,000 permutations (`test_psd`); null below |
+| Family max-statistic | PERMUTOOLS `permuttest2` max correction (Crosse et al. 2024; lines 208–221), FieldTrip `correctm = 'max'` (Westfall & Young 1993) | adapted to tests of different N, covariates and missing values on shared permutations (`permu_ttest_permu_corr_BNS.m`) | against `permuttest2` (above) |
+| t to z before the maximum | PALM `palm_gtoz` (Winkler et al. 2014), as for maxima over contrasts (Alberton et al. 2020) | its formula (`t_to_z.m`) | equal to `palm_gtoz` (`test_reference_statistics`) |
+| Group test statistic and its df, z per permutation | PALM's v statistic with variance groups (`fastv`, `-vg`, `-twotail`; Winkler et al. 2014) | adapted (`welch_G.m`, `perm_ancova_maxT.m`): the same statistic, df and z, on the pipeline's shared permutations | against PALM itself (below) |
+| Benjamini–Hochberg | Benjamini & Hochberg 1995; MATLAB `mafdr(p, 'BHFDR', true)` | `fdr_bh.m` | equal to `mafdr` (`test_stage4`) |
+| Selection over families | Benjamini & Bogomolov 2014 | `family_adjust.m` | by hand (`test_stage4`); null runs above |
+| Scalp maps | FieldTrip `ft_prepare_layout`, `ft_plot_topo` | called (`psd_figures.m`) | |
+
+The cluster test with FieldTrip's rules (cluster masses are sums of z),
+under the null (spatially correlated channels on 54 positions of the
+default cap, FieldTrip's neighbours, 25 + 25 recordings, 1,000
+permutations, 2,000 datasets): a cluster with p ≤ 0.05 in 4.2% of the
+datasets (83 of 2,000; 95% CI 3.3–5.1%), with at least one cluster formed
+in about 76% of them: calibrated, slightly conservative, as doubling p
+makes it (`tools/validation/cluster_test_null.m`).
+
+The other statistics of the pipeline (stage 4, the state checks) are
+checked against verified implementations in
+`tests/test_reference_statistics.m`:
+
+| Method | Reference | Result |
+|---|---|---|
+| Welch t (`perm_ancova_maxT`, no covariates) | MATLAB `ttest2`, Vartype unequal | equal (1e-10) |
+| Its permutation p, uncorrected and max-T | PERMUTOOLS `permuttest2` (Welch t, max correction), 20,000 permutations each | within 0.02 (Monte Carlo) |
+| Welch t and Welch-type G with a covariate, their degrees of freedom, Freedman–Lane permutation p (`perm_ancova_maxT`, `welch_G`) | PALM (commit 7c00e18): v statistic, groups as variance groups, `-twotail`, `-savedof`, 10,000 permutations; a column with missing values against PALM on its subjects | G and df equal (PALM writes 4 decimals); p_unc and p_maxT within 4.5 Monte Carlo SD |
+| `t_to_z` | PALM `palm_gtoz` | equal (1e-10) |
+| ANCOVA group difference (with covariates, a missing value) | MATLAB `fitlm` | equal (1e-10) |
+| Partial r, Pearson and Spearman (`perm_partial_corr_maxT`) | MATLAB `corr`, `partialcorr`; PERMUTOOLS `permucorr` (no covariates) | equal (1e-12); Spearman ranks the covariates too, as `partialcorr` |
+| Its statistic, the slope over its HC3 standard error (`t_hc3`) | statsmodels 0.14.5 `OLS(...).fit(cov_type='HC3')` | equal (1e-10) |
+| Its permutation statistics, p_unc and p_maxT | the permutations redone one at a time, the textbook HC3 sandwich of the full model | equal |
+| Adjusted g (`perm_ancova_maxT` with covariates) | MATLAB `fitlm`'s coefficient and `hedges_g` | equal (1e-10) |
+| Wild bootstrap p of the correlation (`S.correlation_test = 'wild_bootstrap'`) | wildboottest 0.3.2 `WildboottestHC` (Rademacher, null imposed, type 11), 20,000 draws; the draws redone one at a time | within Monte Carlo error; equal |
+| Hedges' g (`hedges_g`) | PERMUTOOLS `booteffectsize` (Cohen, pooled SD, bias-corrected) | equal (1e-12); with the exact small-sample correction |
+| Duration rank test, Cliff's δ, Hodges–Lehmann shift (`duration_rank_summary`, one stratum) | MATLAB `ranksum` (exact), `booteffectsize` 'cliff', the median of the pairwise differences | within 0.02; equal; equal |
+| Adjusted Rand index (`k_stability`, the choice of the number of states) | `rand_index(..., 'adjusted')` (C. McComb; ClusteringPD) | equal (1e-12) |
+| State features: coverage, occurrence, mean duration, GEV (correlation geometry), transition probabilities, mean GFP (`extract_microstates`: every segment; `extract_microfeatures`: complete segments) | Poulsen's `MicroStats` (Microstate EEGlab toolbox, MST1.0, commit a46ddd9), on the whole recording or without its first and last segment | equal (1e-12; GFP: ours normalised by N, Lehmann's GFP, `MicroStats` by N − 1) (`test_reference_states`) |
+| Explained variance in the modkmeans geometry (uncentred cosine, energy weights) | the R2 of Poulsen's `modkmeans` for its own maps and labels | equal (1e-9) |
+| Smoothing (`MicroSmoothConn`) | Poulsen's `MicroSmooth` 'reject segments' | equal where its rule is unambiguous (two states, each short segment between long ones or at an edge); elsewhere it departs on purpose (order-independent) |
+| Phase-randomised surrogate (`phase_randomise`: the state null test, `surrogate_variability`) | ROInets' `generate_phase_surrogates` with `preserve_correlation` (OHBA MEG-ROI-nets, as used in var-EEG-FC; Allouch et al. 2023) | equal (1e-12) for the same random numbers, odd and even length |
+
+Like PALM, `perm_ancova_maxT` turns the statistic of the data and of
+every permutation into z on its own degrees of freedom before counting,
+rather than counting the raw t or G. Under the null with
+unequal groups (10 against 25 recordings, the smaller group 3 times the
+SD, 5 columns, 2 with missing values, 2,000 datasets, 499 permutations):
+
+| | Family-wise error (p_maxT ≤ 0.05) | p_unc < 0.05, per column |
+|---|---|---|
+| raw t, no covariates | 0.114 (95% CI 0.100–0.128) | 0.054–0.069 |
+| z, no covariates (the pipeline) | 0.072 (0.061–0.084) | 0.042–0.050 |
+| raw G, age as covariate | 0.115 (0.101–0.129) | 0.059–0.071 |
+| z, age as covariate (the pipeline) | 0.070 (0.059–0.081) | 0.045–0.054 |
+
+On the same data PALM and the pipeline agree: G and df equal, p_maxT of
+the strongest column 0.040 and 0.042 (20,000 permutations each). Scripts:
+`tools/validation/palm_comparison.m` (PALM's folder as its second
+argument) and `tools/validation/maxT_unequal_groups_null.m` (the rows of
+the pipeline; the raw rows are alternatives it does not use).
+
+### Sequence features
+
+`sequence_measures.m` computes the sequence features of the states
+(`S.sequence_features`, `docs/settings.md`) as defined by von Wegner et
+al. 2017, 2018, 2025, and as an unpublished Python implementation of these
+definitions computes them (the Python reference below). `tests/test_sequence_features.m` compares it on seven
+synthetic sequences of known structure (first order with 3 and 5 states,
+second-order switches, an irreversible cycle, two halves with other
+transitions, pieces with a cut, long runs) with values written by the
+reference packages (`tests/data/sequence_reference.json`):
+
+| Measure | Reference | Result |
+|---|---|---|
+| G of the first-order Markov, detailed balance and conditional homogeneity tests; return enrichment, entropy rate, coverage entropy, dwell CoV | the Python reference | equal (1e-10; 1e-12) |
+| The same three G (through their p with the nominal df) | von Wegner's eeg_microstates (commit 0cca43f: `testMarkov1`, `symmetryTest`, `conditionalHomogeneityTest`) and mstsa (commit 4b45c7a: `test_markov1`, `test_symmetry`, `test_cond_homogeneity`) | equal (1e-8, relative); the symmetry where every pair goes both ways (theirs leave out a one-way pair) |
+| Syntax test: G of the words of 3 switches; z against 200 first-order surrogates | the Python reference's syntax test | G equal (1e-10); z within Monte Carlo error |
+
+Under the null, on 150 first-order sequences of 600 switches (3 states,
+100 surrogates each), the syntax z had mean 0.03 and SD 1.06, with p ≤ 0.05
+in 4.7% and p ≤ 0.01 in 1.3%.
+
+Three changes from the references, made after simulating their effect
+sizes under the null (reversible first-order chains of 990 windows,
+3 states, 400 per switching rate):
+
+- **Detailed balance (`Irreversibility`).** Its degrees of freedom are the
+  cycles of the pairs of states seen: pairs − states + connected parts,
+  (K − 1)(K − 2)/2 with every pair. This is the df of the likelihood-ratio
+  test of reversibility of a Markov chain (Billingsley 1961): a sequence
+  enters each state as often as it leaves it, so the differences
+  i→j − j→i balance at every state and only the cycles are free. The
+  references count every pair, K(K − 1)/2, the symmetry of a table of
+  independent pairs. On 1,000 reversible chains per setting (3–5 states,
+  300–2,000 windows, one or four pieces), their df gave a mean G of 1.0,
+  3.1 and 6.2 for 3, 4 and 5 states (the cycles: 1, 3, 6), rejected 0.3–1.0%
+  at 0.05, and biased the effect size by about −(K − 1)/(2n), correlated
+  with 1/switches (r −0.14 to −0.37). With the cycles: 3.5–6.7%, no bias, no
+  correlation.
+- **Memory and NonStationarity.** Their effect sizes subtract G's mean in
+  first-order Markov surrogates with the recording's transitions (G0), not
+  df: with few switches the chi-square approximation fails. With df, the
+  homogeneity test gave +0.0012, +0.0030 and +0.0040 (0.8 SD) with about
+  400–500, 150 and 70 switches, and rejected 8.3%, 13.3% and 14.7%; with G0,
+  0.0001, −0.0004 and 0.0005, rejecting 4.3–5.0%. Memory moved from
+  +0.0029 to 0.0005 with 70 switches; every test rejected 3.7–6.8%.
+  `test_null_effect_sizes` repeats a smaller version.
+- **Random numbers.** The surrogates are MATLAB's, seeded from `S.seed`
+  and the recording's ID.
+
+Then four corrections for the number of switches and runs, which the
+references do not make. On first-order chains of 990 windows with equal
+transitions (200 per setting, 100 surrogates each; a mean run of 1.6 or 14
+windows, or runs of at least 6 windows as the smoothing leaves), the
+plug-in estimates fell with fewer switches:
+
+| States, shortest run, switches | `SwitchEntropy` plug-in → corrected (true) | `ReturnEnrichment` plug-in → corrected (true 0) | `DwellCoVRatio` plug-in → corrected (true 1) | `CoverageEntropy` (true 1) |
+|---|---|---|---|---|
+| 3, 1, 620 | 0.997 → 1.000 (1) | −0.002 → +0.001 | 0.995 → 0.999 | 0.999 |
+| 3, 1, 70 | 0.968 → 1.000 (1) | −0.019 → +0.009 | 0.963 → 1.002 | 0.984 |
+| 3, 6, 123 | 0.980 → 0.998 (1) | −0.023 → −0.008 | 0.987 → 1.009 | 0.997 |
+| 3, 6, 70 | 0.964 → 0.996 (1) | −0.020 → +0.006 | 0.950 → 0.988 | 0.990 |
+| 5, 1, 618 | 1.982 → 2.000 (2) | −0.007 → +0.003 | 0.993 → 1.001 | 0.998 |
+| 5, 1, 71 | 1.834 → 2.002 (2) | −0.094 → −0.022 | 0.945 → 1.005 | 0.974 |
+| 5, 6, 123 | 1.911 → 2.003 (2) | −0.052 → −0.005 | 0.966 → 1.002 | 0.994 |
+| 5, 6, 70 | 1.828 → 1.995 (2) | −0.101 → −0.025 | 0.933 → 0.993 | 0.983 |
+
+- **Entropy and returns.** Each is corrected by the parametric bootstrap
+  (Efron & Tibshirani 1994): the plug-in value minus its mean in the
+  first-order surrogates (the chain fitted to the recording), plus that
+  chain's own value (its entropy rate; 0 returns). The SDs of the
+  corrected values across the 200 chains were 0.003–0.07 bits and
+  0.05–0.33.
+- **Dwell ratio.** The reference is a memoryless (geometric) dwell above
+  the shortest run the labels can have, f windows: SD sqrt((m − f)(m − f + 1))
+  for a mean m. For smoothed labels f is the smoothing's `minTime` + 1,
+  since runs of up to `minTime` windows are absorbed; on memoryless
+  dwells above 6 windows (mean runs of 8, 14 and 20 windows) the reference
+  from 1 gave ratios of 0.34, 0.64 and 0.74, the reference from 6 gave
+  0.99–1.00. The ratio is
+  then corrected as above, with as many memoryless runs as the state has
+  (SD 0.04–0.09).
+- **NonStationarity of smoothed labels.** Not computed: the first-order
+  surrogates have runs of one window, which the smoothed labels cannot
+  have, so the surrogates' G is no null for them (on stationary sequences
+  with runs of at least 6 windows the effect size was −0.011 to −0.005 and
+  moved with the mean run).
+- **No test without degrees of freedom.** `Irreversibility` is NaN when
+  the pairs of states seen form no cycle, and `Memory` when no state is
+  entered from two states and left to two (both always with 2 states),
+  rather than a chi-square p for a G with no freedom.
+
+`CoverageEntropy` is not corrected: its bias, at most 0.016 with 3 states
+and 0.026 with 5 at 70 switches, is small beside its usual spread across
+recordings, and in real recordings it can follow the number of switches
+for a reason of its own: recordings that switch more cover their states
+more evenly. `test_bias_corrections` and `test_smoothed_labels_floor` repeat
+smaller versions, `test_degenerate_sequences` the cases without degrees of
+freedom.

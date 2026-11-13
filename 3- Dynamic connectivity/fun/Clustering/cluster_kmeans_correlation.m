@@ -1,0 +1,98 @@
+function R = cluster_kmeans_correlation(X, K, opts)
+%CLUSTER_KMEANS_CORRELATION k-means with correlation distance for K states (clustering_method 'kmeans_correlation').
+%   R = cluster_kmeans_correlation(X, K, opts): the windows (columns of X)
+%   clustered with distance 1 - Pearson correlation: every window and every
+%   centroid is centred and normalised, so a state is a pattern of edges
+%   above and below the window's mean, with its sign. k-means++ starts
+%   (probability proportional to the distance to the nearest centre),
+%   opts.reps restarts, at most opts.max_iterations iterations; the restart
+%   with the smallest total distance is kept; a state left without windows
+%   restarts from the window farthest from its centroid. Polarity:
+%   'signed'.
+%   opts.engine 'fast' (default): Lloyd's iterations as MATLAB's kmeans
+%   runs them (batch phase), with the assignments and the centroids each
+%   one matrix product of all the windows (multithreaded): the same labels
+%   as kmeans from the same starts (test_stage3), many times faster;
+%   'toolbox': MATLAB's kmeans itself ('Distance', 'correlation',
+%   'Start', 'plus', 'OnlinePhase', 'off'), which reads the windows once per
+%   state at every iteration. opts.start (window indices) replaces the
+%   k-means++ starts (tests).
+%   Returns, as modkmeans for one K: A_all{1} (centred, unit-norm maps),
+%   L_all{1}, Z_all{1} (correlation of every window with every map), R2
+%   (mean squared correlation of the windows with their state's map: the
+%   share of their centred variance it explains); MSE and the modkmeans
+%   residuals are NaN.
+Xs = X - mean(X, 1);
+Xs = Xs ./ vecnorm(Xs, 2, 1);                    % centred, unit-norm windows
+if isfield(opts, 'engine') && strcmp(opts.engine, 'toolbox')
+    [idx, C] = kmeans(X', K, 'Distance', 'correlation', 'Replicates', opts.reps, 'Start', 'plus', ...
+        'MaxIter', opts.max_iterations, 'EmptyAction', 'singleton', 'OnlinePhase', 'off', 'Display', 'off');
+    L = idx(:)';
+    A = C' - mean(C', 1);
+else
+    best = inf;
+    for r = 1:opts.reps
+        if isfield(opts, 'start')               % given starting windows (tests)
+            C0 = Xs(:, opts.start);
+        else
+            C0 = plusplus(Xs, K);
+        end
+        [Lr, Ar, d] = lloyd(Xs, C0, opts.max_iterations);
+        if d < best
+            best = d;  L = Lr;  A = Ar;
+        end
+    end
+end
+A = A ./ vecnorm(A, 2, 1);
+Z = A' * Xs;                                     % K x windows: correlations
+z = Z(L + K * (0:numel(L) - 1));
+R = struct('A_all', {{A}}, 'L_all', {{L}}, 'Z_all', {{Z}}, 'R2', mean(z .^ 2), 'MSE', NaN, ...
+    'sig2_modk', NaN, 'sig2_modk_mcv', NaN, 'K_act', K, 'opts', opts);
+end
+
+function C = plusplus(Xs, K)
+% k-means++ starts with the correlation distance (1 - r), as MATLAB's kmeans
+N = size(Xs, 2);
+C = zeros(size(Xs, 1), K);
+C(:, 1) = Xs(:, randi(N));
+d = max(1 - C(:, 1)' * Xs, 0);
+for j = 2:K
+    if sum(d) == 0
+        C(:, j) = Xs(:, randi(N));
+    else
+        C(:, j) = Xs(:, find(rand * sum(d) <= cumsum(d), 1));
+    end
+    d = min(d, max(1 - C(:, j)' * Xs, 0));
+end
+end
+
+function [L, C, total] = lloyd(Xs, C, max_iter)
+% batch k-means with correlation distance: assign every window to its most
+% correlated centroid, then each centroid = centred, normalised mean of its
+% windows; until no window moves (ties keep their state) or max_iter
+[~, N] = size(Xs);
+K = size(C, 2);
+S = C' * Xs;
+[s, L] = max(S, [], 1);
+for it = 1:max_iter
+    W = zeros(N, K);
+    W(L * N - N + (1:N)) = 1;
+    Csum = Xs * W;                                % sum of each state's windows
+    for j = find(sum(W, 1) == 0)                  % empty state: the worst-fitting window
+        [~, far] = min(s);
+        Csum(:, j) = Xs(:, far);
+        s(far) = inf;
+    end
+    C = Csum - mean(Csum, 1);
+    C = C ./ vecnorm(C, 2, 1);
+    S = C' * Xs;
+    [snew, Lnew] = max(S, [], 1);
+    stay = S(L + K * (0:N - 1)) >= snew;          % ties: no move
+    Lnew(stay) = L(stay);
+    snew(stay) = S(L(stay) + K * (find(stay) - 1));
+    if isequal(Lnew, L), s = snew; break; end
+    L = Lnew;
+    s = snew;
+end
+total = sum(1 - s);
+end

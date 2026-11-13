@@ -1,0 +1,526 @@
+# EEGSourceStates — EEG source connectivity and brain network states
+
+A MATLAB pipeline for resting-state EEG. From cleaned scalp recordings it
+estimates the activity of cortical regions and measures their
+connectivity, over the whole recording and in short sliding windows. It
+groups the windows into recurring **brain network states**. It then
+compares groups, or correlates with clinical scores, on:
+- the states;
+- how connectivity varies over time;
+- the static connectivity;
+- band power.
+
+![From EEG recordings and a head model to sources in atlas regions, connectivity in sliding windows, brain network states with their leading network, the labelled and smoothed states of each recording and their features (time, graph metrics, sequence), the static connectivity with its network measures, and power spectra, then group differences and correlations](docs/pipeline.svg)
+
+| Stage | What it does | Main function |
+|---|---|---|
+| 1. Source connectivity | Each recording goes through eLORETA (or LCMV, wMNE) on the ICBM152 template head, giving 68 Desikan-Killiany regions (or another atlas). It is then band-passed. PLV, wPLI and AEC (also PLI, ciPLV, leakage-corrected AEC and PLV) are computed in sliding windows of 6 cycles and over the whole recording; the debiased wPLI by FieldTrip, with epochs of 6 cycles as trials, in windows of 60 cycles and over the whole recording. | `run_all` |
+| 2. Power spectra | Welch spectra of every channel and region give absolute, relative and periodic (above the 1/f fit) power in eight bands, the 1/f exponent and offset, and the alpha peak frequency. These are compared between groups and correlated per channel and region, with cluster tests, and drawn as scalp and cortex maps. | `run_psd_analysis` |
+| 3. Brain network states | The windows of all recordings go into modified k-means for 3–7 states. The number of states is chosen by split-half stability, then tested against phase-randomised surrogates and datasets without clusters. Every window is labelled. Per recording and state: duration, occurrence, coverage, transitions and graph metrics; per recording, the order of its states: memory, irreversibility, returns, entropy and syntax of the sequence (von Wegner et al.). | `compute_modkmeans_states_meta_crit` |
+| 4. Statistics | Group comparisons (permutation ANCOVA) and correlations of the state features, the state sequences, the state-free variability of connectivity, the static connectivity (NBS on the edges, graph metrics, network blocks) and each recording's spectral profile. Each family is tested by its largest statistic (max-T) and the families of the run are adjusted over (Benjamini–Bogomolov). Figures show the states and the networks they change. | `run_statistics` |
+
+`run_full_pipeline` runs the four stages in order. For static connectivity
+only (no windows, no states), set `S.dynamic = false`. **EEGSourceFC**
+(<https://github.com/PsyCoNeLab-HUB/EEGSourceFC>) is that mode packaged on
+its own: the same code, with a template set up for static analyses.
+
+**Contents:**
+1 What you need · 2 Installation · 3 Try it · 4 Your study, step by step ·
+5 Settings · 6 Outputs · 7 Limits · 8 Tests and validation ·
+9 Reproducibility · More detail · How to cite · Licence
+
+## 1. What you need
+
+**Data**
+
+- **Cleaned EEG recordings.** The pipeline does not remove artefacts or
+  interpolate channels. Recordings must be continuous, with rejected
+  stretches marked by boundary events, in any format FieldTrip reads.
+  - Each continuous piece loses its edges to the filter. Pieces shorter
+    than 6.6 s in alpha are dropped (theta 8.6 s, delta 16 s, other bands
+    6 s).
+  - An epoched file is cut at every epoch, so short epochs (e.g. 2 s)
+    cannot be used: give the continuous recording.
+- **Channel positions: usually nothing to provide.** Standard 10-20, 10-10
+  and 10-05 labels are placed at their template positions. A cap with other
+  labels (e.g. EGI's E1…E128) needs a channel file on the ICBM152 head; its
+  leadfield is computed once, with OpenMEEG.
+- **A subject table** (.csv, .tsv or .xlsx): one row per recording, with
+  the ID, the group, the covariates and any scores to correlate.
+- **Enough recordings.** In simulation, 16 per group found a planted
+  group difference in the states after correction for multiple tests; 8
+  per group did not.
+
+**Software**
+
+- MATLAB R2024b or later, with the Signal Processing and the Statistics and
+  Machine Learning toolboxes.
+  - Parallel Computing is optional: it gives the same results, faster.
+  - The Optimization Toolbox is optional: with it the specparam fits (power
+    spectra, spectral profile) use `fmincon`, without it `fminsearch` (as
+    in Brainstorm and FieldTrip), and the fits can differ; the optimiser is
+    part of the spectra's key.
+  - On Windows, FieldTrip's compiled (MEX) files need Microsoft's Visual
+    C++ 2010 Redistributable (x64); `setup_toolboxes` stops with this
+    remedy when it is missing.
+  - Tested on macOS (Apple silicon) with R2024b and R2026a.
+  - Stage 3 keeps every window in memory and prints the memory it needs
+    (about 10 GB for 136,000 windows of 68 regions, e.g. some 140
+    recordings of 300 s in alpha).
+- Free toolboxes, not redistributed here (tested versions and details are
+  in `docs/toolboxes.md`):
+
+| Toolbox | Used for | Needed for |
+|---|---|---|
+| FieldTrip (commit 0beabe6, April 2023) | reading the files, eLORETA, LCMV | every run |
+| Brainstorm 3 (3.250107) | band-pass filters, region values | every run |
+| restingIAF (commit b25db38) | individual alpha frequency | the spectral profile (on by default), bands anchored on the IAF |
+| modkmeans and calc_fitmeas (Microstate EEGlab toolbox) | modified k-means, fit measures | stage 3 |
+| CVIK (commit 22382ec) | cluster validity indices | stage 3 |
+| Brain Connectivity Toolbox (2019-03-03) | graph metrics | stage 3 |
+| *included:* NBS 1.2 (`4- Analysis/fun/NBS`, unchanged) | network-based statistic | stage 4 |
+
+- Only for a cap with non-standard labels: OpenMEEG. Install it either as
+  command-line programs, or as the Python package (`pip install openmeeg
+  scipy numpy`, then set `S.openmeeg_python` to that Python).
+- Only for another head model: OpenMEEG, Brainstorm's whole folder and,
+  for T1 MRIs, SPM12 (Wellcome Centre for Human Neuroimaging,
+  <https://www.fil.ion.ucl.ac.uk/spm/>) and CAT12 (Gaser et al. 2024);
+  segmentations made by FreeSurfer (Fischl 2012) can be imported (see
+  `docs/anatomy.md`).
+
+## 2. Installation
+
+1. **Folders.** Download or clone the repository
+   (`git clone https://github.com/PsyCoNeLab-HUB/EEGSourceStates.git`),
+   and put its folder and the toolboxes side by side:
+   ```
+   <project>/EEGSourceStates/    this folder
+   <project>/Toolboxes/    fieldtrip-toolbox, brainstorm3, restingIAF, modkmeans,
+                           BCT/2019_03_03_BCT, GitHub resources/cvik-toolbox-master
+   ```
+2. **Toolboxes.** From this folder, in a terminal (bash, git, curl, unzip,
+   patch; on Windows, Git Bash):
+   ```bash
+   bash tools/fetch_toolboxes.sh            # all of them
+   bash tools/fetch_toolboxes.sh --static   # only those of the static-only mode
+   ```
+   - The script puts the tested versions in `../Toolboxes`. FieldTrip is
+     about 400 MB, so this can take up to half an hour.
+   - Copies you already have can be used instead: put them on the MATLAB
+     path, or set `S.toolbox_paths.<name>` to the toolbox's root folder
+     (e.g. `S.toolbox_paths.brainstorm = '/apps/brainstorm3'`).
+3. **Check.** In MATLAB, from this folder:
+   ```matlab
+   addpath(pwd);  S = setup_toolboxes(pipeline_settings());
+   ```
+   This puts the code and the toolboxes on the path and stops with a list
+   of anything missing. It also warns when a toolbox differs from the
+   tested version.
+
+## 3. Try it
+
+```matlab
+run_demo                                       % 16 + 16 simulated recordings, the four stages
+run_static_demo                                % the same without states, over the whole recording
+results = runtests('tests');  table(results)   % the tests (no data of yours needed)
+```
+
+`run_demo` simulates recordings with three planted states, a group
+difference and a symptom correlation. It runs the pipeline on these files
+and prints what was recovered (output in `simulated/demo/results/`). The
+demo shows the states and the outputs; with 16 recordings per group it
+does not show the power of a study.
+
+## 4. Your study, step by step
+
+### Step 1: recordings
+
+Put the cleaned files in one folder (subfolders are fine, e.g. a BIDS
+`sub-*/eeg/`).
+
+| | |
+|---|---|
+| Files | EEGLAB, EDF, BDF, BrainVision and FIF (all tested); EGI `.mff` folders. Data are converted to µV. Boundary events (EEGLAB `boundary`, BrainVision `New Segment`) and stretches of NaN cut a recording into pieces, which are filtered and windowed separately. Events marking bad data (`S.bad_events`, e.g. MNE's `BAD_` annotations) are removed. |
+| Channels | Matched by label (case, `EEG ` prefixes, `-REF` suffixes and T3/T4/T5/T6 = T7/T8/P7/P8 are handled). EOG, ECG, other and flat channels are left out. At least 16 channels (below 32: a warning). Re-reference recordings with mixed reference suffixes (C3-A2, C4-A1) first. |
+| Caps | `'ASA_10-05_343'` takes any 10-20, 10-10 or 10-05 labels. Otherwise give a Brainstorm `channel_*.mat` or a CSV `label,x,y,z` in metres on the ICBM152 head (e.g. from `brainstorm3/defaults/eeg/ICBM152/`). On a cap without 10-20 names, the channel sets named in 10-20 terms (posterior for the IAF, frontal, temporal) take the nearest electrodes. |
+| Head model | The ICBM152 template (default), another template, or one head per subject from T1 MRIs (`S.anatomy`, `tools/make_anatomy.m`, `docs/anatomy.md`). |
+| Atlases | `'Desikan_Killiany_68'` (default), a Brainstorm scout file on the ICBM152 cortex, or an atlas by name (`'Destrieux'`, `'DKT'`, `'Schaefer_100_17net'`, ...). Network results need a region table such as `4- Analysis/DK68_networks.csv` (`S.network_table`). |
+| Rates, lengths | Any. `S.core_start` and `S.core_duration` set the stretch of each file analysed; bad segments, flat or missing stretches and the trimmed edges of pieces are then removed from it, so the seconds analysed still differ between recordings (`analysed_s` in `stage1_summary.csv`). Connectivity estimates depend on the amount of data: compare it between groups. |
+| IDs | One recording per subject ID, read from the file name (`S.id_regexp`). BIDS with sessions: put the session in the ID, e.g. `'^(sub-[^_]+_ses-[^_]+)'`. |
+
+### Step 2: subject table
+
+One row per recording. Any column names are allowed:
+
+```
+participant_id,group,age,sex,PANSS_pos
+sub-01,control,24,f,n/a
+sub-02,patient,27,m,18
+```
+
+- Any delimiter, and a decimal point or comma. `n/a` or an empty cell
+  means missing.
+- IDs are read as text (`001` stays `001`). An ID that matches no
+  recording exactly is matched ignoring case, then leading zeros, when
+  the match is unambiguous; the matches are printed.
+- Text columns used as covariates become indicators. List numeric codes
+  of categories (site 1/2/3) in `S.categorical_covariates`; otherwise they
+  enter as one linear covariate.
+- Groups, subgroups and comparisons are conditions on the columns.
+
+### Step 3: settings
+
+`pipeline_settings.m` is the template. Every value in it is the validated
+default:
+- alpha 7–13 Hz;
+- windows of 6 cycles with 50% overlap;
+- eLORETA, DK-68;
+- PLV, wPLI and AEC, with states from wPLI;
+- the number of states by stability;
+- the surrogate and continuum tests;
+- every stage-3 family.
+
+The fields marked EDIT describe a study. Write a small function that
+starts from the template and changes what differs. Save it in a folder of
+your own, on the MATLAB path:
+
+```matlab
+function S = settings_mystudy()
+S = pipeline_settings();
+S.data          = '/data/mystudy/derivatives/cleaned';   % the recordings
+S.file_pattern  = {'sub-*/eeg/*_eeg.set'};                % which files (may name subfolders)
+S.id_regexp     = '^(sub-[^_]+)';                         % file name -> subject ID
+S.core_duration = 300;                                    % seconds analysed per recording
+S.montages      = {'ASA_10-05_343'};                      % standard labels
+S.subs_info     = '/data/mystudy/participants.tsv';
+S.id_column     = 'participant_id';
+S.group_column  = 'group';
+S.groups        = {'control', 'patient'};
+S.comparisons   = struct('name', 'patient - control', ...
+                         'A', {{'group', '==', 'patient'}}, 'B', {{'group', '==', 'control'}});
+S.covariates    = {'age', 'sex'};
+S.correlations  = struct('name', 'Symptoms', 'columns', '^PANSS_', ...
+    'subjects', {{'group', '==', 'patient'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
+end
+```
+
+A misspelled field stops the run and names the closest known field.
+`examples/settings_openneuro.m` is a complete example on two public
+OpenNeuro datasets of resting EEG
+([doi:10.18112/openneuro.ds003944.v1.0.0](https://doi.org/10.18112/openneuro.ds003944.v1.0.0),
+[doi:10.18112/openneuro.ds003947.v1.0.0](https://doi.org/10.18112/openneuro.ds003947.v1.0.0)):
+recordings in two folders, two comparisons, and two sets of correlations
+with clinical scores.
+
+### Step 4: run
+
+```matlab
+addpath(pwd);  run_full_pipeline(settings_mystudy());
+```
+
+1. It checks the settings and toolboxes.
+2. It reads the subject table and lists the recordings without a row, the
+   rows without a recording, and the sample size of each comparison.
+3. It runs stages 1 to 4 in order (connectivity, power spectra, states,
+   statistics).
+
+Results that are already up to date are reused, so after an interruption
+or a change of settings the same command redoes only what is missing or
+changed. Up to date means made by the same code and settings from the
+same files (the content of every input file is hashed, the leadfield and
+the specparam optimiser included), with every output asked for (the
+region time series of `S.save_scouts` too). An error stops the run and
+says how to resume:
+- `run_full_pipeline(S, 'from', 3)` restarts at stage 3;
+- `'to', 1` stops after stage 1;
+- `'from', 2, 'to', 2` runs only the power spectra (`'1b'` is also
+  taken as 2, with a warning).
+
+At the end it prints the time of each stage, the recordings that failed,
+and the files to check (step 5).
+
+Time on 8 workers:
+- stage 1: about 10 s per recording and band;
+- stage 3, with the default tests: about 36 hours for 136,000 windows
+  (some 140 recordings of 300 s in alpha), and minutes for the demo.
+
+Each stage can also be run on its own, so that its outputs can be checked
+before the next one: `S = setup_toolboxes(settings_mystudy());` then
+`run_all(S)`, `run_psd_analysis(S)`, `compute_modkmeans_states_meta_crit(S)`
+and `run_statistics(S)`.
+
+### Step 5: check, then read the results
+
+**Stage 1.** Open `results/Connectivity/stage1_summary.csv`. It has one
+row per recording, with:
+- the status;
+- the seconds, pieces and windows;
+- the channels used, missing and flat;
+- the noisiest channel's SD ratio (above 10: check the cleaning);
+- `data_rank`: the number of independent signals left after cleaning
+  (each removed ICA component or interpolated channel lowers it; the
+  rounding of data saved as 32-bit floats is not counted);
+- `measures_nan`: measures that could not be computed for that recording.
+
+**Stage 2 (power spectra).** In `results/PSD/<run>/`:
+1. `recordings.csv`: every recording should be `ok`, with a specparam fit
+   R² above about 0.9; `line_hz` and `line_ratio` name a narrow line
+   (mains or equipment) in the mean sensor spectrum, flagged from a ratio
+   of 2 with a warning (`docs/psd.md`, "Line noise"); `near_fit_start`
+   names the bands whose periodic power starts less than 2 Hz above the
+   start of the specparam fit, where it depends on that start: repeat a
+   periodic result of such a band with a later fit start (a warning,
+   `docs/psd.md`, "Reading the measures").
+2. `Statistical analysis/summary.csv` and `clusters.csv`.
+3. The scalp and cortex maps in `figures/`.
+4. `region_power_check.csv`: how much of its sources' power each region's
+   signal keeps; the maps of every source's power (`vertex_*.png`) are
+   descriptive, not tested.
+
+Details: `docs/psd.md`.
+
+**Stage 3.** In `results/Connectivity/BNS analysis/<run>/Results/`, before
+reading any state result:
+- `k_criteria_*.csv`: the stability of the chosen number of states (a
+  warning below 0.6), and other numbers of states that are nearly as
+  stable;
+- `null_test_*.csv`: do the states fit the windows better than in
+  phase-randomised surrogates? The surrogates keep the spectra and remove
+  every change over time, including changes of power. So check the
+  states' power (`window_measures`) before reading them as coupling, and
+  which regions carry it (`window_measures_by_state_regions.csv`,
+  `state_region_power_<tag>.png`);
+- `continuum_test_*.csv`: are the states clusters, or a partition of a
+  continuum? If a continuum, read the state-free features first.
+
+**Stage 4.** In `.../<run>/Analysis/Statistical analysis/`:
+1. The log lists the recordings in each comparison and correlation set,
+   and the covariates used. If the run ended "Done with errors",
+   `failures.csv` lists the steps that failed (a family, the NBS, a
+   figure; the PSD analysis has its own, in `results/PSD/<run>/`); the
+   others ran, and the adjustment over families covers only the families
+   that ran. When only figures failed, the run ends "every result
+   written, but N figure step(s) failed" instead: no table or test is
+   missing. `S.stop_on_error = true` stops at the first failure instead,
+   a figure's too. Each run of the statistics (and of the PSD analysis) starts from empty
+   output folders, so every table, figure and log there is from that run.
+2. `summary.csv`: tests and significant results per family (`status`
+   "failed" for a family that failed).
+   `families.csv`: the families selected by the adjustment over families,
+   with `family_p_mc_low`, `family_p_mc_high`, the 95% interval of each
+   `family_p` from the number of permutations (a family whose interval
+   holds `S.alpha` × selected / families may be selected or not with
+   another seed: more permutations settle it).
+3. The tables in `<tag>/`. A family is one feature family and one
+   comparison or correlation set. In each table:
+   - `p_maxT_family` is the test's family-wise p over its family (its
+     statistic against the family's largest in each permutation);
+   - `family_p` tests the family as a whole; the families of the run are
+     selected on it (Benjamini–Hochberg: `family_selected`);
+   - `p_bb` = `p_maxT_family` × families / families selected
+     (Benjamini–Bogomolov), and `significant` = 1 when `p_bb` ≤ `S.alpha`;
+   - `q_fdr`, the FDR q within the family, describes; it decides nothing.
+   Read the effect size `g` and its CI with every p, and each group's
+   mean and SD (`mean_A`, `sd_A`, `mean_B`, `sd_B`). With covariates,
+   `diff` is the adjusted difference and `g` its effect size (over the
+   pooled SD of the raw values); `g_unadjusted` is the raw values' g. A
+   correlation is tested with the slope over its HC3 standard error
+   (`t_hc3`), more robust than r to a spread that changes with the score
+   but not fully: with fewer than about 100 recordings and a few extreme
+   scores it can still reject too often (`docs/validation.md`; stage 4
+   warns, `run_statistics:leverage`, and `S.correlation_test =
+   'wild_bootstrap'` or `S.correlation_type = 'spearman'` are then safer);
+   `r` is the (partial) correlation.
+4. `reliability.csv`: features too noisy within a recording to compare
+   groups. The static features have `static_reliability.csv` (window
+   means: each measure's halves in blocks of at least 3 of its windows);
+   a reliability needs both halves in at least half of the recordings,
+   and the log names how many have them and why the others do not.
+5. The state figures in `Network visualization/`.
+
+## 5. Settings
+
+The main fields are below. All of them, and the reasons behind the
+defaults, are in `docs/settings.md`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `S.data`, `S.file_pattern`, `S.id_regexp` | `../Datasets`, `*.set` `*.edf` `*.bdf` `*.vhdr`, first token | the recordings, and how the subject ID is read from a file name |
+| `S.srate`, `S.resample`, `S.core_start`, `S.core_duration` | any, none, 0, whole | expected rate, resampling, analysed stretch (s) |
+| `S.montages`, `S.atlases`, `S.inv` | `ASA_10-05_343`, `Desikan_Killiany_68`, `eloreta` | cap, atlas, inverse method |
+| `S.anatomy` | the shipped ICBM152 | another head, or one per subject (`docs/anatomy.md`) |
+| `S.bands` | alpha 7–13 Hz | any number of bands; `S.individual_bands = true` anchors their edges on each recording's alpha frequency, with the windows and filter of the band at 10 Hz in every recording (`docs/individual_alpha_frequency.md`) |
+| `S.conn`, `S.state_conn` | `plv`, `wpli`, `aec`; `wpli` | the measures, and the one clustered into states (dwPLI: its windows of 60 cycles of the band centre, half overlapping, not smoothed by default, `S.minTime_dwpli`) |
+| `S.dwpli_epoch_cycles`, `S.dwpli_epoch_length` | 6 cycles, none | the epochs (trials) of dwPLI, in cycles of the band centre or in seconds; dwPLI's windows (60 cycles every 30 cycles) hold at least 10 of them (`docs/settings.md`) |
+| `S.window_cycles`, `S.window_overlap`; `S.aec_window`, `S.aec_step`; `S.measure_windows` | 6 cycles, 0.5; 6 s, 0.5 s; none | windows of the phase measures (`S.window_length` in s instead; 2 s is the recommended sensitivity analysis) and of AEC; `S.measure_windows`: other windows for one measure, e.g. `struct('wpli', struct('window_length', 2))` (`docs/static_mode.md`) |
+| `S.NCs`, `S.k_selection`, `S.k_fixed` | 3:7, `'stability'`, none | numbers of states tested, how one is chosen, or a fixed one (named as the rule in the stage-3 log) |
+| `S.null_test`, `S.continuum_test` | 19 surrogates, 19 nulls | the tests of the states (0 = no test) |
+| `S.sequence_features`, `S.sequence_windows`, `S.sequence_surrogates` | on, `'shortest'`, 200 | Markov and information features of each recording's state sequence, raw and smoothed labels, tested as the families `sequence_raw` and `sequence_smoothed`; every recording cut to the shortest one's number of windows; first-order Markov surrogates of each recording for the syntax test, the null G and the bias correction of the entropy, returns and dwell ratio (`docs/settings.md`) |
+| `S.subs_info`, `S.id_column`, `S.group_column`, `S.groups` | `participants.tsv`, `participant_id`, `group`, control/patient | the subject table |
+| `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns), covariates, correlation sets |
+| `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'permutation'` | or `'spearman'` (ranks: for skewed scores); or `'wild_bootstrap'` (with fewer than about 100 recordings, or a spread that changes with the score) |
+| `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
+| `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `window_mean`; `global` | static connectivity: measures, matrices (`'window_mean'`: the mean of each measure's windows, also in a static-only run; `'full'`: each measure over the whole recording, recommended for phase measures (stage 4 warns once per run about their window mean); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
+| `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive) |
+| `S.run_name`, `S.parallel`, `S.max_workers` | none, on, 8 | name of the statistics' folder, parallel computing (at most the computer's workers) |
+
+## 6. Outputs
+
+Everything is written to `results/`:
+- stage 1: `Connectivity/cmats/<recording>/` and `stage1_summary.csv`;
+- power spectra: `PSD/<run>/`;
+- stage 3: `Connectivity/BNS analysis/<run>/Results/`;
+- stage 4: `.../<run>/Analysis/`;
+- a static-only run: `Statistics/<run>/`.
+
+`provenance_*.mat` and `logs/` record the settings, toolbox versions and
+summaries. Every file is described in `docs/outputs.md`, with
+`tools/compare_runs.m`, which tells whether the states of two runs are the
+same (any measure, the debiased wPLI too), including two subsets with no recording in common (two datasets or
+sites: maps, backfit and coverage, no window-by-window comparison).
+
+## 7. Limits
+
+- **Cleaned data only.** There is no artefact removal: the data are
+  average-referenced and flat channels are left out.
+- **Template head by default.** Everyone gets the ICBM152 head, cortex and
+  electrode positions; this is not suitable for children. Individual heads
+  from T1 MRIs are possible, with template electrode positions carried to
+  each head.
+- **Source leakage and data rank.**
+  - With about 60 channels, a region's estimate mixes in its neighbours.
+    wPLI ignores the zero-lag part, but neighbours of truly coupled regions
+    can still show lagged coupling: read network results as "around these
+    regions".
+  - Cleaning lowers the number of independent signals further (each
+    removed ICA component or interpolated channel): the regions of a
+    recording are mixtures of at most its data rank of signals
+    (`data_rank` in `stage1_summary.csv`): with about 60 channels, always
+    fewer than 68.
+  - The leakage-corrected `aec_symorth` and `plv_symorth` need a data rank
+    above the number of regions, and are NaN otherwise. Such recordings
+    are left out of that measure's tests and group-matrix figures (the
+    sample sizes are in the tables and the figure titles).
+- **States are always found.** A number of states is chosen even when
+  there are no clusters, so read the stability, surrogate and continuum
+  tests first. Reproducible states can still be a partition of a
+  continuum.
+- **Sequences of overlapping windows.** The windows overlap by half, so a
+  state's run of one or two windows is in part the overlap, and the
+  memory and dwell times of the raw labels reflect the overlap as well as
+  the brain. The smoothed labels have few switches, usually too few for
+  the syntax test.
+- **Designs.** Two-group contrasts with linear covariates, and
+  correlations. There are no models for more than two groups at once,
+  interactions or repeated measures.
+- **Statistics.**
+  - Unequal groups: each statistic is turned into z on its own degrees of
+    freedom before counting, so a small group much more variable than the
+    other (8 vs 30, 3 × the SD) gives about nominal rates per test (0.041
+    at 0.05, 0.007 at 0.01). The family-wise error of a few columns was
+    0.07 at 0.05 (10 vs 25), and Freedman–Lane permutations with
+    covariates are slightly liberal at strong imbalance (about 0.055 at
+    0.05) (`docs/validation.md`, Unequal groups).
+  - A family can be selected only when 1/(`S.n_perm` + 1) ≤ `S.alpha` /
+    families; the log says how many permutations a run needs. The decision
+    inside a family is family-wise: an effect spread thinly over many
+    tests, none strong, is better found by the cluster tests (PSD) or by
+    fewer, broader features.
+  - The adjustment over families (Benjamini–Bogomolov) is guaranteed for
+    independent families; the families of a run share recordings and
+    measures, so report the number of families F and selected R
+    (`families.csv`) with the results.
+  - Exploratory, outside that adjustment: the NBS (`p_both` is corrected
+    over the edges of one comparison only: 30 NBS at 0.05 give about 1.5
+    false components; `q_run`, Benjamini–Hochberg over the components of
+    every NBS of the run, in each `NBS_<matrix>.csv` and
+    `NBS/components.csv`), the network enrichment, and the q of the PSD
+    clusters (Benjamini–Hochberg over cluster p, without a stated
+    guarantee).
+  - The global family's Strength, ClustCoeff and CPL can be close to
+    copies of each other in dense weighted matrices: the family is then
+    nearly one feature.
+  - The split-half reliability compares interleaved blocks of one session:
+    an upper bound of test-retest reliability.
+- **Not for** MEG, intracranial or task data analysed as events.
+
+## 8. Tests and validation
+
+After installing, run the tests from this folder to check your setup
+(30–80 minutes; no data of yours needed):
+
+```matlab
+results = runtests('tests');  table(results)
+```
+
+The tests that read recordings use cleaned copies of eight recordings of
+the OpenNeuro example (ds003944) when they are where
+`tests/dev_settings.m` expects them (`tests/example_recordings.m`), and
+simulated stand-ins with the same names, channels and sampling rate
+otherwise: no private data are needed. A test whose reference toolbox
+(PALM, PERMUTOOLS, ROInets, ...) is not installed is skipped, not failed.
+
+The methods were checked against reference toolboxes (Brainstorm,
+FieldTrip, PALM, ROInets, PERMUTOOLS, the Microstate EEGlab toolbox), on
+simulations with planted effects and on recordings of the OpenNeuro
+example: see `docs/validation.md`. The
+simulations behind its tables of the statistics are in `tools/validation/`,
+one MATLAB function per table, which reproduces it with the documented
+seeds and sizes (`tools/validation/README.md`).
+
+## 9. Reproducibility
+
+- Every random step is seeded (`S.seed`).
+- Parallel and serial runs agree up to rounding.
+- Each stage saves its settings, toolbox versions and summary.
+- Re-running is safe:
+  - stage 1 recomputes a recording only when the recording, a stage 1
+    setting or the stage 1 code changed;
+  - stages 3 and 4 stop if stage 1's outputs were made with other settings
+    or code (not one failed family per output: the adjustment over
+    families would cover fewer families); a recording whose stage 1
+    failed after some bands were saved is left out of every band;
+  - the clustering is redone when the windows, the settings or the
+    clustering code change.
+
+## More detail
+
+- `docs/settings.md`: every setting, the window length, the filters, the
+  individual bands.
+- `docs/outputs.md`: every output file; comparing two runs.
+- `docs/psd.md`: the power spectra (stage 2).
+- `docs/static_mode.md`: the static-only mode.
+- `docs/anatomy.md`: another head model.
+- `docs/individual_alpha_frequency.md`: the individual alpha frequency and
+  anchored bands.
+- `docs/toolboxes.md`: toolbox versions and the version check.
+- `docs/validation.md`: the tests, the simulations, the validation on real
+  data.
+- `docs/references.md`: the papers to cite, with their DOIs.
+
+## How to cite
+
+Cite EEGSourceStates as given in `CITATION.cff` (on GitHub: "Cite this
+repository"):
+
+> Aubonnet R (2026). *EEGSourceStates: EEG source connectivity and brain network
+> states.* Version 1.3.0, MATLAB software.
+> <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
+
+Please also cite:
+- the code it was built from: var-EEG-FC (Allouch et al. 2023) for
+  stage 1, and dynCogPD (Duprez et al. 2022) for the windows, the states
+  and their features;
+- the toolboxes it calls: FieldTrip, Brainstorm, OpenMEEG, the Microstate
+  EEGlab toolbox, CVIK, the Brain Connectivity Toolbox, NBS, restingIAF,
+  ROInets;
+- the methods you report: the inverse solution, the connectivity measure,
+  the states, the statistics.
+
+`docs/references.md` gives each of them with its paper and DOI.
+
+## Licence
+
+GPL-3.0-or-later. The full text is in `LICENSE`; `LICENSE.md` adds the
+notices of the third-party code and data included here.

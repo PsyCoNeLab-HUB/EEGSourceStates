@@ -1,0 +1,1040 @@
+function tests = test_stage4
+%TEST_STAGE3 Tests of stage 4 (statistics).
+%   From the pipeline folder:  results = runtests('tests');  table(results)
+tests = functiontests(localfunctions);
+end
+
+function test_fdr_bh_equals_mafdr(tc)
+% fdr_bh against MATLAB's Benjamini-Hochberg (mafdr, Bioinformatics Toolbox)
+assumeNotEmpty(tc, which('mafdr'), 'Bioinformatics Toolbox not installed');
+rs = RandStream('mrg32k3a', 'Seed', 5);
+p = [rand(rs, 200, 1) .^ 3; 0.01; 0.01; 1];            % small p, ties and a 1
+verifyEqual(tc, fdr_bh(p), mafdr(p, 'BHFDR', true), 'AbsTol', 1e-14);
+pn = p;  pn([3 50]) = NaN;
+q = fdr_bh(pn);
+verifyTrue(tc, all(isnan(q([3 50]))));
+ok = ~isnan(pn);
+verifyEqual(tc, q(ok), mafdr(pn(ok), 'BHFDR', true), 'AbsTol', 1e-14);
+end
+
+function setupOnce(tc)
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(root);
+tc.TestData.S = setup_toolboxes(dev_settings());
+tc.TestData.tmp = tempname;
+mkdir(tc.TestData.tmp);
+end
+
+function teardownOnce(tc)
+rmdir(tc.TestData.tmp, 's');
+end
+
+function [S, F, T] = simulated_study(tc, n, seed)
+% n controls + n patients; a group difference planted in state 1 (patients
+% +1.5 SD) and a correlation in patients between state 2 and a symptom
+% score; age related to every feature in both groups.
+rng(seed);
+S = tc.TestData.S;
+ids = [compose("CTRL_%03d", (1:n)'); compose("CASE_%03d", (1:n)')];
+grp = [repmat("control", n, 1); repmat("patient", n, 1)];
+age = 25 + 4 * randn(2 * n, 1);
+score = [nan(n, 1); 20 + 5 * randn(n, 1)];
+sex = repmat(["men"; "women"], n, 1);
+T = table(ids, grp, age, sex, score, score + randn(2 * n, 1), 'VariableNames', ...
+    {'ID', 'group', 'age', 'sex', 'PSYRATS_AudHall_Scale', 'MCCB_OVERALL_TSCR'});
+S.subs_info = fullfile(tc.TestData.tmp, sprintf('table_%d.csv', seed));
+writetable(T, S.subs_info);
+S.n_perm = 2000;
+S.figures = false;
+S.covariate_sets = S.covariate_sets([]);
+rows = {};
+for i = 1:2 * n
+    v = randn(1, 3) + 0.05 * (age(i) - 25);
+    if grp(i) == "patient", v(1) = v(1) + 1.5; v(2) = v(2) + 0.5 * (score(i) - 20); end
+    for k = 1:3
+        rows(end + 1, :) = {ids(i), "Coverage", k, v(k)}; %#ok<AGROW>
+    end
+end
+F = cell2table(rows, 'VariableNames', {'id', 'feature', 'state', 'value'});
+F.id = string(F.id);  F.feature = string(F.feature);
+end
+
+function test_group_comparison_and_correlation_find_planted_effects(tc)
+[S, F] = simulated_study(tc, 20, 7);
+out = fullfile(tc.TestData.tmp, 'out1');
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'test', out);
+verifyLessThan(tc, G.p_maxT(G.state == 1), 0.01);
+verifyGreaterThan(tc, min(G.p_unc(G.state > 1)), 0.01);
+verifyGreaterThan(tc, G.g(G.state == 1), 0.8);                 % patients - controls, positive
+c = C(C.Scale == "PSYRATS_AudHall_Scale" & C.state == 2, :);
+verifyGreaterThan(tc, c.r, 0.5);
+verifyLessThan(tc, c.p_unc, 0.01);
+verifyEqual(tc, unique(c.n), 20);                              % patients only
+verifyTrue(tc, isfile(fullfile(out, 'test_group_comparison.csv')) && isfile(fullfile(out, 'test_correlations.csv')));
+end
+
+function test_figures_colour_groups_and_show_every_comparison(tc)
+% box plots: each group in its colour; scatter plots: one panel per
+% comparison (here patients - controls and the older and younger patients)
+[S, F] = simulated_study(tc, 20, 7);
+S.figures = true;
+S.comparisons(2) = struct('name', 'patient older - patient younger', 'A', {{'group', '==', 'patient'; 'age', '>', 25}}, ...
+    'B', {{'group', '==', 'patient'; 'age', '<=', 25}});
+out = fullfile(tc.TestData.tmp, 'out_fig');
+permu_ttest_permu_corr_BNS(S, F, 'fig', out);
+box = fullfile(out, 'figures', 'fig_patient_control_Coverage_s1.png');
+sc = fullfile(out, 'figures', 'fig_Psychopathology_Coverage_PSYRATS_AudHall_Scale_s2.png');   % the correlation set in the name
+verifyTrue(tc, isfile(box));
+verifyTrue(tc, isfile(sc));
+img = double(imread(box));
+near = @(c) any(all(abs(img - reshape(c, 1, 1, 3)) < 30, 3), 'all');
+verifyTrue(tc, near([213 94 0]) && near([0 114 178]));        % each group in its colour
+s = imfinfo(sc);
+verifyGreaterThan(tc, s.Width, 1.5 * s.Height);               % two panels side by side
+T = readtable(S.subs_info, 'TextType', 'string');             % controls scored 0, not missing:
+T.PSYRATS_AudHall_Scale(T.group == "control") = 0;                % no spread, so not drawn
+writetable(T, S.subs_info);
+out0 = fullfile(tc.TestData.tmp, 'out_fig0');
+permu_ttest_permu_corr_BNS(S, F, 'fig', out0);
+img = double(imread(fullfile(out0, 'figures', 'fig_Psychopathology_Coverage_PSYRATS_AudHall_Scale_s2.png')));
+near = @(c) any(all(abs(img - reshape(c, 1, 1, 3)) < 30, 3), 'all');
+verifyTrue(tc, near([213 94 0]) && ~near([0 114 178]));
+end
+
+function test_without_covariates_welch(tc)
+[S, F] = simulated_study(tc, 20, 8);
+S.covariates = {};
+S.correlations(1).covariates = {};  S.correlations(2).covariates = {};
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'nocov', fullfile(tc.TestData.tmp, 'out2'));
+verifyTrue(tc, all(G.StatisticalTest == "Welch t, permutations"));
+verifyLessThan(tc, G.p_maxT(G.state == 1), 0.05);
+verifyLessThan(tc, G.p_unc(G.state == 1), G.p_maxT(G.state == 1) + 1e-12);   % max correction is not below the raw p
+verifyEqual(tc, unique(C.Covariates), "none");
+end
+
+function test_covariate_of_one_feature(tc)
+% a feature whose group difference its own covariate explains (as the SD of
+% a stationary surrogate explains part of the real SD, surrogate_variability):
+% with it the difference goes; the other features keep S.covariates only
+[S, F] = simulated_study(tc, 20, 11);
+ids = unique(F.id, 'stable');
+m = numel(ids);
+z = randn(m, 1) + 1.5 * startsWith(ids, "CASE");         % the covariate differs between the groups
+y = z + 0.3 * randn(m, 1);                               % and the feature follows it
+Fz = table(ids, repmat("Variability", m, 1), zeros(m, 1), y, z, repmat("Variability_surrogate", m, 1), ...
+    'VariableNames', {'id', 'feature', 'state', 'value', 'covariate', 'covariate_name'});
+F.covariate = nan(height(F), 1);
+F.covariate_name = repmat("", height(F), 1);
+Fp = Fz;                                                 % the same values without the covariate
+Fp.feature(:) = "Variability_plain";  Fp.covariate(:) = NaN;  Fp.covariate_name(:) = "";
+[G, C] = permu_ttest_permu_corr_BNS(S, [F; Fz; Fp], 'fcov', fullfile(tc.TestData.tmp, 'out_fcov'));
+v = G(G.Parameter == "Variability", :);
+p = G(G.Parameter == "Variability_plain", :);
+verifyTrue(tc, contains(v.StatisticalTest, "(age, Variability_surrogate)"));
+verifyTrue(tc, contains(p.StatisticalTest, "(age)"));
+verifyLessThan(tc, p.p_unc, 0.001);                      % found without the covariate
+verifyGreaterThan(tc, p.diff, 1);                        % patients - controls
+verifyLessThan(tc, abs(v.diff), p.diff / 2);             % mostly explained by it
+verifyEqual(tc, v.g_unadjusted, p.g_unadjusted, 'AbsTol', 1e-12);   % Hedges' g of the raw values
+verifyEqual(tc, v.g / p.g, v.diff / p.diff, 'RelTol', 1e-10);   % adjusted g: the adjusted difference over the same raw SD
+verifyFalse(tc, any(contains(G.StatisticalTest(G.Parameter == "Coverage"), "surrogate")));
+verifyTrue(tc, all(endsWith(C.Covariates(C.Parameter == "Variability"), ", Variability_surrogate")));
+verifyFalse(tc, any(contains(C.Covariates(C.Parameter == "Coverage"), "surrogate")));
+Fb = Fz([1 1], :);                                       % two states, two values of the covariate
+Fb.state = [1; 2];  Fb.covariate = [0; 1];
+verifyError(tc, @() permu_ttest_permu_corr_BNS(S, [F; Fz; Fb], 'fcov', fullfile(tc.TestData.tmp, 'out_fcov')), ...
+    'permu:covariate');
+end
+
+function test_text_covariate_and_subgroup_comparison(tc)
+[S, F] = simulated_study(tc, 20, 9);
+S.covariates = {'age', 'sex'};
+S.comparisons(2) = struct('name', 'patient older - control', 'A', {{'group', '==', 'patient'; 'age', '>', 25}}, ...
+    'B', {{'group', '==', 'control'}});
+G = permu_ttest_permu_corr_BNS(S, F, 'cov', fullfile(tc.TestData.tmp, 'out3'));
+verifyTrue(tc, all(contains(G.StatisticalTest, "sex=women")));
+verifyEqual(tc, unique(G.Comparison)', ["patient - control", "patient older - control"]);
+verifyLessThan(tc, max(G.N_A(G.Comparison == "patient older - control")), 20);
+end
+
+function test_covariate_set_and_missing_columns(tc)
+[S, F] = simulated_study(tc, 20, 10);
+S.covariate_sets = struct('name', {'adjusted for MCCB', 'absent column'}, ...
+    'correlations', {'Psychopathology', 'Psychopathology'}, ...
+    'covariates', {{'age', 'MCCB_OVERALL_TSCR'}, {'age', 'CPZ_equival'}}, 'columns', {'^PSYRATS', '^PSYRATS'});
+[~, C] = verifyWarning(tc, @() permu_ttest_permu_corr_BNS(S, F, 'covset', fullfile(tc.TestData.tmp, 'out4')), 'permu:covset');
+verifyTrue(tc, any(C.CorrelationSet == "adjusted for MCCB"));
+verifyFalse(tc, any(C.CorrelationSet == "absent column"));
+verifyEqual(tc, unique(C.Covariates(C.CorrelationSet == "adjusted for MCCB")), "age, MCCB_OVERALL_TSCR");
+end
+
+function test_correlation_type_spearman(tc)
+% S.correlation_type 'spearman': the partial Spearman r of partialcorr,
+% named in StatisticalTest; Pearson by default
+[S, F, T] = simulated_study(tc, 20, 12);
+[~, C] = permu_ttest_permu_corr_BNS(S, F, 'pearson', fullfile(tc.TestData.tmp, 'out_pearson'));
+verifyTrue(tc, all(startsWith(C.StatisticalTest, "partial Pearson r, slope / HC3 SE, Smith permutations")));
+S.correlation_type = 'spearman';
+[~, C] = permu_ttest_permu_corr_BNS(S, F, 'spearman', fullfile(tc.TestData.tmp, 'out_spearman'));
+verifyTrue(tc, all(startsWith(C.StatisticalTest, "partial Spearman r, slope / HC3 SE, Smith permutations")));
+S.correlation_test = 'wild_bootstrap';
+[~, Cw] = permu_ttest_permu_corr_BNS(S, F, 'wild', fullfile(tc.TestData.tmp, 'out_wild'));
+verifyTrue(tc, all(endsWith(Cw.StatisticalTest, "wild bootstrap (Rademacher, null imposed)")));
+verifyEqual(tc, Cw.r, C.r, 'AbsTol', 1e-12);                   % the same r and t, another null
+verifyEqual(tc, Cw.t_hc3, C.t_hc3, 'AbsTol', 1e-12);
+c = C(C.Scale == "PSYRATS_AudHall_Scale" & C.state == 2, :);
+y = F.value(F.feature == "Coverage" & F.state == 2);
+[~, row] = ismember(string(F.id(F.feature == "Coverage" & F.state == 2)), T.ID);
+x = T.PSYRATS_AudHall_Scale(row);  age = T.age(row);
+ok = ~isnan(x);
+verifyEqual(tc, c.r, partialcorr(y(ok), x(ok), age(ok), 'Type', 'Spearman'), 'AbsTol', 1e-12);
+end
+
+function test_subject_table_formats_and_selection(tc)
+S = tc.TestData.S;
+T = table(["sub-01"; "sub-02"; "sub-03"; "sub-04"], ["control"; "patient"; "patient"; "control"], ...
+    [23; NaN; 31; 40], 'VariableNames', {'participant_id', 'diagnosis', 'age'});
+f = fullfile(tc.TestData.tmp, 'participants.tsv');
+writetable(T, f, 'FileType', 'text', 'Delimiter', '\t');
+txt = strrep(fileread(f), 'NaN', 'n/a');                     % BIDS writes n/a
+fid = fopen(f, 'w'); fwrite(fid, txt); fclose(fid);
+S.subs_info = f;  S.id_column = 'participant_id';  S.group_column = 'diagnosis';
+S.groups = {'control', 'patient'};  S.id_regexp = '^(sub-\d+)';
+R = read_subject_table(S);
+verifyTrue(tc, isnan(R.age(2)));
+[ids, g] = get_subject_groups(S, {'sub-01_task-rest_eeg', 'sub-02_task-rest_eeg', 'sub-03_task-rest_eeg'});
+verifyEqual(tc, ids, ["sub-01"; "sub-02"; "sub-03"]);
+verifyEqual(tc, g, [1; 2; 2]);
+verifyEqual(tc, select_subjects(R, {'diagnosis', '==', 'Patient'; 'age', '>', 30}), [false; false; true; false]);
+verifyEqual(tc, select_subjects(R, {'age', 'missing', []}), [false; true; false; false]);
+end
+
+function test_null_with_missing_values_is_calibrated(tc)
+% 300 null datasets with missing values: about 5% of p < 0.05, for the
+% correlation without covariates and the Welch test (PERMUTOOLS gives 50%
+% and 0% here, because it keeps the counts and means of the unpermuted data)
+rng(21);
+n = 20;  nsim = 300;  pc = zeros(nsim, 1);  pg = pc;
+for i = 1:nsim
+    y = 25 + 5 * randn(n, 1);  x = 50 + 10 * randn(n, 1);  x(3) = NaN;
+    R = perm_partial_corr_maxT(y, x, [], struct('n_perm', 199, 'seed', i, 'type', 'Pearson'));
+    pc(i) = R.p_unc;
+    Y = 25 + 5 * randn(2 * n, 2);  Y([2 5 30], 1) = NaN;
+    G = perm_ancova_maxT(Y, [false(n, 1); true(n, 1)], [], struct('n_perm', 199, 'seed', i, 'n_boot', 0));
+    pg(i) = G.p_unc(1);
+end
+verifyLessThan(tc, abs(mean(pc < 0.05) - 0.05), 0.035);
+verifyLessThan(tc, abs(mean(pg < 0.05) - 0.05), 0.035);
+end
+
+function test_constant_and_undefined_features_are_not_tested(tc)
+% a feature equal for everyone (e.g. a self-transition, always 0) is not
+% tested; a state with fewer than 2 values per group gives NaN, not a p-value
+[S, F] = simulated_study(tc, 10, 11);
+ids = unique(F.id, 'stable');
+F = [F; table(ids, repmat("OrgTM_1to1", numel(ids), 1), zeros(numel(ids), 1), zeros(numel(ids), 1), ...
+    'VariableNames', F.Properties.VariableNames)];
+sparse_vals = nan(numel(ids), 1);  sparse_vals(1) = 3;            % one subject only
+F = [F; table(ids, repmat("Rare", numel(ids), 1), zeros(numel(ids), 1), sparse_vals, ...
+    'VariableNames', F.Properties.VariableNames)];
+F = F(~isnan(F.value) | F.feature ~= "Rare", :);
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'undefined', fullfile(tc.TestData.tmp, 'out5'));
+verifyFalse(tc, any(G.Parameter == "OrgTM_1to1"));
+verifyFalse(tc, any(C.Parameter == "OrgTM_1to1"));
+verifyTrue(tc, all(isnan(G.p_unc(G.Parameter == "Rare"))));
+end
+
+function test_decimal_commas(tc)
+% a semicolon table from Excel with European settings: "286,5" next to "400"
+% (plain readtable gives NaN for it) and a column of decimals only
+S = tc.TestData.S;
+f = fullfile(tc.TestData.tmp, 'comma.csv');
+fid = fopen(f, 'w');
+fprintf(fid, 'ID;group;age;CPZ_equival\nCASE_001;patient;23,5;286,5\nCASE_002;patient;21;400\nCTRL_001;control;30,25;\n');
+fclose(fid);
+S.subs_info = f;
+T = read_subject_table(S);
+verifyEqual(tc, T.age, [23.5; 21; 30.25]);
+verifyEqual(tc, T.CPZ_equival, [286.5; 400; NaN]);
+end
+
+function test_network_profiles(tc)
+% a state whose connectivity is high inside the Yeo-7 visual network: VIS
+% stands out against random and compact region sets; the other state, flat,
+% shows nothing; without MNI centroids only the random-set comparison is made
+S = tc.TestData.S;
+S.results = fullfile(tc.TestData.tmp, 'rsn');
+S.run_name = 'rsn_test';            % the folder must not depend on the network table changed below
+S.figures = false;
+T = readtable(S.network_table, 'TextType', 'string');
+n = height(T);
+vis = T.rsn_yeo7 == "VIS";
+rng(12);
+M = 0.3 + 0.02 * rand(n, n, 2);
+M(vis, vis, 1) = 0.6;
+for k = 1:2, M(:, :, k) = (M(:, :, k) + M(:, :, k)') / 2; end
+results = struct('mean_wpli_maps', M, 'roi_labels', {cellstr(T.label)});
+out = fullfile(bns_run_dir(S), 'Results');
+mkdir(out);
+save(fullfile(out, 'CAT_IC_dyn_test.mat'), 'results');
+P = node_strength_RSN(S, 'test');
+r = P(P.assignment == "rsn_yeo7" & P.network == "VIS", :);
+verifyLessThan(tc, r.q_within(r.state == 1), 0.01);
+verifyLessThan(tc, r.q_compact(r.state == 1), 0.01);
+verifyGreaterThan(tc, r.p_within(r.state == 2), 0.01);
+verifyFalse(tc, any(isnan(P.p_compact)));
+writetable(T(:, {'label', 'rsn_yeo7'}), fullfile(tc.TestData.tmp, 'no_xyz.csv'));
+S.network_table = fullfile(tc.TestData.tmp, 'no_xyz.csv');
+P2 = verifyWarning(tc, @() node_strength_RSN(S, 'test'), 'node_strength_RSN:xyz');
+verifyTrue(tc, all(isnan(P2.p_compact)) && all(isnan(P2.q_compact)));
+verifyLessThan(tc, P2.q_within(P2.network == "VIS" & P2.state == 1), 0.01);
+end
+
+function test_subject_state_contrasts(tc)
+% each state's mean minus the recording's mean; too few windows: NaN
+X = [1 2; 3 4; 5 6; 7 8];
+[C, n] = subject_state_contrasts(X, [1 1 2 2], 3, 1);
+verifyEqual(tc, double(C), [-2 2 NaN; -2 2 NaN]);
+verifyEqual(tc, n, [2 2 0]);
+C = subject_state_contrasts(X, [1 1 2 2], 3, 3);
+verifyTrue(tc, all(isnan(C(:))));
+end
+
+function test_spin_permutations(tc)
+% the spin test reorders the regions within each hemisphere, and the
+% regions that receive a network's label stay close together, unlike
+% random labels
+S = tc.TestData.S;
+T = readtable(S.network_table, 'TextType', 'string');
+n = height(T);
+G = atlas_regions(S, cellstr(T.label), T);
+verifyEqual(tc, size(G.sphere), [n 3]);
+verifyLessThan(tc, G.fit_mm, 5);                        % cortex mapped onto the table's MNI centroids
+perm = spin_permutations(G, 200, RandStream('mrg32k3a', 'Seed', 3));
+xyz = [T.x_mni, T.y_mni, T.z_mni];
+vis = T.rsn_yeo7 == "VIS";
+D = sqrt(sum((permute(xyz, [1 3 2]) - permute(xyz, [3 1 2])) .^ 2, 3));
+spread = @(m) sum(D(m, m), 'all') / (nnz(m) * (nnz(m) - 1));   % mean distance between the regions
+d_spin = zeros(200, 1);  d_rand = d_spin;
+for r = 1:200
+    verifyEqual(tc, sort(perm(r, :)), 1:n);
+    verifyEqual(tc, G.hemi(perm(r, :)), G.hemi);
+    d_spin(r) = spread(vis(perm(r, :)));
+    d_rand(r) = spread(vis(randperm(n)));
+end
+verifyLessThan(tc, mean(d_spin), mean(d_rand) - 10);   % mm
+end
+
+function test_network_block_tests_find_planted_block(tc)
+% contrasts raised inside the visual network in state 1 for every
+% recording: VIS-VIS is found against both nulls and is the label of
+% state 1 in the resamples; state 2, noise only, shows nothing. The spin
+% p of the visual network cannot go far below 0.01: rotations about an
+% axis through the occipital pole leave this compact network in place
+S = tc.TestData.S;
+T = readtable(S.network_table, 'TextType', 'string');
+n = height(T);
+idx = find(tril(true(n), -1));
+G = atlas_regions(S, cellstr(T.label), T);
+rng(5);
+C = 0.02 * randn(numel(idx), 2, 40);
+vis = T.rsn_yeo7 == "VIS";
+in = vis & vis';
+in = in(idx);
+C(in, 1, :) = C(in, 1, :) + 0.01;
+C(:, 2, 1:3) = NaN;                                      % state 2 absent from 3 recordings
+[P, maps] = network_block_tests(single(C), T, G, struct('n_perm', 2000, 'n_boot', 100, 'seed', 1));
+r = P(P.assignment == "rsn_yeo7" & P.network_a == "VIS" & P.network_b == "VIS", :);
+verifyLessThan(tc, r.p_spin(r.state == 1), 0.01);
+verifyLessThan(tc, r.q_random(r.state == 1), 0.05);
+verifyGreaterThan(tc, r.z_spin(r.state == 1), 3);
+verifyGreaterThan(tc, r.boot_top(r.state == 1), 0.9);
+verifyEqual(tc, r.n_edges(1), nnz(vis) * (nnz(vis) - 1) / 2);
+verifyEqual(tc, maps.n, [40 37]);
+verifyEqual(tc, size(maps.t), [n n 2]);
+s2 = P(P.assignment == "rsn_yeo7" & P.state == 2, :);
+verifyGreaterThan(tc, min(s2.q_spin), 0.05);
+verifyEqual(tc, height(s2), 28);                         % 7 networks and 21 pairs
+end
+
+function test_state_figures_and_deviation_files(tc)
+% the state figures are written; the BrainNet deviation files keep the 5%
+% largest differences with their signs; the deviations average to zero
+% over the windows
+S = tc.TestData.S;
+S.results = fullfile(tc.TestData.tmp, 'figs');
+S.run_name = 'figs_test';
+T = readtable(S.network_table, 'TextType', 'string');
+n = height(T);
+rng(4);
+M = 0.4 + 0.05 * rand(n, n, 3);
+for k = 1:3, M(:, :, k) = (M(:, :, k) + M(:, :, k)') / 2; end
+results = struct('mean_wpli_maps', M, 'kept_maps', M, 'labels', [ones(1, 50), 2 * ones(1, 30), 3 * ones(1, 20)], ...
+    'roi_labels', {cellstr(T.label)});
+out = fullfile(bns_run_dir(S), 'Results');
+mkdir(out);
+save(fullfile(out, 'CAT_IC_dyn_f.mat'), 'results');
+[D, ~, coverage] = state_deviation_maps(results);
+verifyEqual(tc, coverage, [0.5 0.3 0.2], 'AbsTol', 1e-12);
+verifyEqual(tc, sum(D .* reshape(coverage, 1, 1, 3), 3), zeros(n), 'AbsTol', 1e-12);
+plot_state_networks(S, 'f');
+vis = fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', 'f');
+for f = {'BNS_circular_f.png', 'BNS_brain_f.png', 'BNS_brain_mean_f.png'}
+    verifyTrue(tc, isfile(fullfile(vis, f{1})), f{1});
+end
+compute_export_nodes_edges(S, 'f');
+E = readmatrix(fullfile(vis, 'Top 5percent edges', 'CAT_IC_states_01_deviation_f.edge'), 'FileType', 'text');
+verifyEqual(tc, nnz(triu(E, 1)), round(0.05 * n * (n - 1) / 2));
+verifyTrue(tc, any(E(:) < 0) && any(E(:) > 0));
+end
+
+function test_state_free_summary(tc)
+% state-free features: variability and autocorrelation of the window means
+% (pairs across a cut left out), gradient scores along back-front,
+% positions of the recordings on the axes, components (a global one turned
+% positive, the next one following the planted front gradient)
+S = tc.TestData.S;
+nodes = readtable(S.network_table, 'TextType', 'string');
+nr = height(nodes);
+unit = @(v) (v - mean(v)) / norm(v - mean(v));
+front = unit(nodes.y_mni);
+rng(8);
+nw = 600;
+c = [1:300, 1001:1300]';                             % window centres (steps of 1): a cut after window 300
+ok1 = [c(3:end) - c(1:end - 2) == 2; false(2, 1)];
+ok3 = [c(11:end) - c(1:end - 10) == 10; false(10, 1)];
+for s = 1:6
+    a = filter(1, [1 -0.8], randn(nw, 1));            % AR(1): autocorrelation 0.8^lag
+    g = randn(nw, 1);                                % a global fluctuation, larger
+    st = 0.3 + 0.01 * s * front' + 0.02 * a * front' + 0.01 * g * ones(1, nr) + 0.001 * randn(nw, nr);
+    R(s) = struct('conn', mean(st, 2), 'strength', st, 'clustering', 0.2 + 0.01 * randn(nw, 1), ...
+        'path_length', 2 + 0.1 * randn(nw, 1), 'lag1', 2, 'lag3', 10, 'ok1', ok1, 'ok3', ok3); %#ok<AGROW>
+end
+[P, coef, lat, r_axes] = state_free_summary(R, nodes);
+verifyEqual(tc, height(P), 6);
+x = (R(2).strength - mean(R(2).strength, 1)) * front;
+verifyEqual(tc, P.sd_front(2), std(x), 'AbsTol', 1e-12);
+xc = x - mean(x);  i = find(ok1(1:end - 2));
+verifyEqual(tc, P.ac_front(2), mean(xc(i) .* xc(i + 2)) / mean(xc .^ 2), 'AbsTol', 1e-12);
+verifyEqual(tc, numel(i), nw - 4);                   % 2 pairs across the cut left out
+verifyEqual(tc, median(P.ac_front), 0.8 ^ 2, 'AbsTol', 0.1);
+verifyEqual(tc, P.pos_front, 0.01 * ((1:6)' - 3.5), 'AbsTol', 0.012);   % the AR mean moves it (SD 0.004)
+verifyGreaterThan(tc, corr(P.pos_front, (1:6)'), 0.95);
+verifyEqual(tc, P.cv_conn, 100 * P.sd_conn ./ P.mean_conn, 'AbsTol', 1e-12);
+verifyTrue(tc, all(coef(:, 1) > 0));                 % the global component, positive
+verifyGreaterThan(tc, r_axes(2, 1), 0.99);           % then the front gradient, front positive
+verifyGreaterThan(tc, sum(lat(1:2)), 0.95);
+verifyEqual(tc, P.ac_pc2, P.ac_front, 'AbsTol', 0.05);
+end
+
+function test_spectral_profile_summary(tc)
+% spectral measures from known spectra: a 1/f background, an alpha peak on
+% the posterior channels of the first recording; the second recording lacks
+% Fp1 (sets: the channels every recording has) and has no IAF (IAF_cov: the
+% CoG; IAF band measures NaN)
+opt = tc.TestData.S.iaf;                             % posterior O1 Oz O2 ... Pz; search 7-13 Hz; IAF band +/- 2 Hz
+f = 1:0.25:45;  ff = 2:0.25:40;
+bg = @(x) 10 ./ x;
+pk = @(x) 2 * exp(-(x - 10) .^ 2 / 2);
+labs1 = {'Fp1', 'Fpz', 'Fp2', 'F3', 'Fz', 'F4', 'T7', 'T8', 'O1', 'Oz', 'O2', 'Pz'};
+labs = {labs1, labs1(2:end)};
+iaf = {struct('value', 10, 'paf', 10, 'cog', 10.1, 'irasa', 10.05, 'specparam', 9.95, 'source', "paf", 'flag', ""), ...
+       struct('value', NaN, 'paf', NaN, 'cog', 9, 'irasa', NaN, 'specparam', NaN, 'source', "", 'flag', "no peak")};
+for i = 1:2
+    L = labs{i};  nc = numel(L);
+    post = ismember(L, opt.channels);  fp = ismember(L, {'Fpz', 'Fp2'});
+    P = repmat(bg(f), nc, 1);
+    P(fp, :) = 4 * P(fp, :);                          % eyes: 4 times the power at Fpz and Fp2
+    if i == 1, P(post, :) = P(post, :) + pk(f); end
+    A = repmat(bg(ff), nc, 1);
+    A(fp, :) = 4 * A(fp, :);
+    q = struct('offset', ones(nc, 1), 'exponent', 1 + 0.1 * (1:nc)' + (i == 2) * 0.1, 'alpha_cf', nan(nc, 1), ...
+        'alpha_pw', nan(nc, 1), 'r2', 0.9 * ones(nc, 1));
+    if i == 1
+        q.alpha_pw(post) = [0.4; 0.6; NaN; 0.8];  q.alpha_cf(post) = [10; 10.2; NaN; 9.8];
+    end
+    R(i) = struct('labels', {L}, 'iaf', iaf{i}, 'freq', f, 'pow', single(P), 'freq_fit', ff, ...
+        'aperiodic', single(A), 'fooof', q); %#ok<AGROW>
+end
+[M, sets] = spectral_profile_summary(R, opt);
+verifyEqual(tc, sets.post, {'O1', 'Oz', 'O2', 'Pz'});
+verifyEqual(tc, sets.fp, {'Fpz', 'Fp2'});
+verifyEqual(tc, M.alpha_pw_post, [0.5; 0]);                 % median with 0 for a channel without a peak
+verifyEqual(tc, M.alpha_peak_share, [0.75; 0]);
+verifyEqual(tc, M.alpha_cf_post, [10; NaN]);
+verifyEqual(tc, M.alpha_front_post, [-0.5; 0]);
+verifyEqual(tc, M.exponent_all, [1.7; 1.7], 'AbsTol', 1e-12);   % Fp1 (only in the first) left out
+in = @(x, a, b) x >= a & x <= b;
+s1 = bg(ff) + pk(ff);
+verifyEqual(tc, M.purity_fixed, [sum(pk(ff(in(ff, 7, 13)))) / sum(s1(in(ff, 7, 13))); 0], 'RelTol', 1e-5);
+verifyEqual(tc, M.purity_iaf(1), sum(pk(ff(in(ff, 8, 12)))) / sum(s1(in(ff, 8, 12))), 'RelTol', 1e-5);
+verifyEqual(tc, M.capture_fixed(1), sum(pk(ff(in(ff, 7, 13)))) / sum(pk(ff(in(ff, 5, 15)))), 'RelTol', 1e-5);
+verifyTrue(tc, isnan(M.capture_fixed(2)) && isnan(M.purity_iaf(2)));
+s2 = bg(f);
+verifyEqual(tc, M.rel_alpha_post(2), sum(s2(in(f, 7, 13))) / sum(s2(in(f, 1, 45))), 'RelTol', 1e-5);
+verifyEqual(tc, M.theta_alpha_post(2), log10(sum(s2(f >= 4 & f < 7)) / sum(s2(in(f, 7, 13)))), 'AbsTol', 1e-6);
+verifyEqual(tc, M.hf_temporal(2), log10(sum(s2(in(f, 30, 45))) / sum(s2(in(f, 1, 45)))), 'AbsTol', 1e-6);
+verifyEqual(tc, M.eye_frontopolar, log10([4; 4]), 'AbsTol', 1e-6);
+verifyEqual(tc, [M.IAF, M.IAF_cov, M.IAF_CoG], [10 10 10.1; NaN 9 9]);
+verifyEqual(tc, M.IAF_flag, ["", "no peak"]');
+end
+
+function test_spectral_profile_of_recordings(tc)
+% the spectral profile of two example recordings and of a file that cannot
+% be read (missing values, a warning): computed once, then read from the
+% cache, and joined to the subject table by ID (covariates)
+S = tc.TestData.S;  S.core_duration = 30;
+[src, names, files] = example_recordings(S);
+S.data = fullfile(tc.TestData.tmp, 'spectral_data');
+mkdir(S.data);
+for i = [1 5]                                                    % a control and a patient
+    copyfile(fullfile(src, files{i}), S.data);
+end
+writelines("not an EEG file", fullfile(S.data, 'sub-9999_task-Rest_eeg_ready.set'));
+ids = string(names([1 5]))';
+S.results = fullfile(tc.TestData.tmp, 'spectral_results');
+S.parallel = false;
+lastwarn('');
+evalc('[P, tested] = spectral_profile_features(S);');
+[~, id] = lastwarn();
+verifyEqual(tc, id, 'spectral_profile:failed');
+verifyEqual(tc, P.ID, [sort(ids); "sub-9999"]);
+x = [P.exponent_all, P.offset_all, P.log_alpha_post, P.hf_temporal, P.eye_frontopolar];
+verifyTrue(tc, all(isfinite(x(1:2, :)), 'all') && all(isnan(x(3, :))));
+verifyEqual(tc, P.IAF_flag(3), "failed");
+verifyTrue(tc, all(ismember(tested, P.Properties.VariableNames)));
+verifyTrue(tc, isfile(fullfile(S.results, 'Connectivity', 'spectral_profile.csv')));
+txt = evalc('P2 = spectral_profile_features(S);');
+verifySubstring(tc, txt, '3 recordings, 0 to compute');
+verifyTrue(tc, isequaln(P2, P));
+S.subs_info = fullfile(tc.TestData.tmp, 'spectral_subjects.csv');
+writetable(table([ids(2); ids(1); "sub-0001"], ["patient"; "control"; "control"], [1; 2; 3], ...
+    'VariableNames', {'ID', 'group', 'alpha_pw_post'}), S.subs_info);
+T = read_subject_table(S);
+[~, k] = ismember(ids([2 1]), P.ID);
+verifyEqual(tc, T.exponent_all, [P.exponent_all(k); NaN], 'AbsTol', 1e-12);   % joined by ID (via the CSV); missing for sub-0001
+verifyEqual(tc, T.alpha_pw_post, [1; 2; 3]);                     % a column of the table is kept
+S.spectral_profile = false;
+verifyFalse(tc, ismember('exponent_all', read_subject_table(S).Properties.VariableNames));
+end
+
+function test_features_of_another_run_are_refused(tc)
+% stage 4 reads only feature files of the current stage 3 run
+S = tc.TestData.S;
+S.results = fullfile(tc.TestData.tmp, 'stale');
+S.run_name = 'stale_test';
+out = fullfile(bns_run_dir(S), 'Results');
+mkdir(out);
+results = struct('labels', 1); run_id = 'current'; %#ok<NASGU>
+save(fullfile(out, 'CAT_IC_dyn_t.mat'), 'results', 'run_id');
+microfeatures_ctrl = struct('ids', {{'a'}}, 'Coverage', {{[50 50]}}, 'run_id', 'current'); %#ok<NASGU>
+save(fullfile(out, 'microfeatures_ctrl_t.mat'), 'microfeatures_ctrl');
+F = load_bns_features(S, 'microfeatures', 'microfeatures', 'raw', 't', {'Coverage'});
+verifyEqual(tc, height(F), 2);
+microfeatures_psych = struct('ids', {{'b'}}, 'Coverage', {{[40 60]}}, 'run_id', 'earlier'); %#ok<NASGU>
+save(fullfile(out, 'microfeatures_psych_t.mat'), 'microfeatures_psych');
+verifyError(tc, @() load_bns_features(S, 'microfeatures', 'microfeatures', 'raw', 't', {'Coverage'}), ...
+    'load_bns_features:stale');
+end
+
+function test_fingerprints(tc)
+% file fingerprints follow the content, not the date or the folder;
+% the fallback text hash differs between texts
+d = tc.TestData.tmp;
+f1 = fullfile(d, 'fp1.txt');  f2 = fullfile(d, 'sub', 'fp1.txt');
+mkdir(fileparts(f2));
+writelines("abc", f1);  pause(1.1);  writelines("abc", f2);
+verifyEqual(tc, file_fingerprint({f1}), file_fingerprint({f2}));
+writelines("abd", f2);
+verifyNotEqual(tc, file_fingerprint({f1}), file_fingerprint({f2}));
+% a file above max_bytes (500 MB by default) is hashed by content too: an
+% edit that keeps its size changes it
+verifyNotEqual(tc, file_fingerprint({f1}, 1), file_fingerprint({f2}, 1));
+h = {hash_text('a', true), hash_text('b', true), hash_text(repmat('x', 1, 5000), true)};
+verifyEqual(tc, numel(unique(h)), 3);
+verifyEqual(tc, cellfun(@numel, h), [16 16 16]);
+verifyNotEqual(tc, hash_text('a'), hash_text('b'));
+end
+
+function test_fdr(tc)
+p = [0.01 0.04 0.03 0.005 NaN];
+q = fdr_bh(p);
+verifyEqual(tc, q, [0.02 0.04 0.04 0.02 NaN], 'AbsTol', 1e-12);
+end
+
+function test_welch_G_equals_welch_and_its_formula(tc)
+% Without covariates the Welch-type G is Welch's t; with
+% covariates it is c'b / sqrt(c' inv(X'WX) c) with each group's weight
+% sum(R_ii) / sum(r_i^2) over the group (Winkler et al. 2014)
+rng(31);
+n0 = 15;  n1 = 32;  grp = [false(n0, 1); true(n1, 1)];
+Y = randn(n0 + n1, 4);  Y(grp, :) = 2 * Y(grp, :) + 1;
+[G, ~, df] = welch_G(Y, [ones(n0 + n1, 1), double(grp)], [0; 1], grp);
+a = Y(~grp, :);  b = Y(grp, :);
+verifyEqual(tc, G, (mean(b) - mean(a)) ./ sqrt(var(a) / n0 + var(b) / n1), 'AbsTol', 1e-10);
+[~, ~, ~, st] = ttest2(b, a, 'Vartype', 'unequal');
+verifyEqual(tc, df, st.df, 'RelTol', 1e-10);            % Welch-Satterthwaite (PALM's df: test_reference_statistics)
+X = [ones(n0 + n1, 1), double(grp), randn(n0 + n1, 2)];  c = [0; 1; 0; 0];
+G = welch_G(Y, X, c, grp);
+Rd = diag(eye(n0 + n1) - X * pinv(X));
+for j = 1:4
+    bj = X \ Y(:, j);  r = Y(:, j) - X * bj;
+    w = zeros(n0 + n1, 1);
+    w(~grp) = sum(Rd(~grp)) / sum(r(~grp) .^ 2);
+    w(grp) = sum(Rd(grp)) / sum(r(grp) .^ 2);
+    verifyEqual(tc, G(j), c' * bj / sqrt(c' * ((X' * diag(w) * X) \ c)), 'RelTol', 1e-10);
+end
+end
+
+function test_ancova_with_unequal_groups_is_calibrated(tc)
+% 15 vs 32 subjects, twice the SD in the small group, an age
+% covariate and no group effect: the pooled-variance ANCOVA rejected about
+% 11% of the null datasets at 0.05; with the Welch-type G about 5%
+rng(32);
+nsim = 500;  p = zeros(nsim, 1);
+isB = [true(15, 1); false(32, 1)];
+for i = 1:nsim
+    age = 30 + 8 * randn(47, 1);
+    y = 0.05 * age + randn(47, 1) .* (1 + isB);
+    R = perm_ancova_maxT(y, isB, age, struct('n_perm', 199, 'seed', i, 'n_boot', 0));
+    p(i) = R.p_unc;
+end
+verifyLessThan(tc, mean(p < 0.05), 0.07);
+verifyGreaterThan(tc, mean(p < 0.05), 0.03);
+end
+
+function test_family_adjustment(tc)
+% tables without p_maxT_family (made otherwise): the Simes family p. By
+% hand: family A (p 0.001 0.02 0.04) has Simes p 0.003, family
+% B (0.3 0.6) 0.6; BH over the 2 families selects A only (R = 1, F = 2), so
+% A's within-family q (0.003 0.03 0.04) are doubled
+A = table([0.001; 0.02; 0.04], fdr_bh([0.001; 0.02; 0.04]), 'VariableNames', {'p_unc', 'q_fdr'});
+B = table([0.3; 0.6], fdr_bh([0.3; 0.6]), 'VariableNames', {'p_unc', 'q_fdr'});
+[T, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("B", 2, 1)}, 0.05);
+verifyEqual(tc, fams.family_p, [0.003; 0.6], 'AbsTol', 1e-12);
+verifyEqual(tc, fams.family_q, [0.006; 0.6], 'AbsTol', 1e-12);
+verifyEqual(tc, [fams.F(1), fams.R(1)], [2, 1]);
+verifyEqual(tc, T{1}.q_bb, [0.006; 0.06; 0.08], 'AbsTol', 1e-12);
+verifyEqual(tc, T{1}.significant, [true; false; false]);
+verifyTrue(tc, all(isnan(T{2}.q_bb)) && ~any(T{2}.significant));
+% 1000 null runs of 30 families of 10 tests: FDR within each family alone
+% finds something in most runs; with the adjustment over families in about
+% 5% of them (Monte Carlo SD 0.7%)
+rng(1, 'twister');
+nr = 1000;  any_q = 0;  any_bb = 0;
+for r = 1:nr
+    tabs = cell(1, 30);  fam = cell(1, 30);
+    for f = 1:30
+        p = rand(10, 1);
+        tabs{f} = table(p, fdr_bh(p), 'VariableNames', {'p_unc', 'q_fdr'});
+        fam{f} = repmat(string(f), 10, 1);
+    end
+    T = family_adjust(tabs, fam, 0.05);
+    any_q = any_q + any(cellfun(@(t) any(t.q_fdr <= 0.05), T));
+    any_bb = any_bb + any(cellfun(@(t) any(t.significant), T));
+end
+verifyGreaterThan(tc, any_q / nr, 0.5);
+verifyLessThan(tc, any_bb / nr, 0.07);
+end
+
+function test_family_adjustment_max_statistic(tc)
+% by hand: family A (family_p 0.001; family-wise p of its tests
+% 0.001 0.03 0.2), family B (0.4; 0.4 0.5); Benjamini-Hochberg over the 2
+% families selects A only (family q 0.002; F = 2, R = 1): p_bb =
+% p_maxT_family x F / R. A family of two tables with different family_p
+% (not done by the pipeline): Bonferroni over its 2 parts
+A = table([0.001; 0.01; 0.05], [0.001; 0.03; 0.2], repmat(0.001, 3, 1), ...
+    'VariableNames', {'p_unc', 'p_maxT_family', 'family_p'});
+A.q_fdr = fdr_bh(A.p_unc);
+B = table([0.2; 0.3], [0.4; 0.5], [0.4; 0.4], 'VariableNames', {'p_unc', 'p_maxT_family', 'family_p'});
+B.q_fdr = fdr_bh(B.p_unc);
+[T, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("B", 2, 1)}, 0.05);
+verifyEqual(tc, fams.family_p, [0.001; 0.4], 'AbsTol', 1e-12);
+verifyEqual(tc, fams.family_test, ["max-statistic"; "max-statistic"]);
+verifyEqual(tc, fams.family_q, [0.002; 0.4], 'AbsTol', 1e-12);
+verifyEqual(tc, T{1}.p_bb, [0.002; 0.06; 0.4], 'AbsTol', 1e-12);
+verifyEqual(tc, T{1}.significant, [true; false; false]);
+verifyTrue(tc, all(isnan(T{2}.p_bb)) && ~any(T{2}.significant));
+verifyFalse(tc, ismember('q_bb', T{1}.Properties.VariableNames));
+[T, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("A", 2, 1)}, 0.05);
+verifyEqual(tc, fams.family_p, 0.002, 'AbsTol', 1e-12);
+verifyEqual(tc, T{1}.p_bb, [0.002; 0.06; 0.4], 'AbsTol', 1e-12);
+verifyEqual(tc, T{2}.p_bb, [0.8; 1], 'AbsTol', 1e-12);
+% with the number of permutations, the 95% Clopper-Pearson
+% interval of family_p (p = (1 + c) / (n_perm + 1), c permutations at
+% least as extreme); none for a family of two parts (Bonferroni) or Simes
+A.family_p(:) = 10 / 10000;                          % c = 9 of 9999
+[~, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("B", 2, 1)}, 0.05, 9999);
+verifyEqual(tc, fams.family_p_mc_low(1), betainv(0.025, 9, 9991), 'AbsTol', 1e-12);
+verifyEqual(tc, fams.family_p_mc_high(1), betainv(0.975, 10, 9990), 'AbsTol', 1e-12);
+verifyLessThan(tc, fams.family_p_mc_low(1), 9 / 9999);
+verifyGreaterThan(tc, fams.family_p_mc_high(1), 9 / 9999);
+A.family_p(:) = 1 / 10000;                           % c = 0: the lower bound 0
+[~, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("B", 2, 1)}, 0.05, 9999);
+verifyEqual(tc, fams.family_p_mc_low(1), 0);
+verifyEqual(tc, fams.family_p_mc_high(1), 1 - 0.025 ^ (1 / 9999), 'AbsTol', 1e-12);
+[~, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("A", 2, 1)}, 0.05, 9999);
+verifyTrue(tc, isnan(fams.family_p_mc_low) && isnan(fams.family_p_mc_high));   % two parts
+P = table([0.001; 0.02], fdr_bh([0.001; 0.02]), 'VariableNames', {'p_unc', 'q_fdr'});
+[~, fams] = family_adjust({P}, {repmat("S", 2, 1)}, 0.05, 9999);
+verifyTrue(tc, isnan(fams.family_p_mc_low));                                     % Simes
+[~, fams] = family_adjust({A, B}, {repmat("A", 3, 1), repmat("B", 2, 1)}, 0.05);
+verifyFalse(tc, ismember('family_p_mc_low', fams.Properties.VariableNames));     % without n_perm: no interval
+end
+
+function test_family_wise_p_over_the_family(tc)
+% a family (feature family x comparison, or x correlation set)
+% is tested by its largest |z| against the largest of each permutation,
+% on the permutations its tests share. One feature with complete data: the
+% family of a comparison is that feature's states, so p_maxT_family is
+% its p_maxT and family_p the smallest; a correlation set spans two
+% scores, so its p_maxT_family is never below the per-score p_maxT
+[S, F] = simulated_study(tc, 20, 7);
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'fw', fullfile(tc.TestData.tmp, 'out_fw'));
+verifyEqual(tc, G.p_maxT_family, G.p_maxT, 'AbsTol', 1e-12);
+for c = unique(G.Comparison)'
+    g = G(G.Comparison == c, :);
+    verifyEqual(tc, g.family_p, repmat(min(g.p_maxT), height(g), 1), 'AbsTol', 1e-12);
+end
+verifyEqual(tc, numel(unique(C.Scale)), 2);
+for s = unique(C.CorrelationSet)'
+    c = C(C.CorrelationSet == s, :);
+    verifyEqual(tc, c.family_p, repmat(min(c.p_maxT_family), height(c), 1), 'AbsTol', 1e-12);
+    verifyGreaterThanOrEqual(tc, c.p_maxT_family, c.p_maxT - 1e-12);
+end
+% a second feature, with values missing in one state: one family p over
+% both features, and the first feature's family-wise p never smaller than
+% in its own family (the same permutations, a larger maximum)
+F2 = F;  F2.feature(:) = "Duration";  F2.value = F2.value + randn(height(F2), 1);
+F2(F2.state == 3 & startsWith(F2.id, "CTRL_00"), :) = [];
+G2 = permu_ttest_permu_corr_BNS(S, [F; F2], 'fw2', fullfile(tc.TestData.tmp, 'out_fw2'));
+for c = unique(G2.Comparison)'
+    verifyEqual(tc, numel(unique(G2.family_p(G2.Comparison == c))), 1);
+end
+verifyGreaterThanOrEqual(tc, G2.p_maxT_family, G2.p_maxT - 1e-12);
+verifyGreaterThanOrEqual(tc, G2.p_maxT_family(G2.Parameter == "Coverage"), G.p_maxT_family - 1e-12);
+verifyLessThan(tc, G2.p_maxT_family(G2.Parameter == "Coverage" & G2.state == 1), 0.01);   % the planted effect
+end
+
+function test_covariate_missing_in_a_group_is_left_out(tc)
+% A covariate that one group does not have (here a symptom score,
+% NaN for every control) is left out of the group comparison with a
+% warning, instead of leaving every test with N = 0
+[S, F] = simulated_study(tc, 20, 13);
+S.covariates = {'age', 'PSYRATS_AudHall_Scale'};
+G = verifyWarning(tc, @() permu_ttest_permu_corr_BNS(S, F, 'covgroup', fullfile(tc.TestData.tmp, 'out6')), 'permu:covariates');
+verifyTrue(tc, all(contains(G.StatisticalTest, "age")) && ~any(contains(G.StatisticalTest, "PSYRATS")));
+verifyEqual(tc, unique([G.N_A; G.N_B]), 20);
+verifyTrue(tc, all(isfinite(G.p_unc)));
+end
+
+function test_a_perfect_fit_gives_no_p_value(tc)
+% an outcome among its own covariates: the residuals are rounding, so G
+% and its p are NaN (not a number such as G 1.92, p 0.044 from rounding)
+rng(3);
+n = 30;  b = [false(15, 1); true(15, 1)];
+age = 30 + 5 * randn(n, 1);  y = randn(n, 1) + b;
+o = struct('n_perm', 199, 'seed', 1, 'n_boot', 0);
+[R, D] = perm_ancova_maxT([y, y + randn(n, 1)], b, [age, y], o);
+verifyTrue(tc, isnan(R.t(1)) && isnan(R.p_unc(1)) && isnan(R.p_maxT(1)) && isnan(D.df(1)));
+verifyTrue(tc, isfinite(R.p_unc(2)) && isfinite(R.p_maxT(2)));     % not a perfect fit: tested
+R0 = perm_ancova_maxT(y, b, age, o);
+verifyTrue(tc, isfinite(R0.p_unc));
+end
+
+function test_a_measure_is_not_its_own_covariate(tc)
+% S.covariates = {'age', 'IAF'}: the IAF is tested adjusted for age only
+% (not for itself: a perfect fit), the other features for both; IAF_cov
+% counts as the IAF; also in the correlations
+[S, F, T] = simulated_study(tc, 20, 14);
+ids = unique(F.id, 'stable');
+m = numel(ids);
+iaf = 10 + 0.5 * randn(m, 1) - 0.6 * startsWith(ids, "CASE");
+[~, row] = ismember(ids, T.ID);
+T.IAF = nan(height(T), 1);
+T.IAF(row) = iaf;
+T.IAF_cov = T.IAF;  T.IAF_cov(1) = 9.5;                   % the CoG where there is no peak
+writetable(T, S.subs_info);
+S.iaf.measure = 'paf';
+S.covariates = {'age', 'IAF'};
+Fi = table(ids, repmat("IAF", m, 1), zeros(m, 1), iaf, 'VariableNames', F.Properties.VariableNames);
+out = fullfile(tc.TestData.tmp, 'out_own');
+txt = evalc('[G, C] = permu_ttest_permu_corr_BNS(S, [F; Fi], ''own'', out);');
+g = G(G.Parameter == "IAF", :);
+verifyEqual(tc, g.StatisticalTest, "ANCOVA (age), Welch-type G, Freedman-Lane permutations");
+verifyLessThan(tc, g.p_unc, 0.05);                         % the planted difference
+verifyTrue(tc, all(contains(G.StatisticalTest(G.Parameter == "Coverage"), "(age, IAF)")));
+verifySubstring(tc, txt, 'a covariate is not used for its own measure: IAF (IAF)');
+S.covariates = {'age', 'IAF_cov'};
+S.correlations(2).covariates = {'age', 'IAF_cov'};
+evalc('[G, C] = permu_ttest_permu_corr_BNS(S, [F; Fi], ''own'', out);');
+verifyEqual(tc, G.StatisticalTest(G.Parameter == "IAF"), "ANCOVA (age), Welch-type G, Freedman-Lane permutations");
+in = C.CorrelationSet == "Psychopathology";
+verifyEqual(tc, unique(C.Covariates(in & C.Parameter == "IAF")), "age");
+verifyEqual(tc, unique(C.Covariates(in & C.Parameter == "Coverage")), "age, IAF_cov");
+end
+
+function test_numeric_codes_as_categories(tc)
+% S.categorical_covariates: a site coded 1, 2, 3 as indicators (one per
+% value but the smallest) instead of one straight line
+[S, F, T] = simulated_study(tc, 20, 15);
+T.site = repmat([1; 2; 3; 3], 10, 1);
+T.site(5) = NaN;
+writetable(T, S.subs_info);
+R = read_subject_table(S);
+[Z, names] = covariate_matrix(R, {'age', 'site'}, {'site'});
+verifyEqual(tc, names, {'age', 'site=2', 'site=3'});
+expected = double([R.site == 2, R.site == 3]);
+expected(isnan(R.site), :) = NaN;
+verifyTrue(tc, isequaln(Z(:, 2:3), expected));
+[~, names] = covariate_matrix(R, {'age', 'site'});
+verifyEqual(tc, names, {'age', 'site'});                        % not declared: one column
+S.covariates = {'age', 'site'};
+S.categorical_covariates = {'site'};
+G = permu_ttest_permu_corr_BNS(S, F, 'site', fullfile(tc.TestData.tmp, 'out_site'));
+verifyTrue(tc, all(contains(G.StatisticalTest, "(age, site=2, site=3)")));
+verifyEqual(tc, unique(G.N_A + G.N_B), 39);                     % the recording without a site left out
+end
+
+function test_a_covariate_with_one_value_in_a_group(tc)
+% a dose of 0 in every control and above 0 in every patient is left out (the
+% group effect would rest on extrapolation; power 0.84 without it, 0.20
+% with it); a covariate with one value in a group that the other group also
+% has (every control female) is kept, and so is the dose when 2 patients
+% are unmedicated
+rng(17);
+group = [zeros(25, 1); ones(15, 1)];
+age = 30 + 8 * randn(40, 1);
+dose = [zeros(25, 1); 100 + 300 * rand(15, 1)];
+male = [zeros(25, 1); mod((1:15)', 2)];
+[~, names, note] = usable_covariates([age, dose, male], {'age', 'dose', 'sex=m'}, 'cmp', group);
+verifyEqual(tc, names, {'age', 'sex=m'});
+verifySubstring(tc, note, 'cmp: covariate(s) left out in these subjects: dose (one value in a group');
+verifyWarning(tc, @() usable_covariates([age, dose], {'age', 'dose'}, 'cmp', group), 'permu:covariates');
+dose(26:27) = 0;
+[~, names] = usable_covariates([age, dose], {'age', 'dose'}, 'cmp', group);
+verifyEqual(tc, names, {'age', 'dose'});
+[~, names] = usable_covariates([age, dose], {'age', 'dose'}, 'cmp', []);   % correlations: no groups
+verifyEqual(tc, names, {'age', 'dose'});
+end
+
+function test_partial_correlation_max_over_z_when_n_differ(tc)
+% columns of different N (a state missing in many recordings): the max is
+% over |z| (each column's t_hc3 converted on its own df, t_to_z, as PALM),
+% so that the column with fewer recordings, whose t varies more under the
+% null, does not take most of the maxima
+rng(16);
+n = 40;  x = randn(n, 1);  Y = randn(n, 3);  Y(1:30, 3) = NaN;   % state 3: 10 recordings
+o = struct('n_perm', 999, 'seed', 2, 'type', 'Pearson');
+[R, D] = perm_partial_corr_maxT(Y, x, [], o);
+verifyEqual(tc, D.df, inf(1, 3));                               % z
+verifyEqual(tc, D.t_obs, t_to_z(R.t_hc3', R.n' - 2), 'AbsTol', 1e-12);
+mx = max(abs(D.T), [], 2);
+for j = 1:3
+    verifyEqual(tc, R.p_maxT(j), (1 + sum(mx >= abs(D.t_obs(j)) * (1 - 1e-10))) / (o.n_perm + 1), 'AbsTol', 1e-12);
+end
+[~, top] = max(abs(D.T), [], 2);
+verifyLessThan(tc, mean(top == 3), 0.45);                       % about a third
+R2 = perm_partial_corr_maxT(Y(:, 1:2), x, [], o);
+verifyEqual(tc, R2.p_unc, R.p_unc(1:2), 'AbsTol', 1e-12);        % p_unc per column, the same either way
+end
+
+function test_correlation_null_heteroscedastic(tc)
+% correlation 0 but the spread of the feature growing with the score (SD
+% 0.2 + 2|x|), 120 subjects, 400 datasets: about 5% of p < 0.05 with the
+% studentised slope (the permutations of r: 21-24% at 20 to 120
+% recordings, docs/validation.md)
+n = 120;  nsim = 400;  p = zeros(nsim, 1);
+for i = 1:nsim
+    rs = RandStream('mrg32k3a', 'Seed', 500 + i);
+    x = randn(rs, n, 1);
+    y = (0.2 + 2 * abs(x)) .* randn(rs, n, 1);
+    R = perm_partial_corr_maxT(y, x, [], struct('n_perm', 199, 'seed', i, 'type', 'Pearson'));
+    p(i) = R.p_unc;
+end
+verifyLessThan(tc, abs(mean(p < 0.05) - 0.05), 0.03);
+end
+
+function test_wild_bootstrap_null_heteroscedastic(tc)
+% the same with 40 subjects and the wild bootstrap (the permutations give
+% about 8% there): within 0.03 of 5%; and without heteroscedasticity
+n = 40;  nsim = 400;  p = zeros(nsim, 2);
+for i = 1:nsim
+    rs = RandStream('mrg32k3a', 'Seed', 900 + i);
+    x = randn(rs, n, 1);  z = randn(rs, n, 1);
+    y = [(0.2 + 2 * abs(x)) .* randn(rs, n, 1), randn(rs, n, 1)] + 0.5 * z;
+    R = perm_partial_corr_maxT(y, x + 0.5 * z, z, struct('n_perm', 199, 'seed', i, 'type', 'Pearson', ...
+        'method', 'wild_bootstrap'));
+    p(i, :) = R.p_unc';
+end
+verifyLessThan(tc, abs(mean(p < 0.05) - 0.05), [0.03 0.03]);
+end
+
+function test_figures_of_tests_not_significant_are_removed(tc)
+% figures are drawn for the tests that can be significant (family-wise p
+% <= alpha); after the adjustment over families only those of significant
+% tests are kept (run_statistics)
+[S, F] = simulated_study(tc, 20, 7);
+S.figures = true;
+out = fullfile(tc.TestData.tmp, 'out_prune');
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'prune', out);
+nG = nnz(G.p_maxT_family <= S.alpha);  nC = nnz(C.p_maxT_family <= S.alpha);
+verifyGreaterThan(tc, nG, 0);  verifyGreaterThan(tc, nC, 0);
+verifyEqual(tc, numel(dir(fullfile(out, 'figures', 'prune_*.png'))), nG + nC);
+G.significant = false(height(G), 1);
+i = find(G.p_maxT_family <= S.alpha, 1);  G.significant(i) = true;
+C.significant = false(height(C), 1);
+[k, r] = prune_family_figures(G, out, S.alpha);
+verifyEqual(tc, [k, r], [1, nG - 1]);
+[k, r] = prune_family_figures(C, out, S.alpha);
+verifyEqual(tc, [k, r], [0, nC]);
+left = dir(fullfile(out, 'figures', 'prune_*.png'));
+verifyEqual(tc, {left.name}, {family_figure_name(G, i)});
+end
+
+function test_sample_sizes_use_the_covariates_each_comparison_can_use(tc)
+% a dose missing for every control: the test leaves it out, the check
+% counted it (15 and 0, NOT TESTABLE, where the test ran 15 against 15);
+% a comparison of 15 against 4 gets the note on unequal groups; a numeric
+% covariate with 3 whole values not declared categorical gets a warning
+S = tc.TestData.S;
+ids = [compose("CASE_%03d", (1:15)'); compose("CTRL_%03d", (1:15)')];
+T = table(ids, [repmat("patient", 15, 1); repmat("control", 15, 1)], 30 + 5 * randn(30, 1), ...
+    [100 + 100 * rand(15, 1); nan(15, 1)], repmat([1; 2; 3], 10, 1), [zeros(15, 1); (1:15)' > 11], ...
+    'VariableNames', {'ID', 'group', 'age', 'CPZ', 'site', 'few'});
+S.subs_info = fullfile(tc.TestData.tmp, 'sizes.csv');
+writetable(T, S.subs_info);
+S.spectral_profile = false;  S.iaf_used = false;
+S.comparisons = struct('name', {'patient - control', 'patient - control few'}, 'A', {{'group', '==', 'patient'}, {'group', '==', 'patient'}}, ...
+    'B', {{'group', '==', 'control'}, {'group', '==', 'control'; 'few', '==', 1}});
+S.covariates = {'age', 'CPZ', 'site'};
+S.correlations = S.correlations([]);  S.covariate_sets = S.covariate_sets([]);
+verifyWarning(tc, @() sizes_quietly(S, ids), 'check_sample_sizes:categorical');
+w = warning('off', 'check_sample_sizes:categorical');  cw = onCleanup(@() warning(w));
+[txt, r] = evalc('check_sample_sizes(S, ids)');
+verifyEqual(tc, r.n', ["15 + 15", "15 + 4"]);
+verifyEqual(tc, r.testable', [true, true]);
+verifyEqual(tc, r.needed', [6, 6]);                              % age and site: 2 + 4
+verifySubstring(tc, txt, 'CPZ (missing in a group)');
+verifySubstring(tc, txt, 'groups of 15 and 4 (one at least 3 times the other)');
+S.categorical_covariates = {'site'};
+[~, r] = evalc('check_sample_sizes(S, ids)');
+verifyEqual(tc, r.needed', [7, 7]);                              % site=2, site=3
+end
+
+function test_subject_ids_matched_ignoring_case_and_zeros(tc)
+% IDs of the table matched to the recordings one to one ignoring case,
+% then leading zeros (Excel drops them); not when two rows fit one recording
+S = tc.TestData.S;
+d = fullfile(tc.TestData.tmp, 'loose');
+mkdir(fullfile(d, 'data'));
+for name = ["CASE_001", "CTRL_002", "CTRL_010", "QRS_005", "ABC_003"]
+    writelines("x", fullfile(d, 'data', name + "_eo_ready.set"));
+end
+S.data = fullfile(d, 'data');  S.file_pattern = {'*_eo_ready.set'};  S.id_regexp = '^(.+?)_eo_ready$';
+S.spectral_profile = false;  S.iaf_used = false;
+T = table(["case_001"; "CTRL_2"; "CTRL_10"; "qrs_005"; "Qrs_005"; "ABC_003"; "ZZZ_9"], ...
+    ["patient"; "control"; "control"; "patient"; "patient"; "control"; "control"], (20:26)', 'VariableNames', {'ID', 'group', 'age'});
+S.subs_info = fullfile(d, 'subjects.csv');
+writetable(T, S.subs_info);
+[R, matched] = read_subject_table(S);
+verifyEqual(tc, R.ID, ["CASE_001"; "CTRL_002"; "CTRL_010"; "qrs_005"; "Qrs_005"; "ABC_003"; "ZZZ_9"]);
+verifyEqual(tc, matched.table_id, ["case_001"; "CTRL_2"; "CTRL_10"]);
+verifyEqual(tc, matched.recording_id, ["CASE_001"; "CTRL_002"; "CTRL_010"]);
+[ids, g] = get_subject_groups(S, ["CASE_001_eo_ready", "CTRL_002_eo_ready", "ABC_003_eo_ready"]);
+verifyEqual(tc, ids, ["CASE_001"; "CTRL_002"; "ABC_003"]);
+verifyEqual(tc, g, [2; 1; 1]);                                   % S.groups = {'control', 'patient'}
+S.data = fullfile(d, 'absent');                                  % no recordings: exact only
+[R, matched] = read_subject_table(S);
+verifyEqual(tc, R.ID, T.ID);
+verifyEqual(tc, height(matched), 0);
+end
+
+function test_subject_table_is_checked_before_stage_1(tc)
+% check_subject_table (run_full_pipeline, before stage 1): recordings
+% without a row, rows without a recording, groups, columns; errors when
+% nothing fits
+S = tc.TestData.S;
+d = fullfile(tc.TestData.tmp, 'preflight');
+mkdir(fullfile(d, 'data'));
+names = [compose("CASE_%03d", (1:4)'); compose("CTRL_%03d", (1:4)'); "XYZ_001"];
+for name = names'
+    writelines("x", fullfile(d, 'data', name + "_eo_ready.set"));
+end
+S.data = fullfile(d, 'data');  S.file_pattern = {'*_eo_ready.set'};  S.id_regexp = '^(.+?)_eo_ready$';
+S.results = fullfile(d, 'results');
+S.spectral_profile = false;  S.iaf_used = false;
+T = table([names(1:8); "CTRL_099"], [repmat("patient", 4, 1); repmat("control", 4, 1); "control"], (21:29)', ...
+    'VariableNames', {'ID', 'group', 'age'});
+S.subs_info = fullfile(d, 'subjects.csv');
+writetable(T, S.subs_info);
+S.correlations = S.correlations([]);  S.covariate_sets = S.covariate_sets([]);
+[txt, r] = evalc('check_subject_table(S)');
+verifyEqual(tc, r.no_row, "XYZ_001");
+verifyEqual(tc, r.no_recording, "CTRL_099");
+verifyEqual(tc, r.n_group, [4, 4]);                              % S.groups = {'control', 'patient'}
+verifyEqual(tc, r.sizes.n, "4 + 4");
+verifySubstring(tc, txt, '9 recordings, 8 with a row; without a row (left out of the group analyses): XYZ_001');
+S2 = S;  S2.comparisons(1).A = {'group', '==', 'patient'; 'dose', '>', 0};
+verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:column');
+S2 = S;  S2.covariates = {'age', 'education'};
+verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:column');
+S2 = S;  S2.covariates = {'age', 'alpha_pw_post'};              % made by the pipeline later: not an error
+txt = evalc('check_subject_table(S2)');
+verifySubstring(tc, txt, 'alpha_pw_post made later by the pipeline');
+S2 = S;  S2.groups = {'P', 'C'};
+verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:groups');
+S2 = S;
+writetable(table("nobody", "control", 30, 'VariableNames', {'ID', 'group', 'age'}), fullfile(d, 'none.csv'));
+S2.subs_info = fullfile(d, 'none.csv');
+verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:none');
+end
+
+function r = preflight_quietly(S) %#ok<INUSD> (used by evalc)
+[~, r] = evalc('check_subject_table(S)');
+end
+
+function r = sizes_quietly(S, ids) %#ok<INUSD> (used by evalc)
+[~, r] = evalc('check_sample_sizes(S, ids)');
+end
+
+function test_resolution_of_the_permutations(tc)
+% max-statistic family p: a family can be selected only when
+% 1/(n_perm + 1) <= alpha / F, whatever its size; here 324 families, as
+% a PSD analysis can have
+s = resolution_note(10000, 0.05, 324);
+verifySubstring(tc, s, 'at most 0 of the 10000 permutations');
+verifySubstring(tc, s, 'n_perm = 64799 would allow 9');
+verifySubstring(tc, resolution_note(50000, 0.05, 324), 'at most 6 of the 50000 permutations');
+verifySubstring(tc, resolution_note(5000, 0.05, 324), 'no family can be selected. n_perm >= 6479 is needed');
+s = resolution_note(10000, 0.05, 15, "at most");
+verifySubstring(tc, s, '15 families (at most); a family is selected alone');
+verifySubstring(tc, s, 'at most 32 of');
+verifyFalse(tc, contains(s, 'would allow'));
+verifySubstring(tc, resolution_note(10000, 0.05), 'whatever the size of a family');
+[~, e] = resolution_note(5000, 0.05, 324);              % no family can be selected: the callers warn
+verifyLessThan(tc, e, 0);
+[~, e] = resolution_note(50000, 0.05, 324);
+verifyEqual(tc, e, 6);
+[~, e] = resolution_note(10000, 0.05);
+verifyTrue(tc, isnan(e));
+end
+
+function test_nbs_over_the_run(tc)
+% Benjamini-Hochberg over the components of every NBS of a
+% run (q_run), added to each NBS_<matrix>.csv and returned in one table
+d = tempname;  c = onCleanup(@() rmdir(d, 's'));
+mkdir(fullfile(d, 'eloreta_alpha_wpli'));  mkdir(fullfile(d, 'eloreta_theta_wpli'));
+writetable(table(["P - C"; "P - C"], [12; 5], [0.004; 0.03], 'VariableNames', {'comparison', 'edges', 'p_both'}), ...
+    fullfile(d, 'eloreta_alpha_wpli', 'NBS_full.csv'));
+writetable(table("P - C", 7, 0.2, 'VariableNames', {'comparison', 'edges', 'p_both'}), ...
+    fullfile(d, 'eloreta_theta_wpli', 'NBS_full.csv'));
+writetable(table("P - C", 'VariableNames', {'comparison'}), fullfile(d, 'eloreta_theta_wpli', 'NBS_window_mean.csv'));
+[~, Q] = evalc('nbs_run_q(d, 0.05)');
+verifyEqual(tc, height(Q), 3);
+verifyEqual(tc, sort(Q.q_run), sort(fdr_bh([0.004; 0.03; 0.2])), 'AbsTol', 1e-12);
+X = readtable(fullfile(d, 'eloreta_alpha_wpli', 'NBS_full.csv'));
+verifyEqual(tc, X.q_run, [0.012; 0.045], 'AbsTol', 1e-12);
+verifyFalse(tc, ismember('q_run', readtable(fullfile(d, 'eloreta_theta_wpli', 'NBS_window_mean.csv')).Properties.VariableNames));
+verifyEqual(tc, height(nbs_run_q(fullfile(d, 'none'), 0.05)), 0);
+end

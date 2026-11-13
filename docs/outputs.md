@@ -1,0 +1,82 @@
+# Outputs, comparing runs, reproducibility
+
+
+## Outputs (`results/`)
+
+| Stage | Where | Content |
+|---|---|---|
+| 1 | `Connectivity/cmats/<recording>/cmats_<inv>_<cap>_<atlas>_<band>.mat` | `cmats{k}`: windows × regions × regions for each measure; `info`: windows (samples, times), channels, regions, file details (`info.file`: units of the file's EEG channels `unit`, factors to µV `unit_scale`, seconds removed `nan_s`, `flat_s`, `bad_s`), `info.not_computed` (each measure that could not be computed for this recording, NaN in its matrices, and why) |
+| 1 | `.../static_cmats_*.mat` | `static_cmats` (mean of the windows; empty without windows), `static_full_cmats` (whole recording), `static_power` (band power of each region: the mean of the squared envelope \|z\|², which is twice the variance of the band-passed signal; in the units of the inverse solution, from data in µV), `static_halves` and `static_power_halves` (the same on the odd and on the even blocks, for the split-half reliability; NaN for a half without samples, and dwPLI NaN in a half of fewer than 10 of its epochs); with windows, `static_halves_window` (the window mean on each half: the windows wholly inside its blocks, each measure in blocks of `static_halves_block` s, max(`S.reliability_block`, 3 × its window)) |
+| 1 | `Connectivity/Scouts time-series/`, `stage1_summary.csv` | region time series and operator; one row per recording (rate, duration, channels, flat channels, data rank, head model (`anatomy`), cuts, seconds of the analysed segment removed as non-finite, flat or marked bad by events (`nan_removed_s`, `flat_removed_s`, `bad_removed_s`), the unit of the EEG channels in the file (`unit`), windows, errors, the measures that could not be computed and are NaN (`measures_nan`); with individual bands its IAF, the checks, flags and the bands left out). `analysed_s`, `n_pieces` and `n_windows` are those of the band with the least data (each output's `info` has its own band's); `n_windows` counts the windows of the state measure (`S.state_conn`), other measures have their own (`info.windows`) |
+| 1 | `Connectivity/iaf.csv` (individual bands only) | the IAF of each recording, by subject ID (also joined to the subject table: columns `IAF`, `IAF_PAF`, ...) |
+| 4 | `Connectivity/spectral_profile.csv`, `Connectivity/spectral_profile/` (`S.spectral_profile`) | the spectral measures of each recording, by subject ID (also joined to the subject table: columns `alpha_pw_post`, `exponent_all`, ...); each recording's spectra and specparam fits, with their key |
+| 2 | `PSD/<run_name or main>/` (`PSD/spectra/`: the spectra kept with their keys) | `recordings.csv`, `values_<level>_<measure>.csv`, `psd_values.mat`, `Statistical analysis/` (`summary.csv`, `families.csv`, `clusters.csv`, `<level>/<family>_group_comparison.csv`, `_correlations.csv`), `region_power_check.csv`, `vertex_values_<inverse>.mat`, `figures/` (spectra, box plots, scalp and cortex maps, clusters, the region check, the maps of every source's power), `psd_log.txt`, `provenance_psd.mat` (`docs/psd.md`) |
+| 3 | `Connectivity/BNS analysis/<run>/Results/` | `CAT_IC_dyn_*.mat` (maps, labels, criteria), `k_criteria_*.csv` (criteria and stability per number of states, `nearly_as_stable`), `null_test_*.csv` (real vs surrogates: the test of the mean fit with z, p, excess and relative excess; CH and DB descriptive), `continuum_test_*.csv` (real vs datasets without clusters: gain, stability, bimodality), `IC_net_*.xlsx`, `signal_energy_entropy_*.mat`, `backfitting_*`, `microparam_*`, `microfeatures_*`, `GT_metrics_*`, `language_GT_metrics_*`, `sequence_features_*` (each recording's sequence features, with the G, df and p of its tests, `S.sequence_features`) per group |
+| 3 | `.../Results - smoothing/` | the same from the smoothed labels |
+| 4 | `.../Analysis/Statistical analysis/<tag>/` | `<family>_group_comparison.csv/.xlsx`, `<family>_correlations.csv/.xlsx`, `state_free_features.csv` and `state_free_components.csv` (family `state_free`); `window_measures.csv` (family `window_measures`), `window_measures_by_state.csv` and `window_measures_by_state_regions.csv` (each region's band power in each state: z, t, n, eta², over all recordings and per group; descriptive); `surrogate_variability.csv` (family `surrogate_variability`); the families `sequence_raw` and `sequence_smoothed` (`sequence_<labels>_group_comparison.csv`, `_correlations.csv`: the sequence features of stage 3); `reliability.csv`; `durations_<labels>.csv` (with the difference beyond coverage: `diff_beyond_coverage`, `d_beyond_coverage`, `p_beyond_coverage`, ANCOVA on coverage and coverage²) and `durations_<labels>_outliers.csv`; in `spectral_profile/` the family `spectral` (every test with N, statistic and its degrees of freedom (`df`: Welch–Satterthwaite, or Aspin–Welch with covariates), p, max-T p, FDR q within its family, and after the adjustment over the run's families `family_q`, `family_selected`, `p_bb`, `significant`; in the group comparisons the effect size `g` with its CI, Hedges' g or with covariates the adjusted g, and `g_unadjusted`, the raw values' g, with its CI; in the correlations `r`, `t_hc3`, the slope over its HC3 standard error that is permuted, and `StatisticalTest`, the type and test), figures of the tests significant after the adjustment over families (drawn for `p_maxT_family` ≤ alpha, those not significant after the adjustment over families removed at the end of the stage; `<family>_<comparison>_<feature>_s<state>.png`, `<family>_<correlation set>_<feature>_<scale>_s<state>.png`); the group comparisons also give each group's mean and SD of the raw values (`mean_A`, `sd_A`, `mean_B`, `sd_B`, on the subjects of the test) and their N; `summary.csv` (one row per family: its tests and those with a within-family q below `S.alpha`, `group_q_below_alpha` and `corr_q_below_alpha`, strictly below, where `n_q_fdr` of `families.csv` counts q ≤ `S.alpha`; `status` "failed" for a family that failed; `code_fingerprint` and `subject_table_fingerprint`: the code of the statistics and the subject table, also in `provenance_stage4.mat` and the log), `families.csv` (every family: its p (max-statistic, or Simes for tables made otherwise), family q, selected, F and R; `family_p_mc_low`, `family_p_mc_high`: the 95% Clopper–Pearson interval of a max-statistic `family_p` from the number of permutations), `failures.csv` (only when a step failed: what, message), `analysis_log.txt` (with the sample sizes, the covariates each comparison uses, and the permutation resolution of the largest family) |
+| 4 | `.../Analysis/Statistical analysis/<inv>_<band>_<measure>/` (static analyses) | `static_GT_<matrix>_*`, `static_networks_<matrix>_*`, `static_regions_<matrix>_*`, `static_power_*` (the families of `S.static_families`; power in the first measure's folder only), `features_<matrix>.csv` (every feature of every recording), `static_reliability.csv` (NaN, with the count in `note`, when fewer than max(3, half of the recordings) have both halves; `r_within_groups`: r with each group's mean removed from both halves), `group_matrices_<matrix>.png` (the mean matrix of each group and the differences of the comparisons; recordings without the measure left out, n in the titles) |
+| 4 | `.../Analysis/NBS/<inv>_<band>_<measure>/` (and `NBS/components.csv`: every component of the run with `q_run`) | `NBS_<matrix>.csv/.mat` (components: comparison, contrast, edges, regions, p, `p_both`, `q_run`: Benjamini–Hochberg over the components of every NBS of the run, exploratory), `enrichment_<matrix>.csv` (networks against random and spin labels), `edges_<comparison>_<matrix>.csv` (every edge: group means, difference, G and its z, the NBS statistic), figures `<comparison>_<matrix>_edges.png` and `..._NBS_<direction>_component_<k>.png` |
+| 3 static only | `Statistics/<run>/` (`S.dynamic = false`) | `Statistical analysis/` and `NBS/` as above, without the state families |
+| 4 | `.../Analysis/Network visualization/` | language strength; per tag: `state_region_power_<tag>.png` (each region's band power in each state, the z of `window_measures_by_state_regions.csv` on the cortex; descriptive), `BNS_circular_<tag>.png` (connectograms by network: strongest 5% of each state's mean, and the 5% of edges that differ most from the mean of all windows, red stronger, blue weaker), `BNS_brain_<tag>.png` and `BNS_brain_mean_<tag>.png` (the same edges inside the cortex, from the left, above and right); `state_network_contrast_<tag>.csv` (every network and pair of networks per state: mean contrast, mean t, z and p against random and rotated labels, q, `boot_top`, `boot_same_sign`), `state_network_labels_<tag>.txt` (per state, the blocks with q < alpha against rotated labels), `BNS_network_blocks_<assignment>_<tag>.png`, `state_contrast_<tag>.mat`; `RSN_profile_<tag>.csv` and `BNS_RSN_*.png` (within-network connectivity of each state's mean); BrainNet Viewer `.node`/`.edge` files of each state's map, mean and difference from the mean (`*_deviation_*`), all edges and top 5% |
+| all | `logs/`, `provenance_*.mat` | settings, toolbox versions and summaries of each run |
+
+## Comparing two runs
+
+`tools/compare_runs.m` asks whether the states of one run are those of
+another: other settings, another band, measure, window length or atlas, or
+another subset of the recordings. Each run's windows are those of its
+measure `S.state_conn` (the debiased wPLI has windows of its own).
+
+```matlab
+A = struct('S', SA, 'band', 'alpha', 'name', 'main');      % SA, SB: each run's settings
+B = struct('S', SB, 'band', 'alpha', 'name', '2 s windows');
+T = compare_runs(A, B, 'comparison/2s');                    % add run_dir when the folder is not bns_run_dir(S)
+```
+
+Recordings are paired by name. **Maps**: B's states matched to A's by
+|cos| (Hungarian assignment), with |cos| and the r of their state-specific
+parts (map minus its run's mean map; whole maps all look alike when one
+pattern dominates every window); with different atlases the finer run's
+maps are averaged over the coarser regions when each lies inside one.
+**Moments**: each window of A paired with the window of B that holds its
+centre: adjusted Rand index and agreement of the matched states.
+**Backfit**: A's maps applied to B's windows (same regions and measure).
+**Recordings**: r of the coverage of the matched states. **Reliability**
+of both runs (odd against even 10 s blocks). Writes `summary.txt`,
+`maps.csv`, `windows.csv`, `coverage.csv`, `reliability.csv`. Two runs
+can have close maps yet label the same moments differently, while the
+coverage per recording stays reliable: ask the question at all three
+levels (maps, moments, recordings).
+
+To see whether the states replicate across sites or datasets: run stage 3
+on each subset (a subject table of its recordings as `S.subs_info`, with
+its own `S.run_name`), then `compare_runs(all, subset)` and
+`compare_runs(subset 1, subset 2)`. Two subsets with no recording in
+common are compared on the maps, the backfit (A's maps applied to B's
+windows) and the mean coverage of the matched states over each run's own
+recordings; the windows and the r of the coverage need recordings in
+common and are left empty (NaN). When the maps cannot be compared either
+(atlases that do not nest), there is nothing to match the states on and
+`compare_runs` stops with `compare_runs:match`.
+
+## Reproducibility
+
+Every random step is seeded (`S.seed`; per-subject draws from the subject's
+ID, so adding a recording does not change the others); parallel and serial
+runs give the same results up to floating-point rounding; each stage saves
+its settings, the toolbox versions and a summary (`provenance_*.mat`).
+Re-running is safe: stage 1 recomputes a recording when the recording
+(with its .fdt/.eeg/.vmrk files), a stage 1 setting or the stage 1 code
+changed, and skips it otherwise; stages 3 and 4 use the recordings of
+`S.data` that have stage 1 outputs (a failed recording is left out with a
+warning) and stop if those outputs were made with other settings or code;
+the slow clustering is cached and redone only when the windows, the
+settings or the clustering code (`3- Dynamic connectivity/fun/Clustering`)
+change. When a change of the stage 1 code leaves its outputs unchanged
+(a new measure, for instance), the fingerprints of the code before and
+after it can be listed in `1- EEG source connectivity/equivalent_code.txt`,
+so that outputs made with the former stay up to date; for a change of the
+clustering code that clusters the same (a comment, for instance),
+`3- Dynamic connectivity/fun/Clustering/equivalent_code.txt` does the same
+for cached clusterings, with the stability, surrogate and continuum tests
+cached with them (each file says how).
