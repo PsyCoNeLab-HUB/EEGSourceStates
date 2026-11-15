@@ -64,9 +64,15 @@ its own: the same code, with a template set up for static analyses.
     C++ 2010 Redistributable (x64); `setup_toolboxes` stops with this
     remedy when it is missing.
   - Tested on macOS (Apple silicon) with R2024b and R2026a.
-  - Stage 3 keeps every window in memory and prints the memory it needs
-    (about 10 GB for 136,000 windows of 68 regions, e.g. some 140
-    recordings of 300 s in alpha).
+  - Memory: each parallel worker held up to about 5.5 GB (resident
+    memory, measured with 60 channels, 300 s at 1000 Hz, 15,002 sources
+    and 68 regions), so `S.max_workers` × 5.5 GB, plus the MATLAB client,
+    should fit in the free memory (about 12 workers on 96 GB).
+  - Stage 3 keeps every window in memory and prints an estimate of the
+    memory it needs (about 9.4 GB for 136,000 windows of 68 regions,
+    e.g. some 140 recordings of 300 s in alpha). During the surrogate
+    test the MATLAB client held up to about twice that (17.4 GB
+    measured), beside its workers.
 - Free toolboxes, not redistributed here (tested versions and details are
   in `docs/toolboxes.md`):
 
