@@ -12,8 +12,9 @@ function report = check_subject_table(S, sizes)
 %     each group of S.groups and those in none (left out of the group analyses);
 %   - checks that every column named by S.comparisons and by the
 %     covariates of S.covariates and S.correlations is in the table (a
-%     covariate made by the pipeline, a spectral-profile or IAF measure,
-%     excepted), and that every correlation set matches a numeric column;
+%     covariate the pipeline makes with these settings excepted: a measure
+%     of the spectral profile with S.spectral_profile, the IAF with bands
+%     anchored on it), and that every correlation set matches a numeric column;
 %   - prints the sample size of every comparison and correlation set, with
 %     the covariates each can use (check_sample_sizes).
 %   Errors (check_subject_table:*): the table not found; no recording with a
@@ -107,7 +108,9 @@ fprintf('  groups: %s', strjoin(compose('%s %d', string(S.groups(:)), report.n_g
 if any(gi == 0), fprintf('; in none (left out): %s', some(Tr.(S.id_column)(gi == 0))); end
 fprintf('\n');
 % columns named by the comparisons and the covariates
-made = [spectral_profile_measures(), {'IAF', 'IAF_PAF', 'IAF_CoG', 'IAF_IRASA', 'IAF_specparam'}];
+made = {};                                      % the covariates these settings make later
+if S.spectral_profile, made = spectral_profile_measures(); end
+if isfield(S, 'iaf_used') && S.iaf_used, made = [made, {'IAF', 'IAF_PAF', 'IAF_CoG', 'IAF_IRASA', 'IAF_specparam'}]; end
 cols = T.Properties.VariableNames;
 for k = 1:numel(S.comparisons)
     c = S.comparisons(k);
@@ -123,8 +126,11 @@ need = S.covariates;
 for k = 1:numel(S.correlations), need = [need, S.correlations(k).covariates]; end %#ok<AGROW>
 bad = setdiff(setdiff(need, cols), made);
 if ~isempty(bad)
-    error('check_subject_table:column', 'Covariate(s) %s not in the subject table (S.covariates, S.correlations)', ...
-        strjoin(bad, ', '));
+    off = intersect(bad, spectral_profile_measures());
+    hint = '';
+    if ~isempty(off), hint = sprintf('; %s: measures of the spectral profile, made only with S.spectral_profile = true', strjoin(off, ', ')); end
+    error('check_subject_table:column', 'Covariate(s) %s not in the subject table (S.covariates, S.correlations)%s', ...
+        strjoin(bad, ', '), hint);
 end
 % every correlation set (and covariate set with its own columns) matches
 % at least one numeric column of the table: a set that matches none would

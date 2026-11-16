@@ -19,9 +19,10 @@ function report = check_sample_sizes(S, ids)
 %   in the subject table and every covariate used.
 %   report = check_sample_sizes(S, ids) counts the recordings of subject
 %   IDs ids instead (check_subject_table, before stage 1; the PSD
-%   statistics). A covariate the pipeline makes later (the spectral
-%   profile, the IAF of stage 1) and not yet in the table is not counted,
-%   with a note.
+%   statistics). A covariate the pipeline makes later with these settings
+%   (the spectral profile with S.spectral_profile, the IAF of stage 1 with
+%   bands anchored on it) and not yet in the table is not counted, with a
+%   note; one these settings never make is named in a warning.
 %   Also:
 %   - a note when one group of a comparison is at least 3 times larger
 %     than the other: with unequal groups and variances the groups are not
@@ -67,7 +68,7 @@ catg = {};
 if isfield(S, 'categorical_covariates'), catg = cellstr(S.categorical_covariates); end
 fprintf('Sample sizes (recordings in the subject table, with the covariates each test can use):\n');
 categorical_warning(T, S, catg);
-covs = available(T, S.covariates, 'S.covariates');
+covs = available(T, S.covariates, 'S.covariates', S);
 Zg = [];  zg_names = {};
 if ~isempty(T), [Zg, zg_names] = covariate_matrix(T, covs, catg); end
 if exist('skipped', 'var'), skipped_bands(S, T, string(ids), skipped); end
@@ -129,7 +130,7 @@ for k = 1:numel(sets)
     end
     try
         insub = select_subjects(T, cs.subjects);
-        [Zc, zc_names] = covariate_matrix(T(insub, :), available(T, cs.covariates, cs.name), catg);
+        [Zc, zc_names] = covariate_matrix(T(insub, :), available(T, cs.covariates, cs.name, S), catg);
     catch err
         warning('run_statistics:sample_size', 'Correlation set %s: %s', cs.name, err.message);
         continue
@@ -168,23 +169,34 @@ for k = 1:numel(sets)
 end
 end
 
-function covs = available(T, covs, what)
-% the covariates in the table; those the pipeline makes later (spectral
-% profile, IAF of stage 1) and not yet there are not counted (a note), any
+function covs = available(T, covs, what, S)
+% the covariates in the table; those the pipeline makes later with these
+% settings (made_later) and not yet there are not counted (a note), any
 % other absent one is named in a warning (its tests will fail)
 covs = cellstr(covs);
 absent = setdiff(covs, T.Properties.VariableNames, 'stable');
 if isempty(absent), return; end
-later = absent(ismember(absent, [spectral_profile_measures(), {'IAF', 'IAF_PAF', 'IAF_CoG', 'IAF_IRASA', 'IAF_specparam'}]));
+later = absent(ismember(absent, made_later(S)));
 if ~isempty(later)
     fprintf('  %s: covariate(s) %s made later by the pipeline (spectral profile or IAF): not counted here\n', ...
         what, strjoin(later, ', '));
 end
 other = setdiff(absent, later, 'stable');
 if ~isempty(other)
-    warning('run_statistics:sample_size', '%s: covariate(s) %s not in the subject table', what, strjoin(other, ', '));
+    off = intersect(other, spectral_profile_measures(), 'stable');
+    hint = '';
+    if ~isempty(off), hint = sprintf(' (%s: measures of the spectral profile, made only with S.spectral_profile = true)', strjoin(off, ', ')); end
+    warning('run_statistics:sample_size', '%s: covariate(s) %s not in the subject table%s', what, strjoin(other, ', '), hint);
 end
 covs = setdiff(covs, absent, 'stable');
+end
+
+function m = made_later(S)
+% the covariates the pipeline makes with these settings: the measures of the
+% spectral profile (S.spectral_profile), the IAF of stage 1 (bands anchored on it)
+m = {};
+if S.spectral_profile, m = spectral_profile_measures(); end
+if isfield(S, 'iaf_used') && S.iaf_used, m = [m, {'IAF', 'IAF_PAF', 'IAF_CoG', 'IAF_IRASA', 'IAF_specparam'}]; end
 end
 
 function categorical_warning(T, S, catg)

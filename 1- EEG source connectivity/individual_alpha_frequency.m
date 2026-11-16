@@ -141,8 +141,10 @@ elseif strcmp(opt.no_peak, 'cog') && ~isnan(R.cog)
     R.value = R.cog;  R.source = "cog";
     flags(end + 1) = sprintf('no %s: CoG used', upper(opt.measure));
 else
-    flags(end + 1) = sprintf('no %s on %d or more channels: left out of the anchored bands', ...
-        upper(opt.measure), opt.cmin);
+    nor = '';
+    if strcmp(opt.no_peak, 'cog'), nor = ', nor a CoG'; end    % the fallback failed too
+    flags(end + 1) = sprintf('no %s on %d or more channels%s: left out of the anchored bands', ...
+        upper(opt.measure), opt.cmin, nor);
 end
 % the checks disagree: kept, but to be looked at (stage1_summary.csv). In
 % simulation, a weak alpha next to strong beta misled restingIAF and IRASA

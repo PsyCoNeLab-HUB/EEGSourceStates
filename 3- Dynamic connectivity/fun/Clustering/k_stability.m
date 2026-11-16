@@ -1,6 +1,6 @@
-function St = k_stability(X, rec_windows, rec_group, NCs, method, opts, seed, n_splits, parallel, max_workers)
+function St = k_stability(X, rec_windows, rec_group, NCs, method, opts, seed, n_splits, parallel, max_workers, progress)
 %K_STABILITY Reproducibility of the states across halves of the recordings, for each number of states.
-%   St = k_stability(X, rec_windows, rec_group, NCs, method, opts, seed, n_splits, parallel, max_workers)
+%   St = k_stability(X, rec_windows, rec_group, NCs, method, opts, seed, n_splits, parallel, max_workers, progress)
 %   X            edges x windows, unit norm, the recordings one after the other
 %   rec_windows  number of windows of each recording (in the order of X)
 %   rec_group    group of each recording (the halves are stratified by group)
@@ -18,10 +18,14 @@ function St = k_stability(X, rec_windows, rec_group, NCs, method, opts, seed, n_
 %   is as reproducible as keeping them apart). The validity criteria are
 %   not used for this: on real recordings the K they choose can follow the
 %   range of K tested.
+%   progress  true: a line after each split-half (split b of n, seconds
+%           since the start), for long runs (default false)
 %   St      table: K, stability (median ARI over the splits), ari_p10,
 %           ari_p90; St.Properties.UserData: ari (splits x K), the halves
 if nargin < 9, parallel = false; end
 if nargin < 10, max_workers = 8; end
+if nargin < 11, progress = false; end
+t0 = tic;
 rec_windows = rec_windows(:);
 rec_group = rec_group(:);
 n_rec = numel(rec_windows);
@@ -55,6 +59,7 @@ for b = 1:n_splits
         [~, l2] = max(state_similarity(R2.A_all{i}, X, method), [], 1);
         ari(b, i) = adjusted_rand(l1, l2);
     end
+    if progress, fprintf('  split-half %d of %d (%.0f s)\n', b, n_splits, toc(t0)); end
 end
 St = table(NCs(:), median(ari, 1)', prctile(ari, 10, 1)', prctile(ari, 90, 1)', ...
     'VariableNames', {'K', 'stability', 'ari_p10', 'ari_p90'});

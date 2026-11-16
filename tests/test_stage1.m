@@ -846,6 +846,12 @@ for alpha = [0 2]
                 verifyTrue(tc, isnan(R.value), what);
                 verifySubstring(tc, R.flag, 'not an alpha peak', what);
                 verifyGreaterThanOrEqual(tc, R.irasa_edge, 0.5, what);
+                if fs == 250 && nch == 10               % the CoG fallback, on the same flank, fails too: named
+                    oc = opt;  oc.no_peak = 'cog';
+                    evalc('Rc = individual_alpha_frequency(Xr, chans, fs, [1, size(Xr, 2)], oc);');
+                    verifyTrue(tc, isnan(Rc.value));
+                    verifySubstring(tc, Rc.flag, 'nor a CoG: left out of the anchored bands');
+                end
             else
                 verifyLessThan(tc, abs(R.value - truth.subjects(1).iaf), 0.5, what);   % 10.52-10.56 for 10.28
             end

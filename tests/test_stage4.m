@@ -979,9 +979,14 @@ S2 = S;  S2.comparisons(1).A = {'group', '==', 'patient'; 'dose', '>', 0};
 verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:column');
 S2 = S;  S2.covariates = {'age', 'education'};
 verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:column');
-S2 = S;  S2.covariates = {'age', 'alpha_pw_post'};              % made by the pipeline later: not an error
+S2 = S;  S2.covariates = {'age', 'alpha_pw_post'};              % never made (S.spectral_profile = false): an error
+verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:column');
+S2.spectral_profile = true;                                      % made by the pipeline later: not an error
 txt = evalc('check_subject_table(S2)');
 verifySubstring(tc, txt, 'alpha_pw_post made later by the pipeline');
+S2 = S;  S2.covariates = {'age', 'IAF'};  S2.iaf_used = true;    % the IAF of stage 1 (bands anchored on it)
+txt = evalc('check_subject_table(S2)');
+verifySubstring(tc, txt, 'IAF made later by the pipeline');
 S2 = S;  S2.groups = {'P', 'C'};
 verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:groups');
 S2 = S;

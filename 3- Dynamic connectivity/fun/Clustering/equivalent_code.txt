@@ -10,7 +10,8 @@
 % and after the change). Any later change of this folder changes <current>,
 % so the rows no longer apply: list the earlier codes again for the new one
 % when that change also leaves the clusterings unchanged.
-a41f9cae6d98cfcecb5421b193034b9a 5f75510f13b022d7cb5421b193034b9a earlier code with the same outputs for the same settings
-a41f9cae6d98cfcecb5421b193034b9a 38a2dc39733b1850cb5421b193034b9a earlier code with the same outputs for the same settings
-a41f9cae6d98cfcecb5421b193034b9a f39732a7d3ede783cb5421b193034b9a earlier code with the same outputs for the same settings
-a41f9cae6d98cfcecb5421b193034b9a 1d60bf80e862185f599b3e8c3c46a24c earlier code with the same outputs for the same settings
+a1da49ffe73c1900cb5421b193034b9a a41f9cae6d98cfcecb5421b193034b9a earlier code with the same outputs for the same settings (a progress line added)
+a1da49ffe73c1900cb5421b193034b9a 5f75510f13b022d7cb5421b193034b9a earlier code with the same outputs for the same settings
+a1da49ffe73c1900cb5421b193034b9a 38a2dc39733b1850cb5421b193034b9a earlier code with the same outputs for the same settings
+a1da49ffe73c1900cb5421b193034b9a f39732a7d3ede783cb5421b193034b9a earlier code with the same outputs for the same settings
+a1da49ffe73c1900cb5421b193034b9a 1d60bf80e862185f599b3e8c3c46a24c earlier code with the same outputs for the same settings

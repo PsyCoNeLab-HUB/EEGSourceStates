@@ -86,7 +86,8 @@ the shipped ICBM152's files gives exactly the shipped results; individual
 heads, the fallback, a missing folder or file; atlases by name and their
 order; the settings; a leadfield made again when its head changes; and
 `make_anatomy` with Brainstorm's ICBM152 template gives the shipped
-cortex, scalp, atlas and cap (skipped without Brainstorm's full tree).
+cortex, scalp, atlas and cap (skipped without Brainstorm's ICBM152
+template, which a git copy of Brainstorm lacks: below).
 
 `test_reference_connectivity` checks stage 1's connectivity measures
 against verified toolboxes, on simulated region signals (10 regions, 90 s
@@ -164,7 +165,7 @@ modules they name);
 `test_static_statistics/test_graph_metrics_equal_bct` without BCT;
 `test_stage4/test_fdr_bh_equals_mafdr` without the Bioinformatics
 Toolbox; `test_anatomy/test_make_anatomy_template` without Brainstorm's
-full tree, and `test_anatomy/test_leadfield_of_a_changed_head` when
+ICBM152 template, and `test_anatomy/test_leadfield_of_a_changed_head` when
 OpenMEEG's programs are installed (the other route is then taken);
 `test_static_stage1/test_lcmv_kappa` when FieldTrip's own limit would
 keep the same components; `test_stage3/test_energy_entropy` without the
@@ -173,6 +174,37 @@ optional NMF toolbox; and
 version of CVIK whose index functions take the number of clusters as a
 third argument (the test checks that `cvi_index` gives the same value
 with either signature).
+
+The reference toolboxes are optional and `tools/fetch_toolboxes.sh` does
+not fetch them. To run those checks, put each one in
+`<Toolboxes>/GitHub resources/` under the folder name below (the
+repository's zip unpacked there), or put its folder on the MATLAB path:
+
+| Reference | Folder | Tests | Source (version checked) |
+|---|---|---|---|
+| PERMUTOOLS (Crosse et al. 2024) | `PERMUTOOLS-master` | `test_reference_statistics`: the max-statistic t tests (`permuttest2`), correlations (`permucorr`), Hedges' g (`booteffectsize`) | github.com/mickcrosse/PERMUTOOLS |
+| PALM (Winkler et al. 2014) | `PALM-master` | `test_reference_statistics`: `perm_ancova_maxT` (`palm`), `t_to_z` (`palm_gtoz`); `tools/validation/palm_comparison.m` | github.com/andersonwinkler/PALM (commit 7c00e18) |
+| ROInets, as in var-EEG-FC (Allouch et al. 2023) | `var-EEG-FC-main/var-EEG-FC-main/+ROInets` | `test_reference_connectivity`: AEC-orth, symmetric orthogonalisation; `test_reference_states`: phase surrogates | github.com/sahar-allouch/var-EEG-FC |
+| Microstate EEGlab toolbox, the whole repository (Poulsen et al. 2018) | `Microstate-EEGlab-toolbox-master` (its `MST1.0` inside) | `test_reference_states`: the state features (`MicroStats`) | github.com/atpoulsen/Microstate-EEGlab-toolbox (commit a46ddd9) |
+| `rand_index` (C. McComb) | `ClusteringPD-main`, or any folder on the path | `test_reference_statistics`: the adjusted Rand index of `k_stability` | github.com/cmccomb/rand_index (the copy checked came with ClusteringPD, Yassine et al.) |
+| statsmodels, wildboottest 0.3.2 (Python) | a virtual environment `<Toolboxes>/python-references` (`python3 -m venv python-references`, then `python-references/bin/pip install wildboottest==0.3.2 statsmodels`), else `python3` with them | `test_reference_statistics`: the HC3 t, the wild bootstrap | PyPI |
+
+Three other tests need files that a fresh install may lack:
+- `test_anatomy/test_make_anatomy_template` needs Brainstorm's ICBM152
+  anatomy template (`brainstorm3/defaults/anatomy/ICBM152`). Brainstorm's
+  zip (neuroimage.usc.edu/brainstorm) has it; its git repository, which
+  `tools/fetch_toolboxes.sh` fetches, does not. Copy that folder from the
+  zip of the same version. `tools/make_anatomy.m` needs it too. The
+  Brainstorm tests of `test_reference_connectivity` do not: they create
+  their protocol without a default anatomy.
+- `test_stage3/test_energy_entropy` needs the optional NMF_neurodevelopment
+  toolbox (`docs/toolboxes.md`).
+- `test_stage3/test_cvik_index_rule_equals_the_validated_copy` needs an
+  edited copy of CVIK whose index functions take the number of clusters
+  as a third argument (the copy the pipeline was first validated with).
+  With the published CVIK, which `tools/fetch_toolboxes.sh` fetches, this
+  test is skipped; the other tests check `cvi_index` with the published
+  functions.
 
 ## Simulated data
 

@@ -68,7 +68,9 @@ its own: the same code, with a template set up for static analyses.
     memory, measured with 60 channels, 300 s at 1000 Hz, 15,002 sources
     and 68 regions), so `S.max_workers` × 5.5 GB, plus the MATLAB client,
     should fit in the free memory (about 12 workers on 96 GB; fewer
-    during stage 3's surrogate test, below).
+    during stage 3's surrogate test, below). Stage 3's continuum test
+    starts as many workers as half the free memory allows at about 10
+    copies of its sample each, and prints their memory.
   - Stage 3 keeps every window in memory and prints the most memory it
     needs, beside its workers, with a warning when that exceeds the free
     memory: about 24 GB for 136,000 windows of 68 regions (e.g. some 140
@@ -297,9 +299,10 @@ Details: `docs/psd.md`.
 
 **Stage 3.** In `results/Connectivity/BNS analysis/<run>/Results/`, before
 reading any state result:
-- `k_criteria_*.csv`: the stability of the chosen number of states (a
-  warning below 0.6), and other numbers of states that are nearly as
-  stable;
+- `k_criteria_*.csv`: the stability of each number of states and the
+  one analysed (column `analysed`): the largest as stable as the best;
+  when none reaches 0.6 (no stable states), the most stable, with a
+  warning; and other numbers of states that are nearly as stable;
 - `null_test_*.csv`: do the states fit the windows better than in
   phase-randomised surrogates? The surrogates keep the spectra and remove
   every change over time, including changes of power. So check the
@@ -529,7 +532,8 @@ the OpenNeuro example (ds003944) when they are where
 `tests/dev_settings.m` expects them (`tests/example_recordings.m`), and
 simulated stand-ins with the same names, channels and sampling rate
 otherwise: no private data are needed. A test whose reference toolbox
-(PALM, PERMUTOOLS, ROInets, ...) is not installed is skipped, not failed.
+(PALM, PERMUTOOLS, ROInets, ...) is not installed is skipped, not failed;
+`docs/validation.md` says where to put them.
 
 The methods were checked against reference toolboxes (Brainstorm,
 FieldTrip, PALM, ROInets, PERMUTOOLS, the Microstate EEGlab toolbox), on

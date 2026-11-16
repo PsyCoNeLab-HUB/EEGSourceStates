@@ -116,7 +116,7 @@ java.lang.System.setProperty('user.home', tmp);    % Brainstorm's user folder: <
 c = onCleanup(@() stop_brainstorm(home, tmp));
 brainstorm('setpath');
 bst_startup(bst, -1, 'local', '');                 % server mode, database in <tmp>/.brainstorm/local_db
-gui_brainstorm('CreateProtocol', 'CompareWithBrainstorm', 0, 0);
+create_protocol('CompareWithBrainstorm');          % without the default anatomy (none in a git copy)
 db_add_subject('S1');
 end
 
@@ -165,4 +165,22 @@ function s = compare(a, b)
 a = double(a(:));  b = double(b(:));
 s = struct('max_abs_diff', max(abs(a - b)), 'r', corr(a, b), 'mean_pipeline', mean(a), ...
     'mean_brainstorm', mean(b), 'min_brainstorm', min(b), 'max_brainstorm', max(b));
+end
+
+function create_protocol(name)
+% a Brainstorm protocol without a default anatomy: gui_brainstorm's
+% CreateProtocol also sets the ICBM152 template as the default anatomy,
+% and fails (MATLAB:catenate:dimensionMismatch) without it, as in a git copy
+% of Brainstorm (defaults/anatomy comes only with its zip); these
+% measures need no anatomy
+db = bst_get('BrainstormDbDir');
+sProtocol = db_template('ProtocolInfo');
+sProtocol.Comment = name;
+sProtocol.SUBJECTS = fullfile(db, name, 'anat');
+sProtocol.STUDIES = fullfile(db, name, 'data');
+sProtocol.UseDefaultAnat = 0;
+sProtocol.UseDefaultChannel = 0;
+iProtocol = db_edit_protocol('create', sProtocol);
+if iProtocol <= 0, error('Brainstorm could not create the protocol %s', name); end
+gui_brainstorm('SetCurrentProtocol', iProtocol);
 end

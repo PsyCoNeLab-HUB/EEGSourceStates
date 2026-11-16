@@ -242,16 +242,20 @@ function test_continuum_test_with_values_near_zero(tc)
 % two recordings with connectivity near 0 and two far above (wPLI): the
 % recording null stays within each edge's range, so no window of it has an
 % edge at exactly 0 (modkmeans scales its first maps edge by edge: 0 / 0 for
-% one state; with values below 0 set to 0 this would stop with an error)
+% one state; with values below 0 set to 0 this would stop with an error).
+% The last recording has fewer windows than its share of the sample: the
+% log gives the windows drawn per recording
 S = tc.TestData.S;
 S.parallel = false;
 S.continuum_test = struct('n_null', 2, 'nulls', {{'recording'}}, 'n_windows', 400, 'reps', 2, ...
     'splits', 2, 'stab_reps', 1);
 cfg = struct('NCs', 2:3, 'max_iterations', 100, 'engine', 'fast');
 rng(73);
-W = [0.01 + 0.005 * abs(randn(200, 15)); abs(0.3 + 0.15 * randn(200, 15)) + 1e-4];   % 4 x 100 windows, 15 edges
-T = continuum_test(S, clustering_method('modkmeans'), cfg, W, repmat(100, 4, 1), [1; 1; 2; 2], 3);
+W = [0.01 + 0.005 * abs(randn(200, 15)); abs(0.3 + 0.15 * randn(140, 15)) + 1e-4];   % 100, 100, 100, 40 windows, 15 edges
+method = clustering_method('modkmeans');
+txt = evalc('T = continuum_test(S, method, cfg, W, [100; 100; 100; 40], [1; 1; 2; 2], 3);');
 verifyTrue(tc, all(isfinite(T.null_mean)));
+verifySubstring(tc, txt, 'Continuum test: 340 windows (40 to 100, median 100 per recording)');
 end
 
 function test_criteria_choose_planted_k(tc)
@@ -426,6 +430,15 @@ verifyEqual(tc, alt, 3);
 verifyEqual(tc, i, 2);
 verifyEqual(tc, alt, 3);
 verifyError(tc, @() choose_k(st, 3:7, 0.1, 8), 'choose_k:k_fixed');
+% no stable states (best below 0.6): the most stable k, not the largest within
+% 0.02, which would follow the top of NCs (stabilities of an unstable band)
+un = [0.112 0.110 0.105 0.089 0.097];
+[i, alt] = choose_k(un, 3:7, 0.1);
+verifyEqual(tc, i, 1);
+verifyEqual(tc, alt, 4:7);
+verifyEqual(tc, choose_k(un, 3:7, 0.1, [], 0.1), 5);    % a lower threshold: the rule within 0.02 again
+verifyEqual(tc, choose_k(un, 3:7, 0.1, 6), 4);          % S.k_fixed still wins
+verifyEqual(tc, choose_k([0.60 0.59 0.30], 3:5, 0.1), 2);   % at the threshold: the rule within 0.02
 end
 
 function test_k_choice_rules(tc)

@@ -138,6 +138,7 @@ for b = 1:numel(bands)
         if ~isempty(Res), fprintf('%s: cached result reused\n', method.name); end
         if isempty(Res)
             t0 = tic;
+            fprintf('%s: clustering %d windows, %s\n', method.name, size(X, 2), where_run(S, method));
             Res = run_clustering_by_k(X, cfg.NCs, method, cfg, S.seed, S.parallel, S.max_workers);
             fprintf('%s: %d windows, k = %s, %d restarts each (%.0f s)\n', method.name, size(X, 2), ...
                 mat2str(cfg.NCs), cfg.reps, toc(t0));
@@ -168,24 +169,33 @@ for b = 1:numel(bands)
             if isempty(St)
                 t1 = tic;
                 o = cfg;  o.reps = S.stability.reps;
+                fprintf('Stability of the states: %d split-halves x %d numbers of states, %s\n', ...
+                    S.stability.splits, numel(cfg.NCs), where_run(S, method));
                 St = k_stability(X, sub_trials, subs_group, cfg.NCs, method, o, S.seed, S.stability.splits, ...
-                    S.parallel, S.max_workers);
+                    S.parallel, S.max_workers, true);
                 fprintf('Stability of the states: %d split-halves x %d numbers of states, %d restarts (%.0f s)\n', ...
                     S.stability.splits, numel(cfg.NCs), S.stability.reps, toc(t1));
                 save(stab_cache, 'St', 'stab_key');
             end
-            % the largest k as reproducible as the best (within 0.02), or
-            % S.k_fixed; the other numbers of states within S.k_alternatives of
-            % the best are flagged as solutions worth analysing too (choose_k)
+            % the largest k as reproducible as the best (within 0.02), the most
+            % stable k when none is stable (below 0.6: in the validation grid
+            % of 16 simulated recordings this flagged every dataset without
+            % states and 48 of 55 with states not recovered, under 0.15 above
+            % chance, and none of 82 recovered ones; 0.5 missed 4 of 10
+            % without states), or S.k_fixed; the other numbers of states within
+            % S.k_alternatives of the best are flagged as solutions worth
+            % analysing too (choose_k)
+            stable = 0.6;
             best = max(St.stability);
             k_best = cfg.NCs(find(St.stability == best, 1));
-            [evalCrit.indOptClu, alternatives] = choose_k(St.stability, cfg.NCs, S.k_alternatives, S.k_fixed);
+            [evalCrit.indOptClu, alternatives] = choose_k(St.stability, cfg.NCs, S.k_alternatives, S.k_fixed, stable);
             evalCrit.optClu = cfg.NCs(evalCrit.indOptClu);
             evalCrit.optNumClu = evalCrit.optClu;
             evalCrit.stability = St;
             evalCrit.alternatives = alternatives;
             St.nearly_as_stable = ismember(St.K, alternatives);
-            evalCrit.table = [evalCrit.table, St(:, {'stability', 'ari_p10', 'ari_p90', 'nearly_as_stable'})];
+            St.analysed = St.K == evalCrit.optClu;
+            evalCrit.table = [evalCrit.table, St(:, {'stability', 'ari_p10', 'ari_p90', 'nearly_as_stable', 'analysed'})];
             disp(St);
             if ~isempty(S.k_fixed)
                 fprintf('Number of states fixed at %d (S.k_fixed): stability %.2f, best %.2f at k = %d\n', S.k_fixed, ...
@@ -201,13 +211,12 @@ for b = 1:numel(bands)
                     St.stability(evalCrit.indOptClu), mat2str(alternatives), ...
                     mat2str(St.stability(ismember(St.K, alternatives))', 2));
             end
-            % below 0.6: in the validation grid (16 simulated recordings) this
-            % flagged every dataset without states and 48 of 55 with states not
-            % recovered (under 0.15 above chance), and none of 82 recovered ones;
-            % 0.5 missed 4 of 10 without states
-            if best < 0.6
+            if best < stable
+                analysed = 'it is analysed';
+                if ~isempty(S.k_fixed), analysed = sprintf('k = %d analysed (S.k_fixed)', S.k_fixed); end
                 warning('stage3:unstable', ['No stable states: the best agreement between halves of the recordings ' ...
-                    'is ARI %.2f (k = %d); the states may not be reproducible'], best, k_best);
+                    'is ARI %.2f (k = %d; %s); the states may not be reproducible. Read the state-free ' ...
+                    'features first'], best, k_best, analysed);
             end
         end
         if ~isempty(S.k_fixed) && ~strcmp(S.k_selection, 'stability')
@@ -616,3 +625,13 @@ for i = 1:numel(names), V.(names{i}) = values{i}; end
 save(file, '-struct', 'V', '-v7.3');
 end
 
+function s = where_run(S, method)
+% where the clusterings run: parallel workers (one per number of states), or
+% this MATLAB alone, whose matrix products use every core it gets (a busy
+% machine gives it fewer; S.max_workers does not shorten the step)
+if S.parallel && method.parallel
+    s = 'one number of states per parallel worker';
+else
+    s = 'in this MATLAB (its matrix products on every core; no parallel workers for this method and engine)';
+end
+end

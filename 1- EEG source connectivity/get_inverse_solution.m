@@ -36,7 +36,15 @@ function filters = get_inverse_solution(eeg, srate, noiseCov, ftHeadmodel, ftLea
 %   only the components within the data rank of the average-referenced
 %   recording (connectivity.signal_rank, MNE-Python's rule), as
 %   MNE-Python's beamformers invert the regularised covariance within its
-%   rank (make_lcmv, rank); a number keeps that many.
+%   rank (make_lcmv, rank); a number keeps that many. With fixed
+%   orientations (the cortical normals, the default) and the covariance of
+%   the same data, kappa changes each source's unit-gain scale only: the
+%   recording lies in its rank subspace, so the components beyond the rank
+%   multiply data of about zero. Measures of phase and of amplitude
+%   correlation do not change with a source's scale; a region's signal
+%   changes only through the weights of its sources in the region mean
+%   (region matrices with and without 'rank': r >= 0.9998 in a test).
+%   kappa matters with free orientations, or with a covariance of other data.
 %   This code was originally developed by Sahar Allouch.
 if nargin < 8, inv = {'eloreta'}; end
 if nargin < 9, opts = struct(); end

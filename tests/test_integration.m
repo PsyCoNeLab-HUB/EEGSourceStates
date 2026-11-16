@@ -139,9 +139,10 @@ for g = {'ctrl', 'psych'}
     verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results - smoothing', ['GT_metrics_' g{1} '_eloreta_beta1_wpli.mat'])));
 end
 Kc = readtable(fullfile(res, 'k_criteria_eloreta_beta1_wpli.csv'));        % k by stability
-verifyTrue(tc, all(ismember({'stability', 'ari_p10', 'ari_p90'}, Kc.Properties.VariableNames)));
+verifyTrue(tc, all(ismember({'stability', 'ari_p10', 'ari_p90', 'analysed'}, Kc.Properties.VariableNames)));
 R = load(fullfile(res, 'CAT_IC_dyn_eloreta_beta1_wpli.mat'), 'results');
-ik = find(Kc.stability >= max(Kc.stability) - 0.02, 1, 'last');
+ik = find(Kc.analysed);                                                 % one k, the rule's (choose_k)
+verifyEqual(tc, ik, choose_k(Kc.stability, Kc.K, S.k_alternatives));
 verifyEqual(tc, size(R.results.kept_maps, 3), Kc.K_with_members(ik));
 cover = accumarray(R.results.labels(:), 1);
 verifyEqual(tc, cover, sort(cover, 'descend'));                         % states numbered by coverage

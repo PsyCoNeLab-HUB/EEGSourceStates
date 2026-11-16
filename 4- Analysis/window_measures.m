@@ -87,7 +87,7 @@ if isfile(x)
         end
     end
 end
-[P, BS, BR] = window_measures_summary(R, K, S.network_tests.min_windows);
+[P, BS, BR, min_rec] = window_measures_summary(R, K, S.network_tests.min_windows);
 P = [table(string(ids(:)), 'VariableNames', {'id'}), P];
 out = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 if ~isfolder(out), mkdir(out); end
@@ -97,6 +97,19 @@ if height(BS)
     [e2, i2] = unique(BS.measure, 'stable');
     fprintf('Window measures of %d recordings; share of their variance within recordings the %d states explain (eta2): %s\n', ...
         n, K, strjoin(compose('%s %.3f', e2, BS.eta2(i2)), ', '));
+    % recordings with at least min_windows windows in each state: a state is
+    % described (z, t) only with at least min_rec of them
+    ns = BS.n(BS.measure == BS.measure(1));
+    few = find(ns < min_rec)';
+    fprintf('  recordings with at least %d windows in each state (described from %d): %s\n', ...
+        S.network_tests.min_windows, min_rec, strjoin(compose('state %d: %d', [1:K; ns(:)']'), ', '));
+    if ~isempty(few)
+        warning('window_measures:few_recordings', ['%s: %d of %d states have fewer than %d recordings with at ' ...
+            'least %d windows in them (states %s): their window measures and region power by state are not ' ...
+            'described (z and t NaN in window_measures_by_state*.csv). Fewer states (S.k_fixed) or longer ' ...
+            'recordings give each state more windows'], tag, numel(few), K, min_rec, S.network_tests.min_windows, ...
+            mat2str(few));
+    end
     if height(BR)
         roi = string(w.info.roi_labels(:));
         BR.region = roi(BR.region);
@@ -104,7 +117,12 @@ if height(BS)
         A = BR(BR.group == "all", :);
         for k = 1:K
             Ak = sortrows(A(A.state == k & ~isnan(A.z), :), 'z', 'descend');
-            fprintf('  state %d: regions with the most power (z, descriptive): %s\n', k, ...
+            nk = max([0; A.n(A.state == k)]);
+            if isempty(Ak)
+                fprintf('  state %d (n = %d): not described (fewer than %d recordings)\n', k, nk, min_rec);
+                continue
+            end
+            fprintf('  state %d (n = %d): regions with the most power (z, descriptive): %s\n', k, nk, ...
                 strjoin(compose('%s %.2f', Ak.region(1:min(3, end)), Ak.z(1:min(3, end))), ', '));
         end
         if S.figures
@@ -213,7 +231,9 @@ for s = 1:K
         ax = nexttile(tl);
         cortex_view(ax, geo, struct('vertex', vtx), [-e e], cmap, views{v});
         if v == 1
-            text(ax, 0, 1.02, sprintf('state %d', s), 'Units', 'normalized', 'FontSize', 9, ...
+            label = sprintf('state %d', s);
+            if all(isnan(Z(:, s))), label = sprintf('state %d: too few recordings, not described', s); end
+            text(ax, 0, 1.02, label, 'Units', 'normalized', 'FontSize', 9, ...
                 'FontWeight', 'bold', 'VerticalAlignment', 'bottom');
         end
         if s == 1, title(ax, names{v}, 'FontSize', 8, 'FontWeight', 'normal'); end

@@ -10,7 +10,9 @@ function failures = run_statistics(S)
 %   and the adjustment over families covers only the families that ran.
 %   S.stop_on_error = true stops at the first failure instead. Stage 1 outputs
 %   made with other settings, code or inputs than now stop it in any case
-%   (stage1_outputs). Each run starts by emptying Statistical analysis/,
+%   (stage1_outputs), and so does a covariate that is a measure of the
+%   spectral profile with S.spectral_profile = false (never made:
+%   prepare_spectral_covariates). Each run starts by emptying Statistical analysis/,
 %   NBS/ and Network visualization/ of its analysis folder (the cached
 %   state contrasts, state_contrasts_*.mat, are kept), so no table, figure
 %   or log of an earlier run is left beside the new ones.
@@ -108,6 +110,7 @@ if nargin < 1, S = []; end
 S = setup_toolboxes(stage_settings(S, 'run_statistics'));
 adir = analysis_dir(S);
 out = fullfile(adir, 'Statistical analysis');
+if ~S.spectral_profile, prepare_spectral_covariates(S); end   % a covariate of the spectral profile, which is off: stops
 if S.dynamic, check_states(S); end              % the states tested are those of the current settings
 guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
 clear_outputs(adir);

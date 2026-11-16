@@ -1,6 +1,6 @@
-function [P, BS, BR] = window_measures_summary(R, K, min_windows)
+function [P, BS, BR, min_rec] = window_measures_summary(R, K, min_windows)
 %WINDOW_MEASURES_SUMMARY Recording summaries of the window measures, and the measures in each state.
-%   [P, BS, BR] = window_measures_summary(R, K, min_windows)
+%   [P, BS, BR, min_rec] = window_measures_summary(R, K, min_windows)
 %   R  struct array, one element per recording: F (windows x measures),
 %      names (measure names), conn (each window's mean connectivity),
 %      labels (each window's state, 1..K; empty: no states); optional:
@@ -17,12 +17,17 @@ function [P, BS, BR] = window_measures_summary(R, K, min_windows)
 %      recordings with at least min_windows windows in the state; t, that
 %      mean over its standard error; n; eta2, the share of a measure's
 %      variance within a recording that the states explain (median over
-%      recordings), the same for every state of a measure
+%      recordings), the same for every state of a measure; described, n
+%      at least MIN_REC (z and t are NaN otherwise: a state seen in one or
+%      two recordings is not described)
 %   BR one row per region, state and group ("all", then each group of
 %      R.group): the same z, t, n and eta2 for each region's power (Preg);
-%      region is the column of Preg. Empty without Preg or states.
+%      region is the column of Preg, described against the group's own
+%      MIN_REC. Empty without Preg or states.
 %      Descriptive: which regions are stronger in a state (the region-level
 %      analogue of the source maps of EEG microstates); not tested
+%   min_rec  the recordings a state needs to be described: a quarter of
+%      the recordings with labels, at least 3
 %   The states of a continuum may still follow power, frequency or
 %   artefacts: eta2 and z say how much they do.
 n = numel(R);
@@ -48,7 +53,9 @@ if ~isempty(ip)
 end
 BS = table();
 BR = table();
+min_rec = NaN;
 if isempty(K) || K < 1 || all(arrayfun(@(r) isempty(r.labels), R)), return; end
+min_rec = needed(nnz(arrayfun(@(r) ~isempty(r.labels), R)));
 rows = {};
 for j = 1:m
     cz = nan(n, K);  eta = nan(n, 1);
@@ -75,6 +82,8 @@ for j = 1:m
     end
 end
 BS = cell2table(rows, 'VariableNames', {'measure', 'state', 'z', 't', 'n', 'eta2'});
+BS.described = BS.n >= min_rec;
+BS.z(~BS.described) = NaN;  BS.t(~BS.described) = NaN;
 if isfield(R, 'Preg') && ~all(arrayfun(@(r) isempty(r.Preg), R))
     BR = by_region(R, K, min_windows);
 end
@@ -84,6 +93,7 @@ function BR = by_region(R, K, min_windows)
 % z, t, n and eta2 of each region's power (Preg) in each state, as BS,
 % over all recordings and over each group's
 n = numel(R);
+labelled = arrayfun(@(r) ~isempty(r.labels), R(:));
 nr = max(arrayfun(@(r) size(r.Preg, 2), R));
 cz = nan(n, K, nr);  eta = nan(n, nr);
 for s = 1:n
@@ -119,10 +129,17 @@ for g = 1:numel(sets)
     sd = reshape(std(Z, 0, 1, 'omitnan'), K, nr);
     t = m ./ (sd ./ sqrt(c));
     t(c < 2) = NaN;
+    ok = c >= needed(nnz(sel & labelled));               % the group's own minimum
+    m(~ok) = NaN;  t(~ok) = NaN;
     e2 = median(eta(sel, :), 1, 'omitnan');
     [st, rg] = ndgrid(1:K, 1:nr);
     rows{g} = table(rg(:), st(:), repmat(sets(g), K * nr, 1), m(:), t(:), c(:), ...
-        reshape(repmat(e2, K, 1), [], 1), 'VariableNames', {'region', 'state', 'group', 'z', 't', 'n', 'eta2'});
+        reshape(repmat(e2, K, 1), [], 1), ok(:), 'VariableNames', {'region', 'state', 'group', 'z', 't', 'n', 'eta2', 'described'});
 end
 BR = vertcat(rows{:});
+end
+
+function m = needed(n_labelled)
+% recordings a state needs to be described: a quarter of those with labels, at least 3
+m = max(3, ceil(n_labelled / 4));
 end

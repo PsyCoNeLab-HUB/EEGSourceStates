@@ -3,7 +3,8 @@ function tests = test_output_guards
 %   From the pipeline folder:  results = runtests('tests/test_output_guards.m')
 %   settings_changes, settings_snapshot and guard_outputs; the folders of
 %   S.analysis_name; the statistics stop before replacing statistics made
-%   with other settings (run_statistics); settings left out with their
+%   with other settings, or with a covariate that is never made
+%   (run_statistics); settings left out with their
 %   default value; stage 1's stored settings hold no code; a head folder
 %   by the files stage 1 reads; check_settings run again on checked
 %   settings with other measures, bands, groups or S.dynamic derives their
@@ -173,6 +174,29 @@ catch err
     verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
     verifySubstring(tc, err.message, 'n_perm');
     verifySubstring(tc, err.message, 'S.analysis_name');
+end
+verifyEqual(tc, readlines(fullfile(out, 'summary.csv'), 'EmptyLineRule', 'skip'), "kept");
+end
+
+function test_statistics_stop_on_a_covariate_never_made(tc)
+% a covariate that is a measure of the spectral profile, with
+% S.spectral_profile = false: run_statistics stops before any family runs,
+% and before deleting anything
+S = static_test_settings();
+S.results = fullfile(tc.TestData.tmp, 'never_made');
+S.subs_info = fullfile(tc.TestData.tmp, 'never_made.csv');
+writetable(table(["P01"; "C01"], ["patient"; "control"], [30; 31], 'VariableNames', {S.id_column, S.group_column, 'age'}), S.subs_info);
+S.covariates = {'age', 'IAF_cov'};
+S = setup_toolboxes(S);
+out = fullfile(analysis_dir(S), 'Statistical analysis');
+mkdir(out);
+writelines("kept", fullfile(out, 'summary.csv'));
+try
+    evalc('run_statistics(S);');
+    verifyFail(tc, 'run_statistics ran with a covariate that is never made');
+catch err
+    verifyEqual(tc, err.identifier, 'prepare_spectral_covariates:off');
+    verifySubstring(tc, err.message, 'IAF_cov');
 end
 verifyEqual(tc, readlines(fullfile(out, 'summary.csv'), 'EmptyLineRule', 'skip'), "kept");
 end

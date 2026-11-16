@@ -93,7 +93,9 @@ S.eloreta_lambda = 0.05;        % FieldTrip default; relative (5% of the mean ei
 S.lcmv_lambda   = '5%';
 S.lcmv_kappa    = [];           % LCMV: [] = FieldTrip's rule (the regularised covariance inverted whole);
                                 % 'rank' = only its components within the data rank (as MNE-Python's
-                                % beamformers); or a number of components
+                                % beamformers); or a number of components. With fixed orientations it
+                                % changes each source's scale only, so the connectivity hardly changes
+                                % (get_inverse_solution)
 S.wmne          = struct('weightExp', 0.5, 'weightLimit', 10, 'SNR', 3);   % lower SNR = stronger regularisation
 
 %% Connectivity (stage 1)
@@ -174,7 +176,8 @@ S.group_files   = {};           % suffix of the per-group files of stage 3 (file
 S.state_conn    = 'wpli';       % measure clustered
 S.NCs           = 3:7;          % numbers of states tested
 S.k_selection   = 'stability';  % number of states: the largest as reproducible as the best across split-halves of the
-                                % recordings (median ARI; a warning below 0.6); 'median_vote' (median of the
+                                % recordings (median ARI, within 0.02); below 0.6 none is stable: the most
+                                % reproducible, with a warning; 'median_vote' (median of the
                                 % 10 criteria's optima) or 'meta_criterion' (the IQM^2/IQR meta-criterion):
                                 % check that they do not follow the range of k tested (k_criteria_*.csv)
 S.stability     = struct('splits', 20, 'reps', 50);   % split-halves (stratified by group) and restarts per half

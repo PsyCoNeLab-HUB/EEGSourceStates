@@ -77,6 +77,31 @@ end
 verifyEqual(tc, BS.measure(1), "power");
 end
 
+function test_states_in_few_recordings_are_not_described(tc)
+% a state with min_windows windows in fewer than a quarter of the
+% recordings (at least 3) is not described: z and t NaN, described false,
+% n kept; the regions alike
+rs = tc.TestData.rs;
+K = 3;  nw = 100;
+R = struct('F', {}, 'names', {}, 'conn', {}, 'labels', {}, 'Preg', {}, 'group', {});
+for s = 1:12
+    l = randi(rs, 2, nw, 1);                                   % states 1 and 2 everywhere
+    if s <= 2, l(1:20) = 3; end                                % state 3 in 2 recordings only
+    X = -9 + 0.3 * randn(rs, nw, 4);
+    R(s) = struct('F', mean(X, 2), 'names', "power", 'conn', randn(rs, nw, 1), 'labels', l, 'Preg', X, 'group', "control");
+end
+[~, BS, BR, min_rec] = window_measures_summary(R, K, 10);
+verifyEqual(tc, min_rec, 3);
+verifyEqual(tc, BS.n', [12 12 2]);
+verifyEqual(tc, BS.described', [true true false]);
+verifyTrue(tc, all(isnan([BS.z(3), BS.t(3)])));
+verifyTrue(tc, ~any(isnan(BS.z(1:2))));
+A = BR(BR.group == "all", :);
+verifyTrue(tc, all(isnan(A.z(A.state == 3))) && ~any(A.described(A.state == 3)));
+verifyEqual(tc, A.n(A.state == 3), repmat(2, 4, 1));
+verifyTrue(tc, all(A.described(A.state < 3)));
+end
+
 function test_summary_without_states(tc)
 rs = tc.TestData.rs;
 R = struct('F', {randn(rs, 50, 1), randn(rs, 60, 1)}, 'names', {"power", "power"}, ...

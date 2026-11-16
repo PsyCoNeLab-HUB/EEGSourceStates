@@ -1,7 +1,9 @@
 function prepare_spectral_covariates(S)
 %PREPARE_SPECTRAL_COVARIATES Compute the spectral profile first when covariates need it.
 %   prepare_spectral_covariates(S), called by the PSD statistics (stage 2),
-%   which run before the statistics: when a covariate of S (S.covariates, a
+%   which run before the statistics, and at the start of run_statistics
+%   with S.spectral_profile = false (to stop before any family runs): when
+%   a covariate of S (S.covariates, a
 %   correlation set or a covariate set) is a measure of the spectral profile
 %   (spectral_profile_measures: alpha_pw_post, exponent_all, IAF, ...) and
 %   not a column of the subject table (nor of iaf.csv), the profile is

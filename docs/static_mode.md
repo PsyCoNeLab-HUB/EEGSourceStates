@@ -160,6 +160,14 @@ Each measure can be estimated in two ways:
 - `'full'`: over all the samples of the recording at once
   (`static_connectivity.m`), as Brainstorm (time resolution "none"),
   FieldTrip and MNE estimate static connectivity of continuous data.
+  The windows do not enter it: `S.window_overlap`, `S.aec_window`,
+  `S.aec_step` and `S.measure_windows` leave the `'full'` matrices of
+  PLV, wPLI, PLI, ciPLV, AEC and AEC-orth unchanged (wPLI, ciPLV and
+  AEC-orth bit-identical in a test). Two settings do change them: with `S.filter_transition =
+  'window'` (the default with states) the band-pass filter's transition
+  follows `S.window_cycles` or `S.window_length`; and the `'full'`
+  dwPLI is estimated over epochs of `S.dwpli_epoch_cycles` cycles, its
+  trials.
 - Both: `{'full', 'window_mean'}`; each is analysed and reported on its
   own (`features_full.csv`, `features_window_mean.csv`,
   `static_reliability.csv`, `static_reliability_window_mean.csv`, NBS

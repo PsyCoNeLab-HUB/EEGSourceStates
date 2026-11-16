@@ -41,7 +41,13 @@ function T = continuum_test(S, method, cfg, W, sub_trials, subs_group, K)
 %   nulls' mean, SD, minimum and maximum, and p = (1 + #nulls >= real) /
 %   (1 + n_null); the bimodality row has k = K. With clusters the real gain
 %   exceeds every null; on a continuum it does not. The nulls run on
-%   parallel workers (S.parallel).
+%   parallel workers (S.parallel), as many as half the memory free at the
+%   start allows at about 10 copies of the sample per worker (the sample,
+%   the two copulas' sorted values, a null and the clustering's copies; 10.5
+%   measured with the MATLAB worker itself): memory taken later by other
+%   programs is not counted. The log gives the windows drawn per recording
+%   (fewer than S.continuum_test.n_windows / recordings in recordings with
+%   fewer windows) and the workers' memory.
 o = S.continuum_test;
 rs = RandStream('mrg32k3a', 'Seed', S.seed);
 nrec = numel(sub_trials);
@@ -57,7 +63,7 @@ X = double(W(cat(2, pick{:}), :));
 rec = repelem((1:nrec)', nw);
 opts = struct('reps', o.reps, 'max_iterations', cfg.max_iterations, 'engine', cfg.engine);
 NCs = cfg.NCs;
-fprintf('Continuum test: %d windows (%d per recording), %d nulls of each kind (%s)\n', size(X, 1), per, ...
+fprintf('Continuum test: %d windows (%s per recording), %d nulls of each kind (%s)\n', size(X, 1), per_text(nw), ...
     o.n_null, strjoin(o.nulls, ', '));
 t0 = tic;
 obs = cluster_stats(X, nw, subs_group, NCs, K, method, opts, o, S.seed);
@@ -80,10 +86,17 @@ end
 n_workers = 0;
 if S.parallel && ~isempty(ver('parallel')) && numel(jobs) > 1
     mem = available_memory();
+    per_worker = 8 * numel(X) * 10;                   % about 10 copies of the sample per worker
     by_memory = inf;
-    if ~isnan(mem), by_memory = max(1, floor(0.5 * mem / (8 * numel(X) * 6))); end
+    if ~isnan(mem), by_memory = max(1, floor(0.5 * mem / per_worker)); end
     n_workers = min([S.max_workers, numel(jobs), by_memory]);
     if n_workers > 1 && isempty(gcp('nocreate')), parpool('Processes', n_workers); end
+    p = gcp('nocreate');
+    if n_workers > 1 && ~isempty(p), n_workers = min(n_workers, p.NumWorkers); end
+    free = 'free memory unknown';
+    if ~isnan(mem), free = sprintf('%.1f GB free at the start', mem / 2^30); end
+    fprintf('Continuum test: %d workers, about %.1f GB each, %.1f GB in all (%s)\n', ...
+        max(n_workers, 1), per_worker / 2^30, max(n_workers, 1) * per_worker / 2^30, free);
 end
 N = cell(numel(jobs), 1);
 seed = S.seed;
@@ -110,6 +123,13 @@ end
 T = cell2table(rows, 'VariableNames', {'null', 'k', 'measure', 'real', 'null_mean', 'null_sd', 'null_min', ...
     'null_max', 'p'});
 T.Properties.UserData = struct('R2_1', obs.R2_1, 'R2', obs.R2, 'n_windows', size(X, 1));
+end
+
+function s = per_text(nw)
+% the windows drawn per recording: one number, or the range and median
+if min(nw) == max(nw), s = sprintf('%d', nw(1));
+else, s = sprintf('%d to %d, median %g', min(nw), max(nw), median(nw));
+end
 end
 
 function row = summary_row(real, null)
