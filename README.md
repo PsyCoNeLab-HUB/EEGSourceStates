@@ -500,7 +500,9 @@ sites: maps, backfit and coverage, no window-by-window comparison).
     (`cluster_p_bb`); their Benjamini–Hochberg `cluster_q` is descriptive.
   - The permutation p values have a floor of 1/(`S.n_perm` + 1): with
     fewer than about 10 permutations beyond a family's threshold the log
-    warns that the decision rests on few permutations (`resolution_note`).
+    warns that the decision rests on few permutations (`resolution_note`),
+    before the tests (from the families counted then, at most) and at the
+    end (the families tested).
   - Recordings left out (a failed recording, no alpha peak with
     `S.iaf.no_peak = 'exclude'`, an aperiodic fit or alpha peak missing in
     the PSD) are counted per group in the log, with a warning when the
@@ -557,7 +559,10 @@ seeds and sizes (`tools/validation/README.md`).
     families would cover fewer families); a recording whose stage 1
     failed after some bands were saved is left out of every band;
   - the clustering is redone when the windows, the settings or the
-    clustering code change.
+    clustering code change;
+  - the surrogates of stage 4's `surrogate_variability` are cached per
+    recording and computed again only when its stage 1 outputs, the
+    measure, the seed, the number of surrogates or their code change.
 
 ## More detail
 

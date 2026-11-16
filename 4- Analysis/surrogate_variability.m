@@ -30,7 +30,15 @@ function [G, C] = surrogate_variability(S, inv, band, tag)
 %     sd_ratio, sd_conn_surrogate
 %   The surrogate enters as a covariate (or the ratio), never subtracted
 %   before the test. Seeds: stream S.seed + 2000, substream =
-%   the recording's number. Why: with short windows much of the variance
+%   the recording's number. Cached per recording, as the spectral profile
+%   (results/Connectivity/surrogate_variability/<tag>/<recording>.mat): the
+%   values depend only on the recording's stage 1 outputs (its stage 1 key),
+%   the measure and band edges, the seed and substream, the number of
+%   surrogates and this code (with phase_randomise and
+%   window_mean_connectivity), so stage 4 run again (other covariates,
+%   tests, correlation sets, S.analysis_name) reads them instead of
+%   computing them; the log says how many it computes. Why the
+%   surrogates: with short windows much of the variance
 %   of the windows' mean connectivity can be sampling, so a group
 %   difference in its SD can be in part what the groups' spectra imply;
 %   the surrogates separate the two.
@@ -46,12 +54,37 @@ end
 co = S.co;
 ns = S.surrogate_variability_n;
 seed = S.seed + 2000;
-R = cell(n, 1);
+cache_dir = fullfile(S.results, 'Connectivity', 'surrogate_variability', tag);
+if ~isfolder(cache_dir), mkdir(cache_dir); end
+cached = fullfile(cache_dir, strcat(subs(:), '.mat'));
+code = file_fingerprint(cellfun(@which, {'surrogate_variability', 'phase_randomise', 'window_mean_connectivity'}, ...
+    'UniformOutput', false));
+keys = cell(n, 1);
+todo = true(n, 1);
+for s = 1:n
+    w = load(files{s}, 'info');
+    V = struct('stage1', [w.info.settings_key ':' w.info.input_key], 'conn', S.conn{co}, ...
+        'band_hz', w.info.band_hz, 'seed', seed, 'substream', s, 'n', ns, 'code', code);
+    keys{s} = hash_text(jsonencode(V));
+    if isfile(cached{s})
+        try
+            todo(s) = ~strcmp(getfield(load(cached{s}, 'key'), 'key'), keys{s});
+        catch                                          % unreadable: computed again
+        end
+    end
+end
+fprintf('Surrogate variability: %d recordings, %d to compute\n', n, nnz(todo));
+idx = find(todo);
+f_todo = files(idx);  sc_todo = scouts(idx);  c_todo = cached(idx);  k_todo = keys(idx);   % sliced
 nw = 0;
-if S.parallel && ~isempty(ver('parallel')) && n > 8, nw = S.max_workers; end
-if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, n)); end   % S.max_workers, not the default pool size
-parfor (s = 1:n, nw)
-    R{s} = one_recording(files{s}, scouts{s}, S, co, ns, seed, s);
+if S.parallel && ~isempty(ver('parallel')) && numel(idx) > 8, nw = S.max_workers; end
+if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, numel(idx))); end   % S.max_workers, not the default pool size
+parfor (i = 1:numel(idx), nw)
+    save_cache(c_todo{i}, one_recording(f_todo{i}, sc_todo{i}, S, co, ns, seed, idx(i)), k_todo{i});
+end
+R = cell(n, 1);
+for s = 1:n
+    R{s} = getfield(load(cached{s}, 'r'), 'r');
 end
 R = [R{:}];
 P = table(string(ids(:)), [R.n_windows]', 'VariableNames', {'id', 'n_windows'});
@@ -73,6 +106,11 @@ for k = find(cov ~= ""), cv(:, k) = P.(cov(k)); end
 F = table(repmat(P.id, nf, 1), repelem(f(:), n, 1), zeros(n * nf, 1), reshape(P{:, f}, [], 1), ...
     cv(:), repelem(cov(:), n, 1), 'VariableNames', {'id', 'feature', 'state', 'value', 'covariate', 'covariate_name'});
 [G, C] = permu_ttest_permu_corr_BNS(S, F, 'surrogate_variability', out);
+end
+
+function save_cache(file, r, key)
+% r and key saved by name
+save(file, 'r', 'key');
 end
 
 function r = one_recording(cmats_file, scouts_file, S, co, ns, seed, s)

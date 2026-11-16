@@ -225,12 +225,37 @@ Fm = readtable(fullfile(out, 'families.csv'), 'TextType', 'string');   % every f
 verifyEqual(tc, unique(Fm.F), nnz(~isnan(Fm.family_p)));
 verifyEqual(tc, unique(Fm.family_test), "max-statistic");
 verifyGreaterThanOrEqual(tc, height(Fm), 2 * height(M));             % comparisons and correlation sets of each family
+nF = regexp(log, 'Permutation\s+resolution:\s+(\d+)\s+families\s+\(at\s+most,\s+counted', 'tokens', 'once');   % counted before
+verifyNotEmpty(tc, nF);
+verifyGreaterThanOrEqual(tc, str2double(nF{1}), height(Fm));
 nbs_file = fullfile(bns_run_dir(S), 'Analysis', 'NBS', 'eloreta_beta1_wpli', 'NBS_full.csv');
 verifyTrue(tc, isfile(nbs_file));
 Nb = readtable(nbs_file, 'TextType', 'string');
 if height(Nb)                                  % p = (b + 1) / (perms + 1): never 0
     verifyTrue(tc, all(Nb.p >= 1 / 101 - 1e-9) && all(abs(Nb.p * 101 - round(Nb.p * 101)) < 1e-3));
 end
+
+% the surrogate values are cached per recording (results/Connectivity/
+% surrogate_variability/<tag>/): stage 4 again reads them (the same values,
+% none computed; a value planted in the cache comes back), and another
+% number of surrogates computes them all again
+cdir = fullfile(S.results, 'Connectivity', 'surrogate_variability', 'eloreta_beta1_wpli');
+cf = dir(fullfile(cdir, '*.mat'));
+verifyEqual(tc, numel(cf), height(Sv));
+sv_csv = fullfile(tg, 'surrogate_variability.csv');
+txt = evalc('surrogate_variability(Sk, Sk.inv{1}, ''beta1'', ''eloreta_beta1_wpli'');');
+verifySubstring(tc, txt, sprintf('Surrogate variability: %d recordings, 0 to compute', height(Sv)));
+Sv2 = readtable(sv_csv, 'TextType', 'string');
+verifyEqual(tc, Sv2(:, 2:end), Sv(:, 2:end));
+w = load(fullfile(cdir, cf(1).name));
+w.r.sd_conn_surrogate = 7;
+save(fullfile(cdir, cf(1).name), '-struct', 'w');
+evalc('surrogate_variability(Sk, Sk.inv{1}, ''beta1'', ''eloreta_beta1_wpli'');');
+verifyEqual(tc, nnz(readtable(sv_csv).sd_conn_surrogate == 7), 1);
+Sk2 = Sk;  Sk2.surrogate_variability_n = 2;
+txt = evalc('surrogate_variability(Sk2, Sk2.inv{1}, ''beta1'', ''eloreta_beta1_wpli'');');
+verifySubstring(tc, txt, sprintf('%d recordings, %d to compute', height(Sv), height(Sv)));
+verifyFalse(tc, any(readtable(sv_csv).sd_conn_surrogate == 7));
 
 % a file left by an earlier run (energy-entropy, off in this run) is removed
 % by stage 3, so stage 4 cannot read it

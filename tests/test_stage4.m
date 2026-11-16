@@ -1023,6 +1023,33 @@ verifyLessThan(tc, e, 0);
 verifyEqual(tc, e, 6);
 [~, e] = resolution_note(10000, 0.05);
 verifyTrue(tc, isnan(e));
+verifySubstring(tc, resolution_note(50000, 0.05, 324), 'p_bb is then at least F / (n_perm + 1) = 0.0065');
+end
+
+function test_families_counted_before_the_tests(tc)
+% before the tests the statistics count the families, at most: each
+% feature family times the comparisons and the correlation sets with a
+% numeric score that is not their covariate (family_units); the static
+% families of a matrix and measure, the band power once
+% (planned_static_families)
+S = struct('comparisons', struct('name', {'a', 'b'}), 'id_column', 'id', 'group_column', 'group', ...
+    'correlations', struct('name', {'scores', 'labels', 'none'}, 'columns', {'^score', '^label', '^nothing'}, ...
+    'covariates', {{'age'}, {}, {}}), ...
+    'covariate_sets', struct('name', {'scores adjusted', 'no such set'}, 'correlations', {'scores', 'absent'}, ...
+    'covariates', {{'age', 'score_b'}, {'age'}}));
+T = table(["s1"; "s2"], ["p"; "c"], [30; 40], [1; 2], [3; 4], ["x"; "y"], ...
+    'VariableNames', {'id', 'group', 'age', 'score_a', 'score_b', 'label_a'});
+verifyEqual(tc, family_units(S, T), 2 + 1 + 1);       % 'labels': no numeric score; 'none': no column
+verifyEqual(tc, family_units(S, []), 2);               % no subject table: the comparisons
+S2 = S;
+S2.covariate_sets = struct('name', 'scores as covariates', 'correlations', 'scores', ...
+    'covariates', {{'score_a', 'score_b'}});
+verifyEqual(tc, family_units(S2, T), 2 + 1);           % its only scores are its covariates
+Sf = struct('static_families', {{'global', 'networks', 'power'}});
+verifyEqual(tc, planned_static_families(Sf, 1, 1), {'global', 'networks', 'power'});
+verifyEqual(tc, planned_static_families(Sf, 2, 1), {'global', 'networks'});
+verifyEqual(tc, planned_static_families(Sf, 1, 2), {'global', 'networks'});
+verifyEqual(tc, size(planned_static_families(struct('static_families', {{}}), 1, 1)), [1 0]);
 end
 
 function test_nbs_over_the_run(tc)

@@ -640,10 +640,16 @@ its largest statistic. So
 
     n_perm ≥ F / alpha − 1
 
-at the least, and about 10 F / alpha leaves room (9 permutations). Stage 4
-states the rule at its start and the number for its families at its end,
-the PSD statistics at their start (`resolution_note.m`); the PSD has its
-own `S.psd.n_perm`. With 300 families (an analysis of several bands,
+at the least, and about 10 F / alpha leaves room (9 permutations); the
+strongest test of a family selected alone then has `p_bb` ≥ F / (n_perm +
+1). Stage 4 counts its families before any test, at most (the feature
+families of the settings times the comparisons and correlation sets with
+scores: `run_statistics.m`, `family_units.m`), gives these numbers and
+warns when they leave fewer than 9 (`run_statistics:resolution`), so a
+run with too few permutations can be stopped before its tests; at its
+end it gives the numbers for the families tested. The PSD statistics
+count theirs at their start (`resolution_note.m`); the PSD has its own
+`S.psd.n_perm`. With 300 families (an analysis of several bands,
 measures and comparisons), 10,000 permutations allow none (the family's
 largest statistic must beat every permutation) and 50,000 allow 7. A study
 with one comparison and a few feature families (10–20 families) is well

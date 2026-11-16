@@ -64,10 +64,8 @@ for st = 1:numel(S.static_matrices)
     catch err
         failures = failed(failures, sprintf('%s %s, %s matrices', inv, band, which), err, stop);
         for m = 1:numel(S.static_measures)            % every family planned for this matrix: failed
-            fams = S.static_families;
-            if st > 1 || m > 1, fams = setdiff(fams, {'power'}, 'stable'); end
             tag = sprintf('%s_%s_%s', inv, band, S.static_measures{m});
-            for f = reshape(fams, 1, [])
+            for f = planned_static_families(S, st, m)
                 res(end + 1) = struct('tag', string(tag), 'family', string(family_name(f{1}, which)), ...
                     'dir', fullfile(adir, 'Statistical analysis', tag), 'G', [], 'C', [], 'seconds', 0, ...
                     'failed', true); %#ok<AGROW>
@@ -88,9 +86,7 @@ for st = 1:numel(S.static_matrices)
         not_computed_check(D, k, tag, which);
         tag_dir = fullfile(adir, 'Statistical analysis', tag);
         if ~isfolder(tag_dir), mkdir(tag_dir); end
-        fams = S.static_families;
-        if st > 1 || m > 1, fams = setdiff(fams, {'power'}, 'stable'); end   % power: once (one family in the adjustment)
-        fams = reshape(fams, 1, []);              % a row: a 0 x 1 list made one pass of the loop with no family
+        fams = planned_static_families(S, st, m);   % power: once (one family in the adjustment)
         features_ok = true;
         try
             F = static_features(D, k, nodes, fams);

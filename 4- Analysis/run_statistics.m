@@ -68,8 +68,14 @@ function failures = run_statistics(S)
 %   correlation set against what its test needs, with the covariates each
 %   can use (check_sample_sizes: a warning names those that cannot be
 %   tested, whose rows would be NaN or absent; the counts of the summary
-%   are the tests with a p-value), and what the number of permutations
-%   allows (resolution_note).
+%   are the tests with a p-value), and, before any test, the number of
+%   families at most (planned_families: the feature families of the
+%   settings times the comparisons and correlation sets with scores,
+%   family_units) with what the number of permutations allows for them
+%   (resolution_note; a warning, run_statistics:resolution, when fewer than
+%   9 permutations may reach a family's largest statistic for it to be
+%   selected alone), so that a run with too few permutations can be
+%   stopped before its tests.
 % Multiple testing: a family is one feature family x one comparison or
 % correlation set, for one band and inverse method. Every test of a family
 % runs on the same permutations, so the family's largest statistic can be
@@ -122,7 +128,6 @@ if ~S.dynamic, stage_name = 'Statistics (static only)'; end
 fprintf('%s, %s, %d permutations, seed %d\nSubject table: %s\nCovariates of the group comparisons: %s\n', ...
     stage_name, char(datetime('now')), S.n_perm, S.seed, S.subs_info, strjoin([{''}, S.covariates], ' '));
 t_start = tic;
-fprintf('%s\n', resolution_note(S.n_perm, S.alpha));
 if ~isempty(S.subs_info)                         % the table against the recordings (also when run alone)
     check_subject_table(S, false);
 end
@@ -132,6 +137,16 @@ if ~isempty(S.subs_info) && isfile(S.subs_info), table_fp = file_fingerprint({S.
 fprintf('Code of the statistics: %s; subject table: %s\n', code, table_fp);
 window_mean_note(S);
 do_language = ~isempty(S.language_file) && isfile(S.language_file);
+try                                             % the families, at most, against the permutations: before the tests
+    nF = planned_families(S, do_language);
+    if nF > 0
+        [note, e] = resolution_note(S.n_perm, S.alpha, nF, "at most, counted before the tests");
+        if e < 9, warning('run_statistics:resolution', '%s', note); else, fprintf('%s\n', note); end
+    end
+catch err
+    fprintf('%s\n', resolution_note(S.n_perm, S.alpha));
+    warning('run_statistics:families', 'Families not counted before the tests: %s', err.message);
+end
 summary = {};
 failures = strings(0, 2);                       % what, message (failures.csv)
 stop = isfield(S, 'stop_on_error') && S.stop_on_error;
@@ -204,34 +219,8 @@ for b = 1:numel(S.bands)
         inv = S.inv{iv};
         tag = sprintf('%s_%s_%s', inv, band, S.conn{S.co});
         if S.dynamic, fprintf('\n=== %s ===\n', tag); else, fprintf('\n=== %s %s ===\n', inv, band); end
-        runs = {};
-        if S.dynamic                                % the states and the windows
-            lang_files = dir(fullfile(bns_run_dir(S), 'Results', ['language_GT_metrics_*_' tag '.mat']));
-            for ls = S.label_sets
-                runs(end + 1, :) = {['microfeatures_' ls{1}], @() permu_ttest_permu_corr_microfeatures_multcomp_BNS(S, tag, ls{1})}; %#ok<AGROW>
-                runs(end + 1, :) = {['GT_' ls{1}], @() permu_ttest_permu_corr_GT_multcomp_BNS(S, tag, ls{1})}; %#ok<AGROW>
-                if S.sequence_features              % Markov and information features of the sequences
-                    runs(end + 1, :) = {['sequence_' ls{1}], @() permu_ttest_permu_corr_sequencefeatures_BNS(S, tag, ls{1})}; %#ok<AGROW>
-                end
-                if do_language && ~isempty(lang_files)          % the states made language features for this atlas
-                    runs(end + 1, :) = {['language_' ls{1}], @() permu_ttest_permu_corr_language_GT_multcomp_BNS(S, tag, ls{1})}; %#ok<AGROW>
-                end
-            end
-            for st = S.static_matrices
-                if do_language && ~isempty(lang_files)
-                    runs(end + 1, :) = {['static_language_' st{1}], @() static_language_GT_metrics_stats_permu(S, inv, band, st{1})}; %#ok<AGROW>
-                end
-            end
-            if S.state_free                         % window-to-window variation without states
-                runs(end + 1, :) = {'state_free', @() state_free_features(S, inv, band, tag)}; %#ok<AGROW>
-            end
-            if S.window_measures                    % power, frequency and artefacts of the windows
-                runs(end + 1, :) = {'window_measures', @() window_measures(S, inv, band, tag)}; %#ok<AGROW>
-            end
-            if S.surrogate_variability              % variability beyond what the spectra imply
-                runs(end + 1, :) = {'surrogate_variability', @() surrogate_variability(S, inv, band, tag)}; %#ok<AGROW>
-            end
-        end
+        runs = cell(0, 2);
+        if S.dynamic, runs = family_runs(S, inv, band, tag, do_language); end   % the states and the windows
         for k = 1:size(runs, 1)
             t0 = tic;
             try
@@ -345,6 +334,63 @@ else
     fprintf('Outputs: %s\n', fileparts(out));
 end
 diary off
+end
+
+function runs = family_runs(S, inv, band, tag, do_language)
+% the feature families of the states and the windows of one band and
+% inverse (name, function), in the order they run; also counted before the
+% tests (planned_families)
+runs = cell(0, 2);
+lang_files = dir(fullfile(bns_run_dir(S), 'Results', ['language_GT_metrics_*_' tag '.mat']));
+for ls = S.label_sets
+    runs(end + 1, :) = {['microfeatures_' ls{1}], @() permu_ttest_permu_corr_microfeatures_multcomp_BNS(S, tag, ls{1})}; %#ok<AGROW>
+    runs(end + 1, :) = {['GT_' ls{1}], @() permu_ttest_permu_corr_GT_multcomp_BNS(S, tag, ls{1})}; %#ok<AGROW>
+    if S.sequence_features                      % Markov and information features of the sequences
+        runs(end + 1, :) = {['sequence_' ls{1}], @() permu_ttest_permu_corr_sequencefeatures_BNS(S, tag, ls{1})}; %#ok<AGROW>
+    end
+    if do_language && ~isempty(lang_files)      % the states made language features for this atlas
+        runs(end + 1, :) = {['language_' ls{1}], @() permu_ttest_permu_corr_language_GT_multcomp_BNS(S, tag, ls{1})}; %#ok<AGROW>
+    end
+end
+for st = S.static_matrices
+    if do_language && ~isempty(lang_files)
+        runs(end + 1, :) = {['static_language_' st{1}], @() static_language_GT_metrics_stats_permu(S, inv, band, st{1})}; %#ok<AGROW>
+    end
+end
+if S.state_free                                 % window-to-window variation without states
+    runs(end + 1, :) = {'state_free', @() state_free_features(S, inv, band, tag)};
+end
+if S.window_measures                            % power, frequency and artefacts of the windows
+    runs(end + 1, :) = {'window_measures', @() window_measures(S, inv, band, tag)};
+end
+if S.surrogate_variability                      % variability beyond what the spectra imply
+    runs(end + 1, :) = {'surrogate_variability', @() surrogate_variability(S, inv, band, tag)};
+end
+end
+
+function nF = planned_families(S, do_language)
+% the number of families of the run, at most, before any test: the feature
+% families these settings test (the spectral profile, the IAF, those of the
+% states and windows of every band and inverse, family_runs, and the
+% static ones, planned_static_families) times the comparisons and
+% correlation sets with scores (family_units); fewer when a test lacks
+% recordings or a family fails. The subject table without the measures
+% the pipeline joins to it (not made yet; scores are the table's own)
+kinds = double(S.spectral_profile) + double(S.iaf_used && isfile(fullfile(S.results, 'Connectivity', 'iaf.csv')));
+for b = 1:numel(S.bands)
+    for iv = 1:numel(S.inv)
+        tag = sprintf('%s_%s_%s', S.inv{iv}, S.bands(b).name, S.conn{S.co});
+        if S.dynamic, kinds = kinds + size(family_runs(S, S.inv{iv}, S.bands(b).name, tag, do_language), 1); end
+        for st = 1:numel(S.static_matrices)
+            for m = 1:numel(S.static_measures)
+                kinds = kinds + numel(planned_static_families(S, st, m));
+            end
+        end
+    end
+end
+T = [];
+if ~isempty(S.subs_info) && isfile(S.subs_info), T = read_subject_table(rmfield(S, 'results')); end
+nF = kinds * family_units(S, T);
 end
 
 function V = statistics_snapshot(S)

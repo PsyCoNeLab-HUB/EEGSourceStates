@@ -72,6 +72,11 @@ S = tc.TestData.S;
 [~, code] = code_fingerprint(check_settings(S), 'statistics');
 P = load(fullfile(sa, prov)).provenance;
 verifyEqual(tc, P.stage, last_stage(S));
+% the families counted before the tests (at most; the warning text may be
+% wrapped): here every family has tests, so the count is exact
+nF = regexp(tc.TestData.log, 'Permutation\s+resolution:\s+(\d+)\s+families\s+\(at\s+most,\s+counted', 'tokens', 'once');
+verifyNotEmpty(tc, nF);
+verifyEqual(tc, str2double(nF{1}), height(readtable(fullfile(sa, 'families.csv'))));
 verifyEqual(tc, P.code, code);
 verifyEqual(tc, P.subject_table, file_fingerprint({S.subs_info}));
 Q = readtable(fullfile(sa, 'summary.csv'), 'TextType', 'string');

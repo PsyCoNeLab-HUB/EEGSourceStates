@@ -4,7 +4,8 @@ function [s, e] = resolution_note(n_perm, alpha, F, label)
 %   are known (start of the statistics).
 %   s = resolution_note(n_perm, alpha, F) gives the numbers for F families
 %   (end of the statistics); resolution_note(n_perm, alpha, F, label) adds a word
-%   on F (start of the PSD statistics: "at most").
+%   on F (start of the statistics and of the PSD statistics, an upper
+%   bound: "at most").
 %   A permutation p is at least p_min = 1 / (n_perm + 1), and so are a
 %   family's p (family_p, its largest statistic against the permutations'
 %   largest) and a test's family-wise p (p_maxT_family), whatever the size
@@ -13,7 +14,8 @@ function [s, e] = resolution_note(n_perm, alpha, F, label)
 %   alpha / F, and its strongest test is then significant (p_bb =
 %   p_maxT_family F / R <= alpha, with R = 1): a family is selected alone
 %   when at most e = alpha (n_perm + 1) / F - 1 permutations reach its
-%   largest statistic. With e < 0 no family can be selected (n_perm + 1 <
+%   largest statistic, and that test's p_bb is then at least F / (n_perm + 1)
+%   (stated too). With e < 0 no family can be selected (n_perm + 1 <
 %   F / alpha); about 10 F / alpha permutations leave room (e = 9).
 %   e: that number (NaN without F); e < 9 (fewer than about 10 F / alpha
 %   permutations: a family near the threshold is decided by a few
@@ -40,8 +42,8 @@ if e < 0
     return
 end
 s = sprintf(['Permutation resolution: %d families%s; a family is selected alone, and its strongest test ' ...
-    'significant, when at most %d of the %d permutations reach its largest statistic (p <= alpha / F = %.2g)'], ...
-    F, label, e, n_perm, alpha / F);
+    'significant, when at most %d of the %d permutations reach its largest statistic (p <= alpha / F = %.2g; ' ...
+    'that test''s p_bb is then at least F / (n_perm + 1) = %.2g)'], F, label, e, n_perm, alpha / F, F * pmin);
 if e < 9
     s = [s sprintf('; n_perm = %d would allow 9', room)];
 end

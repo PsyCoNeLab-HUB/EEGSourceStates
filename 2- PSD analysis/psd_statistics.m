@@ -158,26 +158,8 @@ end
 
 function F = family_sizes(S, T, L, n_measures)
 % the number of families, at most: level x measure x band x (comparison or
-% correlation set with at least one score: a numeric column of the table
-% matching it)
-sets = {};
-for k = 1:numel(S.correlations), sets(end + 1, :) = {S.correlations(k).columns, S.correlations(k).covariates}; end %#ok<AGROW>
-for k = 1:numel(S.covariate_sets)
-    cs = S.covariate_sets(k);
-    b = S.correlations(strcmp({S.correlations.name}, cs.correlations));
-    if isempty(b), continue; end
-    col = b.columns;
-    if isfield(cs, 'columns') && ~isempty(cs.columns), col = cs.columns; end
-    sets(end + 1, :) = {col, cs.covariates}; %#ok<AGROW>
-end
-names_T = string(T.Properties.VariableNames);
-ns = zeros(1, size(sets, 1));
-for k = 1:size(sets, 1)
-    sc = names_T(~cellfun(@isempty, regexp(cellstr(names_T), sets{k, 1}, 'once')));
-    sc = setdiff(sc, [string(sets{k, 2}), string(S.id_column), string(S.group_column)]);
-    ns(k) = nnz(arrayfun(@(v) isnumeric(T.(v)), sc));
-end
-F = numel(L) * n_measures * (numel(S.comparisons) + nnz(ns));
+% correlation set with at least one score: family_units)
+F = numel(L) * n_measures * family_units(S, T);
 end
 
 function list = measure_list(o)
