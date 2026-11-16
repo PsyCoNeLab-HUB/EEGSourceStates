@@ -547,7 +547,8 @@ S.n_perm = 100;  S.figures = false;
 S.psd.levels = {'sensor'};  S.psd.measures = {'relative'};  S.psd.cluster.run = false;
 S.psd.bands = struct('name', 'alpha', 'fmin', 7, 'fmax', 13);
 S.correlations = S.correlations([]);  S.covariate_sets = S.covariate_sets([]);
-S.covariates = {'exponent_all'};  S.spectral_profile = false;   % its statistics fail (no spectral profile)
+S.covariates = {'exponent_all'};  S.spectral_profile = false;   % its statistics fail (no spectral profile:
+                                                                % the check of the subject table stops them)
 out = fullfile(S.results, 'PSD', S.run_name);
 stale = fullfile(out, 'Statistical analysis', 'summary.csv');
 mkdir(fileparts(stale));  fclose(fopen(stale, 'w'));
@@ -560,7 +561,7 @@ F = readtable(fullfile(out, 'failures.csv'), 'TextType', 'string', 'Delimiter', 
 verifyEqual(tc, F.what, "PSD statistics");
 verifyFalse(tc, isfile(stale));
 S.stop_on_error = true;
-verifyError(tc, @() run_psd_quietly(S), 'prepare_spectral_covariates:off');
+verifyError(tc, @() run_psd_quietly(S), 'check_subject_table:column');
 % a recording that fails: kept without a key, computed again next time
 S.stop_on_error = false;  S.covariates = {};
 S.min_channels = 500;
