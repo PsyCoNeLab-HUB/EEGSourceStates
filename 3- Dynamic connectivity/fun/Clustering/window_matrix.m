@@ -1,9 +1,11 @@
-function X = window_matrix(cmat_all, sub_trials, subs)
+function X = window_matrix(cmat_all, sub_trials, subs, similarity)
 %WINDOW_MATRIX The windows as the clustering sees them: edges x windows, each of unit norm.
-%   X = window_matrix(cmat_all, sub_trials, subs)
+%   X = window_matrix(cmat_all, sub_trials, subs, similarity)
 %   cmat_all    windows x edges (load_and_concatenate), recordings one after the other
 %   sub_trials  number of windows of each recording
 %   subs        name of each recording (for the error messages)
+%   similarity  the clustering method's (clustering_method): 'cosine'
+%               (default) or 'correlation'
 %   The windows in the form modkmeans takes them (edges x windows),
 %   scaled to unit norm so that every window weighs the same in the maps
 %   (modkmeans' labels do not depend on the scale). They are NOT centred:
@@ -13,7 +15,10 @@ function X = window_matrix(cmat_all, sub_trials, subs)
 %   wPLI windows all point the same way, and the states equal those of a
 %   signed k-means.
 %   Stops, naming the recordings, when a window has a NaN or Inf value or is
-%   zero on every edge (it has no direction: every restart's fit would be NaN).
+%   zero on every edge (it has no direction: every restart's fit would be NaN),
+%   and, with the similarity 'correlation', when a window has the same value
+%   on every edge, rounding aside (its correlation with any state is
+%   undefined; the criterion of cluster_kmeans_correlation).
 %   In fun/Clustering so that its code is in the clustering's cache key.
 X = double(cmat_all');
 bad = any(~isfinite(X), 1);
@@ -27,6 +32,14 @@ if any(n == 0)
         'check these recordings (stage 1: a flat stretch not cut?)'], nnz(n == 0), recordings(n == 0, sub_trials, subs));
 end
 X = X ./ n;
+if nargin > 3 && (ischar(similarity) || isstring(similarity)) && strcmp(similarity, 'correlation')
+    flat = vecnorm(X - mean(X, 1), 2, 1) <= sqrt(eps);     % unit-norm windows
+    if any(flat)
+        error('stage3:constant_windows', ['%d windows have the same value on every edge, in %s: their ' ...
+            'correlation with any state is undefined (S.clustering = ''kmeans_correlation''); check these ' ...
+            'recordings (stage 1)'], nnz(flat), recordings(flat, sub_trials, subs));
+    end
+end
 end
 
 function s = recordings(bad_w, sub_trials, subs)

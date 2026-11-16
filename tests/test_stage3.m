@@ -401,6 +401,33 @@ verifyEqual(tc, sort(max(accumarray([lab(:), Rf.L_all{1}(:)], 1), [], 2)), sort(
 verifyEqual(tc, Rf.R2, Rt.R2, 'RelTol', 1e-9);
 end
 
+function test_kmeans_correlation_stops_on_constant_windows(tc)
+% a window with the same value on every edge has no correlation with any
+% state: cluster_kmeans_correlation stops on it with either engine, for
+% constants whose mean is not exact in floating point (MATLAB's own
+% criterion, a centred norm at most eps of the largest, lets most of them
+% through with thousands of edges); a window that only nearly is constant
+% is clustered
+rng(32);
+p = 2278;  n = 60;                                     % the edges of 68 regions
+X = 0.4 + 0.1 * randn(p, n);
+opts = struct('reps', 2, 'max_iterations', 50);
+for v = [0.3 0.5 1/3 0.123456]
+    Y = X;  Y(:, 7) = v;
+    Y = Y ./ vecnorm(Y, 2, 1);                         % as window_matrix gives them
+    for engine = {'fast', 'toolbox'}
+        verifyError(tc, @() cluster_kmeans_correlation(Y, 3, setfield(opts, 'engine', engine{1})), ... %#ok<SFLD>
+            'stage3:constant_windows');
+    end
+end
+Y = X;  Y(:, 7) = 0.3 + 1e-6 * randn(p, 1);
+Y = Y ./ vecnorm(Y, 2, 1);
+rng(1, 'twister');
+R = cluster_kmeans_correlation(Y, 3, setfield(opts, 'engine', 'fast')); %#ok<SFLD>
+verifyEqual(tc, size(R.L_all{1}), [1 n]);
+verifyTrue(tc, all(isfinite(R.Z_all{1}(:))));
+end
+
 function test_fit_measures_without_pairwise_matrices(tc)
 % KL_nrm and CV computed without the cluster x cluster matrices equal the
 % values of calc_fitmeas (Microstate EEGlab toolbox)
@@ -554,7 +581,8 @@ end
 function test_window_matrix_checks_the_windows(tc)
 % Unit-norm windows; a window with NaN or one
 % that is zero on every edge stops stage 3 naming its recording (a zero
-% window passes a NaN check and would crash modkmeans obscurely)
+% window passes a NaN check and would crash modkmeans obscurely); for a
+% correlation clustering, so does a window with the same value on every edge
 rng(3);
 W = rand(10, 6);                                        % 10 windows x 6 edges
 X = window_matrix(W, [4 6], {'rec1', 'rec2'});
@@ -566,6 +594,12 @@ try, window_matrix(W2, [4 6], {'rec1', 'rec2'}); catch err, verifySubstring(tc, 
 W3 = W;  W3(2, 4) = NaN;
 verifyError(tc, @() window_matrix(W3, [4 6], {'rec1', 'rec2'}), 'stage3:nonfinite');
 try, window_matrix(W3, [4 6], {'rec1', 'rec2'}); catch err, verifyEqual(tc, strfind(err.message, 'rec2'), []); end
+W4 = W;  W4(5, :) = 0.3;                                % the same value on every edge, in rec2
+verifyEqual(tc, size(window_matrix(W4, [4 6], {'rec1', 'rec2'})), [6 10]);              % cosine: a pattern
+verifyEqual(tc, size(window_matrix(W4, [4 6], {'rec1', 'rec2'}, 'cosine')), [6 10]);
+verifyError(tc, @() window_matrix(W4, [4 6], {'rec1', 'rec2'}, 'correlation'), 'stage3:constant_windows');
+try, window_matrix(W4, [4 6], {'rec1', 'rec2'}, 'correlation'); catch err, verifySubstring(tc, err.message, 'rec2'); end
+verifyEqual(tc, window_matrix(W, [4 6], {'rec1', 'rec2'}, 'correlation'), X);
 end
 
 function test_stage3_memory_counts_the_surrogate_test(tc)

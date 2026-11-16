@@ -9,7 +9,9 @@ What to cite when you publish results obtained with EEGSourceStates:
    statistics).
 
 Every reference below was checked against PubMed, Crossref, DataCite or
-arXiv.
+arXiv; one conference paper registered in none of them (Arthur &
+Vassilvitskii 2007) against the reference list of MATLAB's `kmeans`
+documentation.
 
 ## The code it was built from
 
@@ -102,6 +104,8 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 
 **Stage 3, brain network states**
 - Modified k-means: Pascual-Marqui et al. 1995; Poulsen et al. 2018.
+- k-means with correlation distance (`S.clustering = 'kmeans_correlation'`):
+  k-means++ starts, Arthur & Vassilvitskii 2007.
 - Criteria for the number of states: Murray et al. 2008; Custo et al.
   2017; Bréchet et al. 2019; split-half stability by the adjusted Rand
   index, Hubert & Arabie 1985.
@@ -158,6 +162,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Alberton BAV, Nichols TE, Gamba HR, Winkler AM (2020). Multiple testing correction over contrasts for brain imaging. *NeuroImage* 216:116760. <https://doi.org/10.1016/j.neuroimage.2020.116760>
 - Alexander-Bloch AF, Shou H, Liu S, Satterthwaite TD, Glahn DC, Shinohara RT, et al. (2018). On testing for spatial correspondence between maps of human brain structure and function. *NeuroImage* 178:540–551. <https://doi.org/10.1016/j.neuroimage.2018.05.070>
 - Allouch S, Kabbara A, Duprez J, Paban V, Khalil M, Modolo J, Hassan M (2023). Effect of analytical variability in estimating EEG-based functional connectivity. *bioRxiv* 2023.08.17.553675. <https://doi.org/10.1101/2023.08.17.553675>
+- Arthur D, Vassilvitskii S (2007). k-means++: the advantages of careful seeding. In: *Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA '07)*. Philadelphia: Society for Industrial and Applied Mathematics, pp. 1027–1035.
 - Benjamini Y, Bogomolov M (2014). Selective inference on multiple families of hypotheses. *J R Stat Soc Series B Stat Methodol* 76:297–318. <https://doi.org/10.1111/rssb.12028>
 - Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *J R Stat Soc Series B Stat Methodol* 57:289–300. <https://doi.org/10.1111/j.2517-6161.1995.tb02031.x>
 - Billingsley P (1961). Statistical methods in Markov chains. *Ann Math Stat* 32:12–40. <https://doi.org/10.1214/aoms/1177705136>

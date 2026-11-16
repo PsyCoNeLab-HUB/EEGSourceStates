@@ -27,9 +27,11 @@ function M = clustering_method(name, engine)
 %                         default): maps = first eigenvector of each state's
 %                         windows, polarity ignored, cosine similarity
 %   'kmeans_correlation'  k-means with correlation distance (k-means++
-%                         starts): windows and maps centred, sign kept, so a
-%                         state is a pattern of edges above and below the
-%                         window's mean
+%                         starts, Arthur & Vassilvitskii 2007; stops on a
+%                         window with the same value on every edge):
+%                         windows and maps centred, sign kept, so a state is
+%                         a pattern of edges above and below the window's
+%                         mean
 %   S.clustering_engine: 'fast' (default; modkmeans_fast, or the batch
 %   k-means of cluster_kmeans_correlation: the same labels as the toolboxes
 %   from the same starts, one matrix product per iteration) or 'toolbox'

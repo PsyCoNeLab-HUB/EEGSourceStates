@@ -112,8 +112,9 @@ for b = 1:numel(bands)
 
         % the windows in the form modkmeans takes them (edges x
         % windows), scaled to unit norm, NOT centred
-        % (fun/Clustering/window_matrix: stops on NaN, Inf or all-zero windows)
-        X = window_matrix(cmat_all, sub_trials, subs);
+        % (fun/Clustering/window_matrix: stops on NaN, Inf or all-zero windows,
+        % and on constant windows for a correlation clustering)
+        X = window_matrix(cmat_all, sub_trials, subs, method.similarity);
         memory_check(S, size(X, 2), size(X, 1), subs, inv{iv});
 
         %% 3. Clustering (S.clustering; modkmeans, Poulsen, by default), seeded per number of states

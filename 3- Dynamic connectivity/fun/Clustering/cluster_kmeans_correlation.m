@@ -4,7 +4,8 @@ function R = cluster_kmeans_correlation(X, K, opts)
 %   clustered with distance 1 - Pearson correlation: every window and every
 %   centroid is centred and normalised, so a state is a pattern of edges
 %   above and below the window's mean, with its sign. k-means++ starts
-%   (probability proportional to the distance to the nearest centre),
+%   (Arthur & Vassilvitskii 2007: probability proportional to the distance
+%   to the nearest centre),
 %   opts.reps restarts, at most opts.max_iterations iterations; the restart
 %   with the smallest total distance is kept; a state left without windows
 %   restarts from the window farthest from its centroid. Polarity:
@@ -17,13 +18,25 @@ function R = cluster_kmeans_correlation(X, K, opts)
 %   'Start', 'plus', 'OnlinePhase', 'off'), which reads the windows once per
 %   state at every iteration. opts.start (window indices) replaces the
 %   k-means++ starts (tests).
+%   Stops (stage3:constant_windows) when a window has the same value on
+%   every edge, rounding aside (its centred norm at most sqrt(eps) of its
+%   norm): its correlation with any state is undefined. MATLAB's kmeans
+%   stops on constant windows too, but its criterion (a centred norm at
+%   most eps of the largest window's) lets most exactly constant windows
+%   of thousands of edges through, by the rounding of their mean.
 %   Returns, as modkmeans for one K: A_all{1} (centred, unit-norm maps),
 %   L_all{1}, Z_all{1} (correlation of every window with every map), R2
 %   (mean squared correlation of the windows with their state's map: the
 %   share of their centred variance it explains); MSE and the modkmeans
 %   residuals are NaN.
 Xs = X - mean(X, 1);
-Xs = Xs ./ vecnorm(Xs, 2, 1);                    % centred, unit-norm windows
+c = vecnorm(Xs, 2, 1);
+flat = c <= sqrt(eps) * vecnorm(X, 2, 1);        % constant windows, rounding aside
+if any(flat)
+    error('stage3:constant_windows', ['%d windows have the same value on every edge (first: %s): ' ...
+        'their correlation with any state is undefined'], nnz(flat), mat2str(find(flat, 5)));
+end
+Xs = Xs ./ c;                                    % centred, unit-norm windows
 if isfield(opts, 'engine') && strcmp(opts.engine, 'toolbox')
     [idx, C] = kmeans(X', K, 'Distance', 'correlation', 'Replicates', opts.reps, 'Start', 'plus', ...
         'MaxIter', opts.max_iterations, 'EmptyAction', 'singleton', 'OnlinePhase', 'off', 'Display', 'off');
