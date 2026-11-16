@@ -67,12 +67,14 @@ its own: the same code, with a template set up for static analyses.
   - Memory: each parallel worker held up to about 5.5 GB (resident
     memory, measured with 60 channels, 300 s at 1000 Hz, 15,002 sources
     and 68 regions), so `S.max_workers` × 5.5 GB, plus the MATLAB client,
-    should fit in the free memory (about 12 workers on 96 GB).
-  - Stage 3 keeps every window in memory and prints an estimate of the
-    memory it needs (about 9.4 GB for 136,000 windows of 68 regions,
-    e.g. some 140 recordings of 300 s in alpha). During the surrogate
-    test the MATLAB client held up to about twice that (17.4 GB
-    measured), beside its workers.
+    should fit in the free memory (about 12 workers on 96 GB; fewer
+    during stage 3's surrogate test, below).
+  - Stage 3 keeps every window in memory and prints the most memory it
+    needs, beside its workers, with a warning when that exceeds the free
+    memory: about 24 GB for 136,000 windows of 68 regions (e.g. some 140
+    recordings of 300 s at 1000 Hz in alpha), in the surrogate test,
+    which holds about 14 GB of windows and 10.5 GB of region signals;
+    9.4 GB without the test (`S.null_test.n_surrogates = 0`).
 - Free toolboxes, not redistributed here (tested versions and details are
   in `docs/toolboxes.md`):
 

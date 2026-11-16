@@ -554,3 +554,35 @@ W3 = W;  W3(2, 4) = NaN;
 verifyError(tc, @() window_matrix(W3, [4 6], {'rec1', 'rec2'}), 'stage3:nonfinite');
 try, window_matrix(W3, [4 6], {'rec1', 'rec2'}); catch err, verifyEqual(tc, strfind(err.message, 'rec2'), []); end
 end
+
+function test_stage3_memory_counts_the_surrogate_test(tc)
+% the memory stage 3 prints: about 4 doubles per window and edge for the
+% clustering; with the surrogate test about 6, plus the region signals of
+% every recording in single precision, read from the sizes in stage 1's
+% files (a recording without its file adds nothing); plus the continuum
+% test's copula (edges x edges, 3 copies)
+S = tc.TestData.S;
+S.results = tempname;
+cleanup = onCleanup(@() rmdir(S.results, 's')); %#ok<NASGU>
+tag_ma = [file_tag(S.montages{1}) '_' file_tag(S.atlases{1})];
+subs = {'rec1', 'rec2'};
+samples = [1000 1500];
+for s = 1:2
+    d = fullfile(S.results, 'Connectivity', 'Scouts time-series', subs{s});
+    mkdir(d);
+    src_data = zeros(68, samples(s));                    %#ok<NASGU> double, as stage 1 saves them
+    save(fullfile(d, ['Scouts_eloreta_' tag_ma '.mat']), 'src_data', '-v7.3');
+end
+W = 500;  E = 2278;
+S.null_test.n_surrogates = 0;
+M = stage3_memory(S, W, E, subs, 'eloreta');
+verifyEqual(tc, M.signals, 0);
+verifyEqual(tc, M.need, 4 * 8 * W * E + 3 * 8 * E ^ 2);
+S.null_test.n_surrogates = 19;
+M = stage3_memory(S, W, E, subs, 'eloreta');
+verifyEqual(tc, M.signals, 4 * 68 * sum(samples));
+verifyEqual(tc, M.surrogate, 6 * 8 * W * E + 4 * 68 * sum(samples));
+verifyEqual(tc, M.need, M.surrogate + 3 * 8 * E ^ 2);
+verifyEqual(tc, stage3_memory(S, W, E, [subs {'rec3'}], 'eloreta').signals, M.signals);
+verifyEqual(tc, stage3_memory(S, W, E, subs, 'lcmv').signals, 0);   % another inverse's files
+end

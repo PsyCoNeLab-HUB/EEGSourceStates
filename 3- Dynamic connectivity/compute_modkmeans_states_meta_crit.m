@@ -114,7 +114,7 @@ for b = 1:numel(bands)
         % windows), scaled to unit norm, NOT centred
         % (fun/Clustering/window_matrix: stops on NaN, Inf or all-zero windows)
         X = window_matrix(cmat_all, sub_trials, subs);
-        memory_check(size(X, 2), size(X, 1), nb_subs);
+        memory_check(S, size(X, 2), size(X, 1), subs, inv{iv});
 
         %% 3. Clustering (S.clustering; modkmeans, Poulsen, by default), seeded per number of states
         cfg = [];
@@ -557,22 +557,31 @@ for k = 1:numel(folders)
 end
 end
 
-function memory_check(n_windows, n_edges, n_subs)
-% warning when stage 3's working copies of the windows may not fit in memory:
-% the windows in single and double precision, a copy per number of states in
-% the criteria, and the full matrices of the backfitting (about 4 doubles
-% per window and edge in all); the continuum test adds a copula of
-% edges x edges (3 copies). Large atlases (Destrieux, Schaefer 400, ...)
-% at many recordings exceed it: fewer regions, or chunks of recordings
-need = 4 * 8 * n_windows * n_edges + 3 * 8 * n_edges ^ 2;
+function memory_check(S, n_windows, n_edges, subs, inv)
+% warning when stage 3 may not fit in memory (stage3_memory: the clustering,
+% about 4 doubles per window and edge; the surrogate test, about 6 and the
+% region signals of every recording; the continuum test's copula). Large
+% atlases (Destrieux, Schaefer 400, ...) at many recordings exceed it: fewer
+% regions, or chunks of recordings
+M = stage3_memory(S, n_windows, n_edges, subs, inv);
 avail = available_memory();
-fprintf('Stage 3: %d recordings, %d windows x %d edges: about %.1f GB of working memory (%.1f GB free)\n', ...
-    n_subs, n_windows, n_edges, need / 2^30, avail / 2^30);
-if need > 0.8 * avail
+step = 'the clustering';
+if M.surrogate > M.clustering
+    step = sprintf('the surrogate test, %.1f GB of it the region signals; %.1f GB without it', ...
+        M.signals / 2^30, (M.clustering + M.continuum) / 2^30);
+end
+fprintf('Stage 3: %d recordings, %d windows x %d edges: about %.1f GB of working memory at the most (%s) (%.1f GB free)\n', ...
+    numel(subs), n_windows, n_edges, M.need / 2^30, step, avail / 2^30);
+if M.need > 0.8 * avail
+    less = '';
+    if M.surrogate > M.clustering
+        less = sprintf(', S.null_test.n_surrogates = 0 (about %.1f GB without the surrogate test)', ...
+            (M.clustering + M.continuum) / 2^30);
+    end
     warning('stage3:memory', ['Stage 3 needs about %.1f GB for %d windows x %d edges, more than the %.1f GB ' ...
-        'free: it may fail or swap. Fewer regions (a coarser atlas), fewer recordings per run, or ' ...
-        'S.continuum_test.n_null = 0 (its copula is edges x edges) reduce it'], need / 2^30, n_windows, ...
-        n_edges, avail / 2^30);
+        'free: it may fail or swap. Fewer regions (a coarser atlas), fewer recordings per run%s, or ' ...
+        'S.continuum_test.n_null = 0 (its copula is edges x edges) reduce it'], M.need / 2^30, n_windows, ...
+        n_edges, avail / 2^30, less);
 end
 end
 
