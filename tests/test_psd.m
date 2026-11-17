@@ -412,6 +412,14 @@ Cl = readtable(fullfile(sa, 'clusters.csv'), 'TextType', 'string');
 verifyTrue(tc, any(Cl.cluster_significant & Cl.family == "psd_sensor_relative_alpha" & Cl.sign == 1));
 verifyFalse(tc, any(Cl.cluster_significant & Cl.band == "beta2" & Cl.measure ~= "relative"));   % relative beta2
                                         % is a share of 1-30 Hz: more alpha lowers it (a true effect)
+% a region cluster's members are joined by '; ' (region names hold a
+% space) and read back as the regions of the tables
+Rg = Cl(startsWith(Cl.level, "source"), :);
+verifyNotEmpty(tc, Rg);
+Gs = readtable(fullfile(sa, 'source_eloreta', 'psd_source_eloreta_periodic_alpha_group_comparison.csv'), 'TextType', 'string');
+for i = 1:height(Rg)
+    verifyTrue(tc, all(ismember(split(Rg.units(i), "; "), Gs.Unit)));
+end
 % the regions' power from their signal against the mean of their sources'
 % power: never more (Cauchy-Schwarz), and the planted difference in both
 R = readtable(fullfile(out, 'region_power_check.csv'), 'TextType', 'string');
@@ -592,6 +600,47 @@ log2 = evalc('psd_spectra(S);');
 verifySubstring(tc, log2, 'to compute: 0 (sensor), 2 (source)');
 log3 = evalc('psd_spectra(S);');
 verifySubstring(tc, log3, 'to compute: 0 (sensor), 0 (source)');
+end
+
+function test_grid_off_the_recording_bins(tc)
+% a segment whose length x sampling rate puts the recording's bins off the
+% grid (2.3 s: the grid's 1 Hz is not a bin): the spectra are computed two
+% bins beyond S.psd.freq_range and interpolated onto the grid, so the
+% recording is not left out
+S = tc.TestData.S;
+folder = alpha_dataset(S);
+S.data = folder;
+S.file_pattern = {'sub-control01/eeg/*_eeg.set'};
+S.results = fullfile(tempdir, 'psd_test_grid');
+c = onCleanup(@() rmdir_if(S.results));
+S.psd.levels = {'sensor'};  S.psd.vertex_maps = false;
+S.psd.segment = 2.3;
+evalc('psd_spectra(S);');
+d = dir(fullfile(S.results, 'PSD', 'spectra', 'sensor', '*.mat'));
+verifyNumElements(tc, d, 1);
+w = load(fullfile(d(1).folder, d(1).name));
+verifyFalse(tc, isfield(w.r, 'error'));
+verifyEqual(tc, w.r.freq, psd_grid(S.psd), 'AbsTol', 1e-9);   % one level per file
+verifyTrue(tc, all(isfinite(w.r.pow(:))));
+end
+
+function test_band_left_out_as_in_stage1(tc)
+% an anchored band that a recording cannot have is not computed, by stage
+% 1's rule (band_left_out): delta_iaf, 1 Hz to IAF - 6, is 0.5 Hz wide at
+% IAF 7.5 (left out) and 3 Hz at IAF 9; a band with an edge outside the
+% spectra (0.5 Hz, below 1 Hz) is left out too; NaN where left out
+S = tc.TestData.S;
+o = S.psd;
+o.bands = struct('name', {'delta_iaf', 'alpha', 'low'}, 'fmin', {1, 7, 0.5}, 'fmax', {'iaf-6', 13, 4});
+f = 1:0.25:45;
+P = repmat(1 ./ f, 2, 1);
+M = psd_measures(f, P, [], o, 7.5, S.iaf);
+verifyEqual(tc, M.left_out, [true false true]);
+verifyTrue(tc, all(isnan(M.absolute(:, [1 3])), 'all'));
+verifyTrue(tc, all(isfinite(M.absolute(:, 2))));
+M = psd_measures(f, P, [], o, 9, S.iaf);
+verifyEqual(tc, M.left_out, [false false true]);
+verifyTrue(tc, all(isfinite(M.absolute(:, 1))));
 end
 
 function run_psd_quietly(S) %#ok<INUSD> (used by evalc)

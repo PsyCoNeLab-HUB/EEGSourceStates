@@ -45,8 +45,19 @@ for k = 1:numel(folders)
     d = dir(fullfile(folders{k}, '**', '*.m'));
     files = [files, fullfile({d.folder}, {d.name})]; %#ok<AGROW>
 end
-files = sort(strrep(strrep(files, [S.root filesep], ''), '\', '/'));   % relative names, with '/': the
-                                                       % same in any folder and on Windows
+% relative names, with '/': the same in any folder and on Windows (the
+% root without a final separator, whichever separators it is written with)
+root = regexprep(strrep(char(S.root), '\', '/'), '/+$', '');
+full = strrep(files, '\', '/');
+inside = startsWith(full, [root '/'], 'IgnoreCase', ispc);
+if ~all(inside)
+    error('code_fingerprint:root', '%s is not under S.root (%s)', full{find(~inside, 1)}, S.root);
+end
+files = sort(cellfun(@(f) f(numel(root) + 2:end), full, 'UniformOutput', false));
+missing = files(~cellfun(@isfile, fullfile(S.root, files)));
+if ~isempty(missing)                                   % a file not read would count as 'missing' in the key
+    error('code_fingerprint:missing', 'Code file not found: %s (S.root = %s)', missing{1}, S.root);
+end
 code = [file_fingerprint(fullfile(S.root, files)) hash_text(strjoin(files, '|'))];
 v = '';
 tb = {'modkmeans'};

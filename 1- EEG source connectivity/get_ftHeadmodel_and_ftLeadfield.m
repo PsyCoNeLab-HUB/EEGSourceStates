@@ -181,23 +181,49 @@ cleanup = onCleanup(@() delete_if_there(file_leadfield));
 cortex_file = A.cortex;
 if ispc, [st, ~] = system('where om_assemble'); else, [st, ~] = system('which om_assemble'); end
 if st == 0
+    % the BEM, cached with the fingerprint of the surfaces it was made from:
+    % reused only for the same surfaces (a head model of other surfaces, or
+    % of a version without the fingerprint, is computed again)
+    surfaces_key = file_fingerprint({A.head, A.outerskull, A.innerskull});
+    ftHeadmodel = [];
     if isfile(file_headmodel)
-        load(file_headmodel, 'ftHeadmodel');
-    else
+        if ismember('surfaces_key', who('-file', file_headmodel))
+            H = load(file_headmodel, 'ftHeadmodel', 'surfaces_key');
+            if strcmp(H.surfaces_key, surfaces_key), ftHeadmodel = H.ftHeadmodel; end
+        end
+        if isempty(ftHeadmodel)
+            fprintf('%s: not made from these surfaces (or without their fingerprint): computed again\n', file_headmodel);
+        end
+    end
+    if isempty(ftHeadmodel)
         ftGeometry = BS_to_ft_tess({A.head; A.outerskull; A.innerskull});
         cfg = [];
         cfg.method = 'openmeeg';
         cfg.conductivity = [1, 0.0125, 1];          % scalp, skull, brain: the order of the meshes (Brainstorm default)
         ftHeadmodel = ft_prepare_headmodel(cfg, ftGeometry);
         tmp = temporary_name(file_headmodel);
-        save(tmp, 'ftHeadmodel');
+        save(tmp, 'ftHeadmodel', 'surfaces_key');
         movefile(tmp, file_headmodel, 'f');
     end
     ftElec = BS_to_ft_channels(file_channel, []);
     C = load(cortex_file, 'Vertices', 'VertNormals');
+    % cortex points outside the inner skull (a few of the template's pial
+    % vertices poke through it): moved 2 mm inside, from the nearest inner
+    % skull vertex towards the inner skull's centre, as the Python route
+    % (tools/build_leadfield_openmeeg.py), so both routes give the same
+    % leadfield; inside: FieldTrip's ft_inside_headmodel
+    pos = C.Vertices;
+    out = find(~ft_inside_headmodel(pos, ftHeadmodel));
+    if ~isempty(out)
+        I = load(A.innerskull, 'Vertices');
+        near = dsearchn(I.Vertices, pos(out, :));
+        inward = mean(I.Vertices, 1) - I.Vertices(near, :);
+        pos(out, :) = I.Vertices(near, :) + 0.002 * inward ./ vecnorm(inward, 2, 2);
+        fprintf('  %d cortical vertices moved inside the inner skull: %s\n', numel(out), mat2str(out(:)'));
+    end
     cfg = [];
     cfg.elec = ftElec;
-    cfg.sourcemodel = struct('pos', C.Vertices, 'inside', true(size(C.Vertices, 1), 1), 'unit', 'm');
+    cfg.sourcemodel = struct('pos', pos, 'inside', true(size(pos, 1), 1), 'unit', 'm');
     cfg.headmodel = ftHeadmodel;
     cfg.reducerank = 'no';
     lf = ft_prepare_leadfield(cfg);

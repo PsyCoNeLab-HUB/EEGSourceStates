@@ -172,8 +172,11 @@ function guard_stage1(S, subs, path_to_save)
 % settings made by other code or toolboxes, or from a changed recording,
 % are recomputed as before, and so are outputs of an earlier version
 % without stored settings whose key differs, with a warning (their
-% settings cannot be compared). A run with windows also looks at the
-% static_cmats_*.mat that a static-only run leaves
+% settings cannot be compared). An output whose key is accepted
+% (settings_key: the same settings, or code listed as equivalent) is up
+% to date whatever its stored settings say (a setting that shapes nothing
+% in this run); only its head is compared. A run with windows also looks
+% at the static_cmats_*.mat that a static-only run leaves
 prefixes = {'static_cmats'};
 if S.dynamic, prefixes = {'cmats', 'static_cmats'}; end
 [~, stems] = cellfun(@fileparts, subs, 'UniformOutput', false);
@@ -207,6 +210,9 @@ for m = 1:numel(S.montages)
                         end
                         Vo = w.info.settings;
                         Vn = V;
+                        if isfield(w.info, 'settings_key') && any(strcmp(w.info.settings_key, keys))
+                            Vo = V;                 % up to date (its key is accepted): only its head is compared
+                        end
                         if isfield(w.info, 'anatomy') && isfield(w.info.anatomy, 'key')   % the head
                             if isempty(heads{s}), heads = head_keys(S_ma, subs, s, heads); end
                             Vo.head = w.info.anatomy.key;

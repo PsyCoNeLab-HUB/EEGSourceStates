@@ -25,7 +25,10 @@ function stats = psd_statistics(S, L, out)
 %   covariates each comparison can use (check_sample_sizes), the
 %   permutation resolution (resolution_note: a family can be selected only
 %   when 1 / (n_perm + 1) <= alpha / families; the PSD has many families,
-%   hence S.psd.n_perm), and, when a covariate is a
+%   hence S.psd.n_perm; after the tests also the clusters' floor, warning
+%   psd:cluster_resolution when it is above alpha: a cluster's p is at
+%   least 2 / (n_perm + 1), two-sided, so its cluster_p_bb is at least
+%   2 F maps / (n_perm + 1) in a family selected alone), and, when a covariate is a
 %   measure of the spectral profile (e.g. alpha_pw_post), the profile itself
 %   (prepare_spectral_covariates: the statistics, which compute it otherwise,
 %   runs later).
@@ -44,8 +47,9 @@ function stats = psd_statistics(S, L, out)
 %   Writes in out: <level>/<family>_group_comparison.csv, _correlations.csv
 %   (.xlsx too; columns Level, Measure, Band, Unit added), summary.csv (one
 %   row per family), families.csv (family_adjust), clusters.csv (one row
-%   per cluster: its channels or regions, mass, p, q, mean g or r) and
-%   neighbours_<level>.csv.
+%   per cluster: its channels or regions, joined by '; ' as region names
+%   hold spaces, mass, p, q, mean g or r) and neighbours_<level>.csv (each
+%   unit's neighbours, joined by '; ').
 %   stats: res (one entry per family: G, C and what it is), families,
 %   summary, clusters.
 o = S.psd;
@@ -81,7 +85,7 @@ for k = 1:numel(L)
     if o.cluster.run
         [A, ai] = psd_adjacency(L(k).level, L(k).units, S);
         copts = struct('adjacency', A, 'cluster_alpha', o.cluster.alpha);
-        nb = arrayfun(@(i) strjoin(L(k).units(A(i, :)), ' '), (1:numel(L(k).units))', 'UniformOutput', false);
+        nb = arrayfun(@(i) strjoin(L(k).units(A(i, :)), '; '), (1:numel(L(k).units))', 'UniformOutput', false);
         writetable(table(string(L(k).units(:)), ai.n_neighbours, string(nb), 'VariableNames', ...
             {'unit', 'n_neighbours', 'neighbours'}), fullfile(out, ['neighbours_' L(k).name '.csv']));
         fprintf('%s: %d recordings in the tests; neighbours per %s: median %g (%d-%d)\n', L(k).name, nnz(keep), ...
@@ -121,6 +125,10 @@ end
 if height(families)                                  % the number of families now known
     [note, e] = resolution_note(Sx.n_perm, S.alpha, families.F(1));
     if e < 9, warning('psd:resolution', '%s', note); else, fprintf('%s\n', note); end   % < 9: decided by a few permutations
+    if o.cluster.run                                 % the clusters' floor: their p is two-sided
+        [note, over] = cluster_floor_note(Sx.n_perm, S.alpha, families.F(1), map_counts(res));
+        if over, warning('psd:cluster_resolution', '%s', note); else, fprintf('%s\n', note); end
+    end
 end
 [res, clusters] = cluster_fdr(res, S.alpha, o.cluster.run, families);
 summary = table();
@@ -262,7 +270,7 @@ for r = 1:numel(res)
                 i = find(in, 1);
                 rows(end + 1, :) = {string(res(r).family), string(res(r).level), string(res(r).measure), ...
                     string(res(r).band), what, test(i), scale(i), c, X.cluster_sign(i), nnz(in), ...
-                    X.cluster_mass(i), X.cluster_p(i), mean(eff(in), 'omitnan'), strjoin(X.Unit(in), ' '), r, kind}; %#ok<AGROW>
+                    X.cluster_mass(i), X.cluster_p(i), mean(eff(in), 'omitnan'), strjoin(X.Unit(in), '; '), r, kind}; %#ok<AGROW>
             end
         end
     end
@@ -312,6 +320,41 @@ end
 clusters = removevars(clusters, {'res', 'table'});
 clusters.mean_effect_is = repmat("g", height(clusters), 1);
 clusters.mean_effect_is(clusters.kind == "correlation") = "r";
+end
+
+function m = map_counts(res)
+% the maps of a family's cluster tests: 1 for a comparison, the scales of a
+% correlation set (as cluster_fdr counts them)
+m = [];
+for r = 1:numel(res)
+    if ~isempty(res(r).G) && height(res(r).G), m(end + 1) = 1; end %#ok<AGROW>
+    X = res(r).C;
+    if isempty(X) || ~height(X), continue; end
+    for c = unique(X.CorrelationSet)'
+        m(end + 1) = numel(unique(X.Scale(X.CorrelationSet == c))); %#ok<AGROW>
+    end
+end
+m = unique(m);
+end
+
+function [s, over] = cluster_floor_note(n_perm, alpha, F, maps)
+% A cluster's p is two-sided (cluster_perm_test): at least 2 / (n_perm + 1).
+% Its cluster_p_bb (x maps of the family x F / R) is then at least
+% 2 F maps / (n_perm + 1) when its family is the only one selected (R = 1);
+% over: above alpha for some family, whose clusters cannot be significant
+% when it is selected alone.
+lo = 2 * F * maps / (n_perm + 1);
+over = any(lo > alpha);
+each = strjoin(arrayfun(@(m, v) sprintf('%d map%s: %.2g', m, repmat('s', 1, m > 1), v), maps, lo, ...
+    'UniformOutput', false), ', ');
+s = sprintf(['Cluster resolution: a cluster''s p is two-sided, at least 2/(n_perm + 1) = %.2g; with %d families, ' ...
+    'its cluster_p_bb is at least 2 F x maps / (n_perm + 1) when its family is the only one selected (%s)'], ...
+    2 / (n_perm + 1), F, each);
+if over
+    s = [s sprintf(['; above alpha = %.2g: no cluster of such a family can be significant when it is selected ' ...
+        'alone; n_perm >= %d would allow it'], alpha, ceil(2 * F * max(maps) / alpha - 1))];
+end
+s = [s '.'];
 end
 
 function n = n_tests(X)

@@ -49,6 +49,29 @@ if ~isempty(unknown)
     end
     error('check_settings:unknown', 'Unknown setting(s): %s. See pipeline_settings.m for the fields', strjoin(msg, ', '));
 end
+% the fields of settings that are structs: a misspelled field inside one
+% (S.nbs.perm for S.nbs.perms) is an error too, not a default used
+% silently (S.psd: check_psd; S.measure_windows: its fields are measures)
+sub = struct('wmne', {fieldnames(def.wmne)'}, 'stability', {fieldnames(def.stability)'}, ...
+    'null_test', {fieldnames(def.null_test)'}, 'continuum_test', {fieldnames(def.continuum_test)'}, ...
+    'nbs', {fieldnames(def.nbs)'}, 'network_tests', {fieldnames(def.network_tests)'}, ...
+    'enrichment', {fieldnames(def.enrichment)'}, 'iaf', {{'bins', 'bin_hz', 'measure', 'no_peak', 'channels', ...
+    'search', 'cmin', 'sgf_frame', 'sgf_order', 'checks', 'max_disagreement', 'edge_check'}});
+for f = fieldnames(sub)'
+    if ~isfield(S, f{1}) || ~isstruct(S.(f{1})) || ~isscalar(S.(f{1})), continue; end
+    bad = setdiff(fieldnames(S.(f{1}))', sub.(f{1}));
+    if ~isempty(bad)
+        msg = strings(1, numel(bad));
+        for i = 1:numel(bad)
+            d = cellfun(@(k) edit_distance(lower(bad{i}), lower(k)), sub.(f{1}));
+            [dm, j] = min(d);
+            msg(i) = "S." + f{1} + "." + bad{i};
+            if dm <= max(2, floor(numel(bad{i}) / 3)), msg(i) = msg(i) + " (did you mean S." + f{1} + "." + sub.(f{1}){j} + "?)"; end
+        end
+        error('check_settings:unknown', 'Unknown setting(s): %s; the fields of S.%s are %s', strjoin(msg, ', '), ...
+            f{1}, strjoin(sub.(f{1}), ', '));
+    end
+end
 if isfield(S, 'n_null')                             % small-worldness's null graphs: not computed
     warning('check_settings:n_null', 'S.n_null is no longer used: small-worldness is not computed');
     S = rmfield(S, 'n_null');
@@ -137,6 +160,7 @@ end
 ok_inv = {'eloreta', 'lcmv', 'wmne'};
 bad = setdiff(S.inv, ok_inv);
 if ~isempty(bad), error('check_settings:inv', 'Unknown inverse method %s (use %s)', strjoin(bad, ', '), strjoin(ok_inv, ', ')); end
+if numel(unique(S.inv)) < numel(S.inv), error('check_settings:inv', 'S.inv lists an inverse method twice'); end
 ok_conn = {'plv', 'wpli', 'aec', 'pli', 'ciplv', 'aec_orth', 'aec_symorth', 'plv_symorth', 'dwpli'};
 bad = setdiff(S.conn, ok_conn);
 if ~isempty(bad), error('check_settings:conn', 'Unknown connectivity measure %s (use %s)', strjoin(bad, ', '), strjoin(ok_conn, ', ')); end
@@ -150,26 +174,16 @@ if S.dynamic && ~has_states
         'of this copy of the pipeline (%s): set S.dynamic = false'], S.root);
 end
 if ~S.dynamic                                      % settings of the windows and states, set but not used
-    dyn = {'NCs', 'k_selection', 'k_fixed', 'k_alternatives', ...
-        'stability', 'reps', 'max_iterations', 'clustering', 'clustering_engine', 'null_test', 'continuum_test', ...
-        'minTime', 'minTime_s', 'minTime_dwpli', 'energy_entropy', 'label_sets', 'network_tests', 'state_free', 'window_measures', ...
-        'surrogate_variability', 'surrogate_variability_n', 'duration_checks', 'duration_strata', ...
-        'sequence_features', 'sequence_windows', 'sequence_surrogates'};
-    window_mean = isempty(S.static_matrices) || ...  % the default, or asked for: the windows are computed then
-        ((iscellstr(S.static_matrices) || ischar(S.static_matrices) || isstring(S.static_matrices)) && ...
-        any(strcmp(cellstr(S.static_matrices), 'window_mean')));
-    if ~window_mean, dyn = [{'window_overlap', 'aec_window', 'aec_step', 'measure_windows'}, dyn]; end
-    if ~window_mean && ~strcmpi(char(string(S.filter_transition)), 'window')    % the 'window' filter rule reads these
-        dyn = [dyn, {'window_cycles', 'window_length'}];
-    end
-    if ~strcmpi(char(string(S.filter_transition)), 'window'), dyn = [dyn, {'filter_span'}]; end
-    unused = dyn(cellfun(@(f) ~isequal(S.(f), def.(f)), dyn));
+    dyn = unused_settings(S);                      % (the windows' too without the window mean)
+    Sg = S;  Sg.group_files = group_files_given;   % as given (filled in above)
+    unused = dyn(cellfun(@(f) ~isequal(Sg.(f), def.(f)), dyn));
     if ~isempty(unused)
         warning('check_settings:not_used', ['S.dynamic = false (static only): %s not used (windows and ' ...
             'brain network states only)'], strjoin("S." + string(unused), ', '));
     end
 end
-S.co = find(strcmp(S.conn, lower(S.state_conn)));      % index into cmats{}
+S.state_conn = lower(char(string(S.state_conn)));   % as S.conn: 'WPLI' is wpli (stage 3 reads it by name)
+S.co = find(strcmp(S.conn, S.state_conn));      % index into cmats{}
 if isempty(S.co) && ~S.dynamic                     % static only: no states; S.state_conn is only the
     derived.state_conn = struct('absent', false, 'given', S.state_conn, 'set', S.conn{1});
     S.state_conn = S.conn{1};                      % measure of the language networks (load_static_matrices)
@@ -188,6 +202,9 @@ if isempty(S.static_measures)                      % the state measure; static o
     S.static_measures = S.conn(S.co);
     if ~S.dynamic, S.static_measures = S.conn; end
     derived.static_measures = struct('absent', false, 'given', {{}}, 'set', {S.static_measures});
+end
+if numel(unique(S.static_measures)) < numel(S.static_measures)   % each family would be run twice into the same files
+    error('check_settings:static_measures', 'S.static_measures lists a measure twice');
 end
 tested = S.static_measures;                         % measures whose matrices are tested
 if S.dynamic, tested = unique([tested, {lower(char(S.state_conn))}]); end
@@ -218,6 +235,9 @@ bad = setdiff(S.static_families, {'global', 'networks', 'regions', 'power'});
 if ~isempty(bad)
     error('check_settings:static_families', 'Unknown static feature family %s (use global, networks, regions, power)', ...
         strjoin(bad, ', '));
+end
+if numel(unique(S.static_families)) < numel(S.static_families)
+    error('check_settings:static_families', 'S.static_families lists a family twice');
 end
 if isempty(S.static_families)                      % allowed: the edges only
     warning('check_settings:static_families', ['S.static_families is empty: no feature family is tested; the ' ...
@@ -258,6 +278,21 @@ for b = 1:numel(S.bands)
             b, B.name, fmin, fmax);
     end
     S.iaf_used = S.iaf_used || anchored;
+end
+% a band at or above the Nyquist frequency of the rate every recording
+% will have (S.resample, else S.srate when set): an error now, not one in
+% every recording of stage 1 (which leaves such a band out of a recording
+% whose own rate is too low)
+rate = S.resample;
+if isempty(rate), rate = S.srate; end
+if ~isempty(rate) && isnumeric(rate) && isscalar(rate)
+    for b = 1:numel(S.bands)
+        [fmin, fmax] = band_edges(S.bands(b), 10, S.iaf);
+        if fmax >= rate / 2
+            error('check_settings:nyquist', ['S.bands(%d) (%s, %g-%g Hz at an IAF of 10 Hz) reaches the Nyquist ' ...
+                'frequency of %g Hz (S.resample or S.srate = %g Hz)'], b, S.bands(b).name, fmin, fmax, rate / 2, rate);
+        end
+    end
 end
 S = check_psd(S);
 if isempty(S.window_length) && ~(S.window_cycles > 0)
@@ -583,7 +618,7 @@ if ~all(cellfun(@(n) (ischar(n) || isstring(n)) && ~isempty(regexp(char(n), '^[A
     error('check_settings:bands', 'S.bands: names must be unique, start with a letter and use only letters, digits and _');
 end
 if ~isstruct(S.nbs) || ~all(isfield(S.nbs, {'thresh', 'perms', 'size'})) || ~(isnumeric(S.nbs.thresh) && isscalar(S.nbs.thresh) ...
-        && S.nbs.thresh > 0) || ~(isnumeric(S.nbs.perms) && isscalar(S.nbs.perms) && S.nbs.perms >= 1) ...
+        && S.nbs.thresh > 0) || ~(is_int(S.nbs.perms) && S.nbs.perms >= 1) ...
         || ~ismember(lower(char(S.nbs.size)), {'extent', 'intensity'})
     error('check_settings:nbs', ['S.nbs: struct(''thresh'', 3.1, ''perms'', 5000, ''size'', ''extent''): ' ...
         'threshold > 0, at least 1 permutation, size ''extent'' or ''intensity''']);
@@ -624,6 +659,13 @@ for k = 1:numel(S.comparisons)
         error('check_settings:comparisons', 'S.comparisons(%d) needs name, A and B', k);
     end
 end
+% names of comparisons and of correlation and covariate sets: they name the
+% families (the adjustment over families), their tables and figures, so
+% two of the same name, or of names that give the same file name
+% (punctuation and case aside: 'P - C' and 'p_c'), would be merged and
+% overwrite each other
+unique_names(S.comparisons, 'S.comparisons');
+unique_names([to_names(S.correlations), to_names(S.covariate_sets)], 'S.correlations and S.covariate_sets');
 for k = 1:numel(S.correlations)
     if ~isfield(S.correlations(k), 'zero_as_missing') || isempty(S.correlations(k).zero_as_missing)
         S.correlations(k).zero_as_missing = false;
@@ -777,6 +819,33 @@ if ismember('relative', o.measures)                  % relative power outside th
     end
 end
 S.psd = o;
+end
+
+function unique_names(list, what)
+% names (a struct array with field name, or a cell of names) unique, also as file names
+if isstruct(list)
+    if isempty(list), return; end
+    list = to_names(list);
+end
+if isempty(list), return; end
+n = string(list);
+f = lower(regexprep(regexprep(n, '[^A-Za-z0-9]+', '_'), '^_|_$', ''));
+[~, first] = unique(f, 'stable');
+twice = setdiff(1:numel(f), first);
+if ~isempty(twice)
+    k = twice(1);
+    j = find(f == f(k), 1);
+    error('check_settings:names', ['%s: the names ''%s'' and ''%s'' are the same as file names (%s): they name ' ...
+        'the families, their tables and figures; give each its own name'], what, n(j), n(k), f(k));
+end
+end
+
+function c = to_names(list)
+% the names of a struct array (field name; none: {})
+c = {};
+if isstruct(list) && ~isempty(list) && isfield(list, 'name')
+    c = cellfun(@(x) char(string(x)), {list.name}, 'UniformOutput', false);
+end
 end
 
 function tf = is_num(v)

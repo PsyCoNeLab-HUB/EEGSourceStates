@@ -59,6 +59,7 @@ for c = 1:numel(S.comparisons)
     cmp = S.comparisons(c);
     inA = select_subjects(T, cmp.A);
     inB = select_subjects(T, cmp.B);
+    if any(inA & inB), error('compute_NBS_analysis:comparison', '%s: subjects in both groups', cmp.name); end
     inAB = inA | inB;
     Zk = nan(nr, 0);
     zused = {};
@@ -71,6 +72,10 @@ for c = 1:numel(S.comparisons)
         warning('compute_NBS_analysis:n', 'NBS %s skipped: fewer than 2 recordings in a group with the covariates', cmp.name);
         continue
     end
+    if ~isempty(zused) && any(inAB & ~sel)       % recordings left out after the covariates were chosen (a
+        [Zc, zused] = usable_covariates(Zk(sel, :), zused, ['NBS ' cmp.name], double(inA(sel)));   % missing
+        Zk = nan(nr, size(Zc, 2));  Zk(sel, :) = Zc;   % value, a measure not computed): chosen again on
+    end                                          % the recordings used, so the design keeps its full rank
     X = [ones(nnz(sel), 1), double(inA(sel)), Zk(sel, :)];
     names = split(string(cmp.name), " - ");
     if numel(names) ~= 2, names = ["A"; "B"]; end

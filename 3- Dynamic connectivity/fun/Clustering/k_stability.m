@@ -15,9 +15,12 @@ function St = k_stability(X, rec_windows, rec_group, NCs, method, opts, seed, n_
 %   two halves give the same states, 0 at chance). The number of states is
 %   then the largest whose states are as reproducible as the best (within
 %   0.02 of the best median ARI: stage 3; merging two states consistently
-%   is as reproducible as keeping them apart). The validity criteria are
-%   not used for this: on real recordings the K they choose can follow the
-%   range of K tested.
+%   is as reproducible as keeping them apart). When the best median ARI is
+%   below 0.6, no number of states is stable: stage 3 then analyses the
+%   most stable K, with a warning (the tolerance of 0.02 would take in most
+%   K, and the largest would follow the range tested). The validity
+%   criteria are not used for this: on real recordings the K they choose
+%   can follow the range of K tested.
 %   progress  true: a line after each split-half (split b of n, seconds
 %           since the start), for long runs (default false)
 %   St      table: K, stability (median ARI over the splits), ari_p10,

@@ -12,8 +12,10 @@ function V = psd_vertex_maps(S, L, out)
 %   recordings (stems, ids), the bands, the values (recordings x sources x
 %   bands, single), per comparison of S.comparisons each group's mean and
 %   Hedges' g (A - B, no covariates), per scale of S.correlations (its
-%   subjects, zero_as_missing) the r with the source's value
-%   (S.correlation_type, no covariates). These describe; they are not
+%   subjects, zero_as_missing; the scales as the tests choose them,
+%   set_scales) the r with the source's value (S.correlation_type, no
+%   covariates; per band, the recordings without the band at any source,
+%   such as an anchored band without IAF, left out: n_band). These describe; they are not
 %   tested (the tests are on the channels and regions).
 %   With S.figures, in <out>/figures:
 %     vertex_<measure>_<inverse>_<comparison>.png  one row per band: each
@@ -97,10 +99,8 @@ for k = find(strcmp({L.level}, 'source'))
     % the correlations: r with each scale
     if ~isempty(T)
         [okT, row] = ismember(string(Lk.ids), string(T.(S.id_column)));
-        names_T = string(T.Properties.VariableNames);
         for cs = S.correlations(:)'
-            scales = names_T(~cellfun(@isempty, regexp(cellstr(names_T), cs.columns, 'once')));
-            scales = setdiff(scales, [string(cs.covariates), string(S.id_column), string(S.group_column)], 'stable');
+            scales = set_scales(T, cs.columns, cs.covariates, S);   % as the tests (joined measures when named exactly)
             scales = scales(arrayfun(@(sc) isnumeric(T.(sc)), scales));
             insub = false(nr, 1);
             insub(okT) = select_subjects(T(row(okT), :), cs.subjects);
@@ -110,14 +110,19 @@ for k = find(strcmp({L.level}, 'source'))
                 if cs.zero_as_missing, xs(xs == 0) = NaN; end
                 use = insub & ~isnan(xs);
                 if nnz(use) < 4, continue; end
-                C = struct('set', string(cs.name), 'scale', sc, 'type', string(S.correlation_type), 'n', nnz(use));
+                C = struct('set', string(cs.name), 'scale', sc, 'type', string(S.correlation_type), 'n', nnz(use), ...
+                    'n_band', zeros(1, nb));
+                x = xs(use);
                 for m = meas
                     X = double(vals.(m{1})(use, :, :));
                     r = nan(nv, nb);
                     for b = 1:nb
                         Y = X(:, :, b);
-                        okc = all(~isnan(Y), 1);
-                        r(okc, b) = corr(xs(use), Y(:, okc), 'Type', type_name(S.correlation_type));
+                        rec = ~all(isnan(Y), 2);     % without the band at any source (an anchored band without IAF): left out
+                        C.n_band(b) = nnz(rec);
+                        if nnz(rec) < 4, continue; end
+                        okc = all(~isnan(Y(rec, :)), 1);
+                        r(okc, b) = corr(x(rec), Y(rec, okc), 'Type', type_name(S.correlation_type));
                     end
                     C.(m{1}) = single(r);
                 end

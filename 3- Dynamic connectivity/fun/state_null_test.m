@@ -48,7 +48,10 @@ function [T, D] = state_null_test(S, method, opts, K, X, subs, inv, band)
 %   and SD, z = (real - mean) / SD (positive = clusters better than the
 %   surrogates), p, excess, relative_excess.
 %   D: band_hz (recordings x 2, the edges used), n_windows (real) and
-%   n_windows_surrogate (the last surrogate), which should be equal.
+%   n_windows_surrogate (the last surrogate), which are equal: the region
+%   time series are checked against the windows' outputs (check_scouts),
+%   and a recording whose surrogate has another number of windows than
+%   its stage 1 outputs stops the test (state_null_test:windows).
 nt = S.null_test;
 tag_ma = [file_tag(S.montages{1}) '_' file_tag(S.atlases{1})];
 So = S;
@@ -67,10 +70,11 @@ for s = 1:n
         error('state_null_test:scouts', ['%s not found: the surrogate test needs the region time series ' ...
             'of stage 1 (S.save_scouts = true), or set S.null_test.n_surrogates = 0'], f);
     end
-    TS{s} = load(f, 'src_data', 'srate', 'segments', 'onset_s');
-    TS{s}.src_data = single(TS{s}.src_data);
     c = fullfile(S.results, 'Connectivity', 'cmats', subs{s}, sprintf('cmats_%s_%s_%s.mat', inv, tag_ma, band));
     w = load(c, 'info');
+    TS{s} = check_scouts(f, w.info, {'src_data', 'srate', 'segments', 'onset_s'});   % those of these windows
+    TS{s}.src_data = single(TS{s}.src_data);
+    TS{s}.n_windows = numel(w.info.windows{S.co}.first_sample);   % of the clustered measure (stage1_outputs)
     TS{s}.band_hz = w.info.band_hz;               % this recording's edges (fixed or IAF-anchored)
     TS{s}.band_ref = [];                          % anchored: the band at IAF 10 Hz (windows, filter)
     if isfield(w.info, 'band_ref'), TS{s}.band_ref = w.info.band_ref; end
@@ -92,6 +96,13 @@ for m = 1:nt.n_surrogates
         for s = 1:n
             Xs{s} = surrogate_windows(TS{s}, S.seed + 1000 + m, s, So);
         end
+    end
+    nw = cellfun(@(x) size(x, 2), Xs);
+    bad = find(nw(:) ~= cellfun(@(t) t.n_windows, TS(:)), 1);
+    if ~isempty(bad)                             % the region signals do not give stage 1's windows
+        error('state_null_test:windows', ['%s: %d windows from its region time series, %d in its stage 1 ' ...
+            'outputs: the region time series are not those of the windows; run stage 1 again with ' ...
+            'S.save_scouts = true'], subs{bad}, nw(bad), TS{bad}.n_windows);
     end
     Xs = double([Xs{:}]);
     n_surr = size(Xs, 2);

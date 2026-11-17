@@ -10,11 +10,12 @@ function G = gt_window_metrics(W)
 %   strength only); the states' graph metrics
 %   do, with a warning when dwPLI is the state measure (check_settings):
 %   use wPLI for graph metrics. Returns nWindows x 1 vectors strength, clustering,
-%   path_length. Definitions of BCT (strengths_und,
+%   path_length (NaN for a window whose graph is disconnected, where BCT's
+%   charpath gives Inf). Definitions of BCT (strengths_und,
 %   clustering_coef_wu, weight_conversion 'lengths' + distance_wei +
 %   charpath), computed for many windows at once: clustering with
 %   pagemtimes, shortest paths with a batched Floyd-Warshall, which gives
-%   the same distances as distance_wei (to 1e-12: tests/test_stage3.m)
+%   the same distances as distance_wei (to 1e-12: tests/test_static_statistics.m)
 %   many times faster (distance_wei takes about 20 ms per 68-node window).
 %   Small-worldness is not computed: on real recordings the weighted index
 %   against weight-shuffled null graphs is about 1 in every window, so it

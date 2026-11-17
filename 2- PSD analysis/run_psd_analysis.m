@@ -169,6 +169,30 @@ else
 end
 end
 
+function bands_left_out(S, name, stems, left)
+% the bands not computed for some recordings (psd_measures, left_out: an
+% anchored band a recording cannot have, as in stage 1, or an edge outside
+% S.psd.freq_range), counted per group: their measures are NaN there, and
+% the tests leave those recordings out of that band
+if ~any(left(:)), return; end
+grp = zeros(numel(stems), 1);
+try
+    [~, ~, grp] = evalc('get_subject_groups(S, stems)');   % its warnings were given earlier
+catch
+end
+for b = find(any(left, 1))
+    parts = strings(0);
+    for g = 1:numel(S.groups)
+        if any(left(grp == g, b)), parts(end + 1) = sprintf('%s %d', S.groups{g}, nnz(left(grp == g, b))); end %#ok<AGROW>
+    end
+    if any(left(grp == 0, b)), parts(end + 1) = sprintf('no group %d', nnz(left(grp == 0, b))); end %#ok<AGROW>
+    warning('psd:band_left_out', ['%s: band %s not computed for %d of %d recordings (%s): an anchored band ' ...
+        'the recording cannot have (no IAF, or edges less than 1 Hz apart or not above 0 Hz, as in stage 1), ' ...
+        'or an edge outside S.psd.freq_range'], name, S.psd.bands(b).name, nnz(left(:, b)), numel(stems), ...
+        strjoin(parts, ', '));
+end
+end
+
 function alpha_missing(S, names, share, name, level)
 % the share of a recording's channels or regions without an alpha peak
 % (alpha_frequency NaN there), per group: median, and a rank-sum test
@@ -303,6 +327,7 @@ for k = 1:numel(names)
     M = struct('absolute', nan(nr, K, nb), 'relative', nan(nr, K, nb), 'periodic', nan(nr, K, nb), ...
         'exponent', nan(nr, K), 'offset', nan(nr, K), 'fit_r2', nan(nr, K), 'alpha_frequency', nan(nr, K), ...
         'alpha_peak', false(nr, K), 'alpha_cog', nan(nr, K), 'edges', nan(nr, nb, 2));
+    left = false(nr, nb);                            % bands not computed (psd_measures, left_out)
     chk = [];                                        % the regions: both spectra's measures (psd_region_check)
     if strcmp(lev{k}, 'source')
         e = struct('absolute', nan(nr, K, nb), 'relative', nan(nr, K, nb), 'periodic', nan(nr, K, nb));
@@ -334,7 +359,9 @@ for k = 1:numel(names)
         for f = {'exponent', 'offset', 'alpha_frequency', 'alpha_peak', 'alpha_cog'}, M.(f{1})(i, :) = m.(f{1}); end
         M.fit_r2(i, :) = m.fit_r2;
         M.edges(i, :, :) = m.edges;
+        left(i, :) = m.left_out;
     end
+    bands_left_out(S, names{k}, stems(ok), left);
     L(end + 1) = struct('name', names{k}, 'level', lev{k}, 'inverse', inv{k}, 'units', {common(:)'}, ...
         'rec', ok(:), 'stems', {stems(ok)}, 'ids', ids(ok), 'freq', freq, 'pow', pow, 'flat', flat, ...
         'M', M, 'iaf', iaf(ok), 'failed', failed, 'check', chk); %#ok<AGROW>

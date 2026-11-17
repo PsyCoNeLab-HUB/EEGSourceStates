@@ -356,6 +356,9 @@ tmp = tempname;  mkdir(tmp);  cleanup = onCleanup(@() rmdir(tmp, 's')); %#ok<NAS
 dst = fullfile(tmp, '3- Dynamic connectivity', 'fun', 'Clustering');
 mkdir(dst);
 copyfile(fullfile(S.root, '3- Dynamic connectivity', 'fun', 'Clustering', '*.m'), dst);
+mkdir(fullfile(tmp, '3- Dynamic connectivity', 'fun', 'ICA'));       % also in the clustering's code
+copyfile(fullfile(S.root, '3- Dynamic connectivity', 'fun', 'ICA', 'load_and_concatenate.m'), ...
+    fullfile(tmp, '3- Dynamic connectivity', 'fun', 'ICA'));
 S.root = tmp;
 K = struct('ids', {{'a', 'b'}}, 'windows', [10 12], 'stage1', {{'k1:i1', 'k2:i2'}}, ...
     'cfg', struct('NCs', 3:7, 'reps', 20), 'seed', 1, 'method', 'modkmeans');
@@ -399,6 +402,51 @@ C = accumarray([Rf.L_all{1}(:), Rt.L_all{1}(:)], 1);
 verifyEqual(tc, nnz(C), K);                                      % the same partition
 verifyEqual(tc, sort(max(accumarray([lab(:), Rf.L_all{1}(:)], 1), [], 2)), sort(accumarray(lab(:), 1)));
 verifyEqual(tc, Rf.R2, Rt.R2, 'RelTol', 1e-9);
+end
+
+function test_fast_kmeans_refills_an_empty_state_as_matlab(tc)
+% a state left without windows (here: two equal starting windows, so the
+% second has none) restarts from the window farthest from its state's new
+% centroid, which leaves its state, as kmeans' 'EmptyAction' 'singleton':
+% the same labels as MATLAB's kmeans from the same starts
+rng(32);
+p = 60;  n = 600;  K = 4;
+P = randn(p, K);
+lab = randi(K, 1, n);
+X = 0.4 + 0.1 * P(:, lab) + 0.15 * randn(p, n);
+opts = struct('reps', 1, 'max_iterations', 100, 'engine', 'fast');
+for trial = 1:3
+    s = randperm(n, K - 1);
+    start = [s(1), s];                           % states 1 and 2 start equal: 2 is empty
+    R = cluster_kmeans_correlation(X, K, setfield(opts, 'start', start)); %#ok<SFLD>
+    idx = kmeans(X', K, 'Distance', 'correlation', 'Start', X(:, start)', 'OnlinePhase', 'off', ...
+        'MaxIter', 100, 'EmptyAction', 'singleton');
+    verifyEqual(tc, R.L_all{1}, idx(:)');
+    verifyEqual(tc, numel(unique(R.L_all{1})), K);
+end
+end
+
+function test_clustering_equivalence_rows_for_some_methods(tc)
+% a row of equivalent_code.txt whose note starts with methods and a colon
+% applies only to clusterings of those methods
+S = tc.TestData.S;
+tmp = tempname;  mkdir(tmp);  cleanup = onCleanup(@() rmdir(tmp, 's')); %#ok<NASGU>
+dst = fullfile(tmp, '3- Dynamic connectivity', 'fun', 'Clustering');
+mkdir(dst);
+copyfile(fullfile(S.root, '3- Dynamic connectivity', 'fun', 'Clustering', '*.m'), dst);
+mkdir(fullfile(tmp, '3- Dynamic connectivity', 'fun', 'ICA'));       % also in the clustering's code
+copyfile(fullfile(S.root, '3- Dynamic connectivity', 'fun', 'ICA', 'load_and_concatenate.m'), ...
+    fullfile(tmp, '3- Dynamic connectivity', 'fun', 'ICA'));
+S.root = tmp;
+K = struct('ids', {{'a'}}, 'windows', 10, 'stage1', {{'k1:i1'}}, 'cfg', struct('NCs', 3:5), 'seed', 1, ...
+    'method', 'modkmeans');
+[~, code] = clustering_cache_keys(S, K);
+writelines([code + " 0123456789abcdef0123456789abcdef modkmeans: a note", ...
+    code + " fedcba9876543210fedcba9876543210 modkmeans,kmeans_correlation: another"], ...
+    fullfile(dst, 'equivalent_code.txt'));
+verifyEqual(tc, numel(clustering_cache_keys(S, K)), 3);
+K.method = 'kmeans_correlation';
+verifyEqual(tc, numel(clustering_cache_keys(S, K)), 2);
 end
 
 function test_kmeans_correlation_stops_on_constant_windows(tc)
@@ -607,8 +655,10 @@ function test_stage3_memory_counts_the_surrogate_test(tc)
 % clustering; with the surrogate test about 6, plus the region signals of
 % every recording in single precision, read from the sizes in stage 1's
 % files (a recording without its file adds nothing); plus the continuum
-% test's copula (edges x edges, 3 copies)
+% test's copulas (edges x edges, 3 copies, and one per kind of null on
+% each parallel worker), only when that test runs
 S = tc.TestData.S;
+S.parallel = false;
 S.results = tempname;
 cleanup = onCleanup(@() rmdir(S.results, 's')); %#ok<NASGU>
 tag_ma = [file_tag(S.montages{1}) '_' file_tag(S.atlases{1})];
@@ -632,4 +682,8 @@ verifyEqual(tc, M.surrogate, 6 * 8 * W * E + 4 * 68 * sum(samples));
 verifyEqual(tc, M.need, M.surrogate + 3 * 8 * E ^ 2);
 verifyEqual(tc, stage3_memory(S, W, E, [subs {'rec3'}], 'eloreta').signals, M.signals);
 verifyEqual(tc, stage3_memory(S, W, E, subs, 'lcmv').signals, 0);   % another inverse's files
+S.continuum_test.n_null = 0;                                       % no continuum test: no copula
+verifyEqual(tc, stage3_memory(S, W, E, subs, 'eloreta').need, M.surrogate);
+S.continuum_test.n_null = 19;  S.parallel = true;  S.max_workers = 3;   % 3 workers, 2 kinds each
+verifyEqual(tc, stage3_memory(S, W, E, subs, 'eloreta').continuum, 3 * 8 * E ^ 2 + 3 * 2 * 8 * E ^ 2);
 end

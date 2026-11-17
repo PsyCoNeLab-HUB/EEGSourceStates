@@ -36,6 +36,11 @@ function M = psd_measures(f, P, fit, o, iaf, iaf_opt)
 %              5% of the range's power (NaN otherwise), with or without a
 %              peak: reported (values_<level>_alpha_cog.csv), not tested
 %   edges              bands x 2: the edges used (anchored: this IAF's)
+%   left_out           1 x bands, true for a band not computed (its
+%              measures NaN): an anchored band this recording cannot have,
+%              by stage 1's rule (no IAF, or edges less than 1 Hz apart or
+%              not above 0 Hz), or a band with an edge outside the spectra
+%              (S.psd.freq_range); run_psd_analysis counts them per group
 nb = numel(o.bands);
 n = size(P, 1);
 P = double(P);
@@ -44,19 +49,26 @@ if isempty(fit)                                    % no fit: its measures NaN
         'peaks', {repmat({zeros(0, 3)}, n, 1)});
 end
 edges = nan(nb, 2);
+anchored = false(1, nb);
 for b = 1:nb
-    [edges(b, 1), edges(b, 2)] = band_edges(o.bands(b), iaf, iaf_opt);
+    [edges(b, 1), edges(b, 2), anchored(b)] = band_edges(o.bands(b), iaf, iaf_opt);
 end
+% left out, as stage 1 does (run_pipeline, band_left_out): an anchored band
+% this recording cannot have (no IAF, or edges less than 1 Hz apart or not
+% above 0 Hz for its IAF), and a band with an edge outside the spectra
+width = (edges(:, 2) - edges(:, 1))';
+left_out = (anchored & (isnan(width) | width < 1 | edges(:, 1)' <= 0)) | ...
+    ~(width > 0) | edges(:, 1)' < f(1) - 1e-9 | edges(:, 2)' > f(end) + 1e-9;
 total = band_power(f, P, o.total(1), o.total(2));
 M = struct('absolute', nan(n, nb), 'relative', nan(n, nb), 'periodic', nan(n, nb), ...
     'exponent', fit.exponent, 'offset', fit.offset, 'fit_r2', fit.r2, 'alpha_frequency', nan(n, 1), ...
-    'alpha_peak', false(n, 1), 'alpha_cog', nan(n, 1), 'edges', edges);
+    'alpha_peak', false(n, 1), 'alpha_cog', nan(n, 1), 'edges', edges, 'left_out', left_out);
 flat = log10(P) - fit.ap;                          % NaN outside the fit range
 infit = find(f >= o.fit_range(1) - 1e-9 & f <= o.fit_range(2) + 1e-9);
 fit_lo = f(infit(1));  fit_hi = f(infit(end));     % the fit's first and last frequencies
 for b = 1:nb
     lo = edges(b, 1);  hi = edges(b, 2);
-    if ~(hi > lo) || lo < f(1) - 1e-9 || hi > f(end) + 1e-9, continue; end   % no IAF, or outside the spectra
+    if left_out(b), continue; end                   % NaN: not computed for this recording
     bp = band_power(f, P, lo, hi);
     M.absolute(:, b) = log10(bp);
     M.relative(:, b) = 100 * bp ./ total;

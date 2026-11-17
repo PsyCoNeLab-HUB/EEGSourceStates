@@ -7,7 +7,10 @@
 % stability, surrogate and continuum tests cached with it.
 % Add a row only for a change of this folder that leaves the clusterings of
 % earlier settings unchanged, after checking that (both fingerprints: before
-% and after the change). Any later change of this folder changes <current>,
+% and after the change). A note that starts with methods and a colon
+% ("modkmeans:", or "modkmeans,kmeans_correlation:") limits the row to
+% clusterings of those methods (S.clustering): for a change that leaves
+% only those unchanged. Any later change of this folder changes <current>,
 % so the rows no longer apply: list the earlier codes again for the new one
 % when that change also leaves the clusterings unchanged.
 669f531ececbd92ecb5421b193034b9a a1da49ffe73c1900cb5421b193034b9a earlier code with the same outputs for the same settings (a stop on windows with the same value on every edge added)
@@ -16,3 +19,10 @@
 669f531ececbd92ecb5421b193034b9a 38a2dc39733b1850cb5421b193034b9a earlier code with the same outputs for the same settings
 669f531ececbd92ecb5421b193034b9a f39732a7d3ede783cb5421b193034b9a earlier code with the same outputs for the same settings
 669f531ececbd92ecb5421b193034b9a 1d60bf80e862185f599b3e8c3c46a24c earlier code with the same outputs for the same settings
+6cc7e139b0f26e5ecb5421b193034b9a 669f531ececbd92ecb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings (the 'kmeans_correlation' method's refill of an empty state changed; comments)
+6cc7e139b0f26e5ecb5421b193034b9a a1da49ffe73c1900cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+6cc7e139b0f26e5ecb5421b193034b9a a41f9cae6d98cfcecb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+6cc7e139b0f26e5ecb5421b193034b9a 5f75510f13b022d7cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+6cc7e139b0f26e5ecb5421b193034b9a 38a2dc39733b1850cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+6cc7e139b0f26e5ecb5421b193034b9a f39732a7d3ede783cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+6cc7e139b0f26e5ecb5421b193034b9a 1d60bf80e862185f599b3e8c3c46a24c modkmeans: earlier code with the same outputs for the same settings

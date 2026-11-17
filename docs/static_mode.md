@@ -32,7 +32,7 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   (`window_mean_halves.m`): each measure in blocks of
   max(`S.reliability_block`, 3 × its window), saved as
   `static_halves_block`. A window then lies wholly
-  inside one block, so the halves share no data, and about 2/3 of the
+  inside one block, so no window is in both halves, and about 2/3 of the
   windows are used: AEC's 6 s windows in 18 s blocks, dwPLI's windows
   of 60 cycles in blocks of three (18 s in alpha 7–13 Hz), the phase
   measures' short windows in 10 s
@@ -93,7 +93,11 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
     have none (a half too short, the measure not computed, outputs
     without halves). The halves are interleaved
     blocks of one session: within-session consistency, an upper bound of
-    test-retest reliability, with the groups pooled;
+    test-retest reliability, with the groups pooled. They share no samples
+    but are not wholly independent: both are cut from signals band-passed
+    over the whole piece, and `aec_orth`'s leakage correction is fitted on
+    the whole recording, so the reliability is a little inflated, most in
+    the low bands (`split_halves.m`);
   - the group mean matrices, the spectral profile (`S.spectral_profile`)
     and, with individual bands, the IAF, as in a full run.
 
@@ -124,11 +128,12 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   (`check_settings:not_used`) names those set to other values than their
   defaults; `filter_transition = 'window'` still chooses each band's filter from its window length
   (`'brainstorm'`: sharp bands, long filters, whose transients are trimmed
-  with `edge_trim`). Settings not given take the static template's values
-  (EEGSourceFC's `pipeline_settings.m`): `save_scouts = false`, the four
-  feature families, `filter_transition =
-  'brainstorm'` and `min_segment = 6` (s); with the states they stay
-  `'window'` and 4 s.
+  with `edge_trim`). Settings not given keep the values of this
+  `pipeline_settings.m`. EEGSourceFC's template (the static-only
+  defaults) differs in `save_scouts = false`, the four feature families,
+  `filter_transition = 'brainstorm'` and `min_segment = 6` (s), against
+  `'window'` and 4 s here: set them for the same results as EEGSourceFC
+  (`run_static_demo.m` does).
 - **Source leakage.** After the inverse solution neighbouring regions
   share signal, so a coupling difference in one network spreads to the
   regions around it. In the ground-truth test (`test_static_ground_truth`),
@@ -196,9 +201,14 @@ the same window (T·B = 2.4) more, 2 s windows (T·B = 12) or 6 s (36)
 much less, the whole recording (minutes) almost none. A narrow band in a
 short window is the worst case. With bands anchored on the IAF
 (`S.individual_bands`) the windows and the filter of every recording are
-those of the band at IAF 10 Hz, so the bias does not change with the
-IAF (windows following each recording's band centre would be shorter at
-a higher IAF, and the bias would rise with it).
+those of the band at IAF 10 Hz (windows following each recording's band
+centre would be shorter at a higher IAF, and the bias would rise with
+it), so the bias does not change with the IAF in a band of constant
+width (theta and alpha, both edges anchored). A band with one fixed edge
+changes width with the IAF (delta, 1 Hz to IAF − 6; beta1, IAF + 2 to
+20 Hz), and its window mean's bias with it (T·B 2.4 in delta at IAF 8
+against 7.2 at IAF 10): for those bands use the whole-recording
+matrices or fixed bands (the statistics warn).
 
 **Reliability is not validity.** A stable bias is reliable too: the
 window mean of a phase measure follows band power, which is stable within

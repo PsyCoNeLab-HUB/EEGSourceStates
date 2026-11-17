@@ -24,7 +24,7 @@ authors:
     orcid: "https://orcid.org/0000-0002-5395-775X"
     affiliation: "Laboratory of Psychophysiology and Cognitive Neuroscience, Department of Systems Medicine, University of Rome Tor Vergata, Rome, Italy"
 version: "1.4.0"
-date-released: "2026-11-13"
+date-released: "2026-11-17"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/PsyCoNeLab-HUB/EEGSourceStates"
 keywords:

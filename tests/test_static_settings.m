@@ -344,3 +344,52 @@ S2 = static_test_settings();  S2.scout_function = 'max';
 verifyWarningFree(tc, @() check_settings(S2));
 end
 
+function test_lists_names_and_fields_checked(tc)
+% stopped before any computation: a list that names families or files
+% with an entry twice (S.inv, S.static_measures, S.static_families), two
+% comparisons whose names are the same as file names, a misspelled field
+% inside a settings struct, a number of NBS permutations that is not an
+% integer, and a band at or above the Nyquist frequency of S.resample
+S = static_test_settings();  S.inv = {'eloreta', 'eloreta'};
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:inv');
+S = static_test_settings();  S.static_measures = {'wpli', 'wpli'};
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:static_measures');
+S = static_test_settings();  S.static_families = {'global', 'global'};
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:static_families');
+S = static_test_settings();
+S.comparisons = [S.comparisons, S.comparisons];
+S.comparisons(2).name = 'Patient / control';                  % 'patient_control' as a file name
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:names');
+S = static_test_settings();  S.nbs = struct('thresh', 3.1, 'perm', 100, 'size', 'extent');
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:unknown');
+S = static_test_settings();  S.nbs = struct('thresh', 3.1, 'perms', 100.5, 'size', 'extent');
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:nbs');
+S = static_test_settings();  S.resample = 80;
+S.bands = struct('name', 'gamma', 'fmin', 30, 'fmax', 45);
+verifyError(tc, @() check_settings_quietly(S), 'check_settings:nyquist');
+end
+
+function test_settings_of_the_states_not_used(tc)
+% a static run warns about the settings of the states set to other values
+% (also the language lists and S.state_conn), not about the per-group file
+% names that check_settings fills in itself
+S = static_test_settings();
+S.language_file = 'language_lists.csv';
+lastwarn('');
+w = warning('off', 'check_settings:window_vs_segment');
+c = onCleanup(@() warning(w));
+evalc('check_settings(S);');
+[msg, id] = lastwarn();
+verifyEqual(tc, id, 'check_settings:not_used');
+verifySubstring(tc, msg, 'S.language_file');
+verifyFalse(tc, contains(msg, 'S.group_files'));
+verifyTrue(tc, all(ismember({'state_conn', 'language_file', 'group_files'}, unused_settings(check_settings_quietly(S)))));
+end
+
+function test_groups_from_the_longest_prefix(tc)
+% groups taken from the IDs (no group column): the longest group name an ID
+% starts with, case ignored, so C and CHR are told apart; 0 for none
+g = prefix_groups(["CHR_01", "c_02", "CHR03", "X_04", "chr_05"], {'C', 'CHR'});
+verifyEqual(tc, g, [2; 1; 2; 0; 2]);
+verifyEqual(tc, prefix_groups(["CHR_01", "C_02"], {'CHR', 'C'}), [1; 2]);   % whatever the order
+end

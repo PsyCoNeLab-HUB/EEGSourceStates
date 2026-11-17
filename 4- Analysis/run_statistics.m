@@ -118,10 +118,14 @@ adir = analysis_dir(S);
 out = fullfile(adir, 'Statistical analysis');
 if ~S.spectral_profile, prepare_spectral_covariates(S); end   % a covariate of the spectral profile, which is off: stops
 if S.dynamic, check_states(S); end              % the states tested are those of the current settings
+if ~isempty(S.subs_info)                         % a table that stops the run: before anything is deleted
+    evalc('check_subject_table(S, false);');     % (its report goes to the log below)
+end
 guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
 clear_outputs(adir);
 mkdir(out);
 diary(fullfile(out, 'analysis_log.txt'));
+log_off = onCleanup(@() diary('off'));          % also when the run stops on an error %#ok<NASGU>
 [~, stage_n] = stage_folder(S.root, 'Analysis');   % the number of this stage (4, or 3 without the states)
 stage_name = sprintf('Stage %d', stage_n);
 if ~S.dynamic, stage_name = 'Statistics (static only)'; end
@@ -160,6 +164,15 @@ if S.spectral_profile
         [P, tested] = spectral_profile_features(S);
     catch err
         failures = note_failure(failures, 'spectral profile', err, stop);
+        % its table of an earlier run (other settings or recordings) is
+        % removed, so that no family joins its measures as covariates or
+        % scores (read_subject_table): a covariate that needs them stops
+        % its family, naming the file
+        old = fullfile(S.results, 'Connectivity', 'spectral_profile.csv');
+        if isfile(old)
+            delete(old);
+            fprintf(2, 'spectral_profile.csv of an earlier run removed: its measures are not used in this run\n');
+        end
     end
 end
 try                                             % with the spectral measures, which can be covariates
@@ -395,9 +408,13 @@ end
 
 function V = statistics_snapshot(S)
 % the settings that shape the statistics (settings_snapshot): all but the
-% PSD analysis's own (S.psd), which changes nothing here
+% PSD analysis's own (S.psd), the settings this run does not use
+% (unused_settings: those of the states in a static-only run, ...), and
+% the settings of stage 3 that shape no output the statistics read (the
+% flag of other numbers of states, S.k_alternatives, and the continuum
+% test); a change of those does not stop the statistics
 V = settings_snapshot(S);
-if isfield(V, 'psd'), V = rmfield(V, 'psd'); end
+V = rmfield(V, intersect(fieldnames(V), [{'psd', 'k_alternatives', 'continuum_test'}, unused_settings(S)]));
 end
 
 function guard_statistics(S, adir)
@@ -415,8 +432,10 @@ end
 function check_states(S)
 % the states of every band and inverse were made with the current settings
 % of the states (states_settings, stored with them by stage 3; outputs of
-% an earlier version: the settings of provenance_stage3.mat); else they are
-% not the states these settings describe, and the run stops
+% an earlier version: the settings of provenance_stage3.mat), and from
+% recordings that the current subject table and ID settings give the same
+% IDs and groups; else they are not the states these settings describe,
+% and the run stops
 run = bns_run_dir(S);
 prov = [];
 for b = 1:numel(S.bands)
@@ -441,8 +460,44 @@ for b = 1:numel(S.bands)
                 'states (%s): run the states again with these settings (run_full_pipeline(S, ''from'', 3)), ' ...
                 'or give S.run_name of the run that has them'], tag, run, strjoin(d, ', '));
         end
+        % the recordings of the states, with the subject IDs and groups
+        % stage 3 gave them (provenance_stage3.mat, tags): the same under
+        % the current subject table and ID settings (S.subs_info,
+        % S.id_column, S.id_regexp, S.group_column), else the states would
+        % be tested with other subjects' covariates or groups
+        if isempty(prov) && isfile(fullfile(run, 'provenance_stage3.mat'))
+            prov = getfield(load(fullfile(run, 'provenance_stage3.mat'), 'provenance'), 'provenance');
+        end
+        if isempty(prov) || ~isfield(prov, 'tags'), continue; end   % (states of an earlier version)
+        r = prov.tags(strcmp({prov.tags.tag}, tag));
+        if isempty(r), continue; end
+        same_recordings(S, r(end), tag, run);
     end
 end
+end
+
+function same_recordings(S, r, tag, run)
+% the IDs and groups that the current settings give the recordings r.subjects
+% against those the states stored (r.ids, r.groups)
+ws = warning('off', 'all');                          % (recordings in no group: said below)
+c = onCleanup(@() warning(ws));
+[ids, g] = get_subject_groups(S, r.subjects);
+clear c
+g_now = strings(numel(g), 1);
+g_now(g > 0) = string(S.groups(g(g > 0)));
+was = lower(strtrim(string(r.groups(:))));
+bad = find(string(ids(:)) ~= string(r.ids(:)) | lower(strtrim(g_now)) ~= was, 1);
+if isempty(bad), return; end
+error('run_statistics:states_recordings', ['The states of %s in %s were made with other subject IDs or groups ' ...
+    'than the current subject table and ID settings give (S.subs_info, S.id_column, S.id_regexp, ' ...
+    'S.group_column): %s was %s in %s, now %s in %s. Run the states again (run_full_pipeline(S, ''from'', 3)), ' ...
+    'or use the table and settings they were made with'], tag, run, string(r.subjects{bad}), string(r.ids(bad)), ...
+    string(r.groups(bad)), ids(bad), group_or_none(g_now(bad)));
+end
+
+function t = group_or_none(g)
+t = g;
+if ismissing(g) || g == "", t = "no group"; end
 end
 
 function clear_outputs(adir)
@@ -461,7 +516,7 @@ end
 function window_mean_note(S)
 % the window mean of a phase measure (S.static_matrices with 'window_mean',
 % the default): one warning per run, which the log (diary) keeps
-phase = intersect(cellstr(S.static_measures), {'wpli', 'ciplv', 'plv', 'pli'}, 'stable');
+phase = intersect(cellstr(S.static_measures), {'wpli', 'ciplv', 'plv', 'pli', 'plv_symorth'}, 'stable');
 if isempty(phase) || ~any(strcmp(cellstr(S.static_matrices), 'window_mean')), return; end
 if isempty(S.window_length)
     w = sprintf('%g cycles of the band centre: %.2g s in alpha 7-13 Hz', S.window_cycles, S.window_cycles / 10);
@@ -476,6 +531,23 @@ warning('run_statistics:window_mean', ['Static analyses of the window mean of %s
     'with the whole-recording value in one dataset and was 3-8 times it in another. For phase measures ' ...
     '''full'' is recommended (S.static_matrices = {''full''}, or both); with the window mean, add band power ' ...
     '(the PSD analysis, stage 2) as a covariate. docs/static_mode.md'], strjoin(phase, ', '), w);
+% bands anchored on the IAF whose width changes with it (one fixed edge):
+% their windows are those of the band at IAF 10 Hz, but window length x
+% bandwidth, and so the bias, still follows the IAF (cycles_centre)
+vary = {};
+for b = 1:numel(S.bands)
+    [l8, h8, anchored] = band_edges(S.bands(b), 8, S.iaf);
+    if ~anchored, continue; end
+    [l12, h12] = band_edges(S.bands(b), 12, S.iaf);
+    if abs((h8 - l8) - (h12 - l12)) > 1e-6, vary{end + 1} = S.bands(b).name; end %#ok<AGROW>
+end
+if ~isempty(vary)
+    warning('run_statistics:window_mean_iaf', ['Window mean of %s in band(s) %s, anchored on the IAF with a ' ...
+        'width that changes with it (one fixed edge): the windows are the same in every recording, but window ' ...
+        'length x bandwidth, and so the window mean''s bias, still follows the IAF (in delta 1 Hz to IAF - 6, ' ...
+        'higher at a lower IAF). For these bands use the whole-recording matrices (''full'') or fixed bands. ' ...
+        'docs/individual_alpha_frequency.md'], strjoin(phase, ', '), strjoin(vary, ', '));
+end
 end
 
 function failures = note_failure(failures, what, err, stop)
@@ -542,15 +614,20 @@ end
 end
 
 function F = in_groups(S, F, what)
-% the recordings of S.data with a row in the subject table and a group of
-% S.groups, as in the other families (stage1_outputs); the others are left
-% out with a warning
-if isempty(S.subs_info) || isempty(S.group_column), return, end
-T = read_subject_table(S);
-[ok, row] = ismember(string(F.id), string(T.(S.id_column)));
-g = strings(height(F), 1);
-g(ok) = string(T.(S.group_column)(row(ok)));
-keep = ok & ismember(lower(strtrim(g)), lower(strtrim(string(S.groups))));
+% the recordings in a group of S.groups, as in the other families
+% (stage1_outputs, get_subject_groups): by the subject table's column
+% S.group_column (a recording without a row is in none), or by the start
+% of the ID without one (prefix_groups); the others are left out with a
+% warning
+if ~isempty(S.subs_info) && ~isempty(S.group_column)
+    T = read_subject_table(S);
+    [ok, row] = ismember(string(F.id), string(T.(S.id_column)));
+    g = strings(height(F), 1);
+    g(ok) = string(T.(S.group_column)(row(ok)));
+    keep = ok & ismember(lower(strtrim(g)), lower(strtrim(string(S.groups))));
+else
+    keep = prefix_groups(F.id, S.groups) > 0;
+end
 if any(~keep)
     warning('run_statistics:no_group', '%s: %s left out (no row in the subject table, or in none of S.groups)', ...
         what, strjoin(unique(string(F.id(~keep))), ', '));

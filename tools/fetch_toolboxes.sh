@@ -115,7 +115,8 @@ if fetch_at https://github.com/brainstorm-tools/brainstorm3.git brainstorm3 "$BR
   # java/brainstorm.jar: in the zip, not in git (Brainstorm downloads it at its first start)
   JAR="$DEST/brainstorm3/java/brainstorm.jar"
   run mkdir -p "$DEST/brainstorm3/java"
-  if run curl -fsSL -o "$JAR" "$BST_JAR_URL"; then
+  # to a temporary name first: an interrupted download leaves no partial jar
+  if run curl -fsSL -o "$JAR.part" "$BST_JAR_URL" && run mv "$JAR.part" "$JAR"; then
     if [ "$DRY" != 1 ]; then
       if command -v shasum > /dev/null; then SUM="$(shasum -a 256 "$JAR")"; else SUM="$(sha256sum "$JAR")"; fi
       if [ "${SUM%% *}" != "$BST_JAR_SHA256" ]; then
@@ -125,6 +126,7 @@ if fetch_at https://github.com/brainstorm-tools/brainstorm3.git brainstorm3 "$BR
       fi
     fi
   else
+    rm -f "$JAR.part"
     echo "WARNING: $BST_JAR_URL could not be downloaded: Brainstorm will download its jar at its first start"
     echo "  (needed only by the Brainstorm tests and tools/compare_with_brainstorm.m)"
   fi

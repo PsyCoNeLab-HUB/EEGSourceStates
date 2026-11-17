@@ -189,10 +189,14 @@ if o.freq_range(2) >= fs / 2
         o.freq_range(2), fs / 2);
 end
 grid = psd_grid(o);
+% the spectra a little beyond S.psd.freq_range (two bins each side): on_grid
+% then takes the grid's bins, or interpolates when they are not among the
+% recording's bins (segment x sampling rate not a whole number of samples)
+wide = [max(0, o.freq_range(1) - 2 / o.segment), min(fs / 2, o.freq_range(2) + 2 / o.segment)];
 info = struct('srate', fs, 'analysed_s', sum(diff(eeg.segments, 1, 2) + 1) / fs, 'n_pieces', size(eeg.segments, 1));
 r = struct();
 if todo(1)
-    [P, f, nseg] = psd_welch(X, fs, eeg.segments, o.segment, o.overlap, o.freq_range);
+    [P, f, nseg] = psd_welch(X, fs, eeg.segments, o.segment, o.overlap, wide);
     P = on_grid(P, f, grid);
     iaf = struct('value', NaN);
     if any(arrayfun(@(b) is_anchored(b, S.iaf), o.bands))
@@ -204,12 +208,12 @@ end
 if todo(2)                                           % the regions: an error leaves the channels' spectra
     try
         [src, roi_labels, A, filt, vert] = psd_source_signals(X, idx, fs, sub, S);
-        [Cx, fc] = psd_cross_spectra(X, fs, eeg.segments, o.segment, o.overlap, o.freq_range);
+        [Cx, fc] = psd_cross_spectra(X, fs, eeg.segments, o.segment, o.overlap, wide);
         keep_vertex = o.vertex_maps && ~S.anatomy_individual;
         lev = struct('inverse', {}, 'labels', {}, 'freq', {}, 'pow', {}, 'fit', {}, 'n_segments', {}, ...
             'pow_vertex_mean', {}, 'fit_vertex_mean', {}, 'pow_vertex', {});
         for iv = 1:numel(S.inv)
-            [P, f, nseg] = psd_welch(src{iv}, fs, eeg.segments, o.segment, o.overlap, o.freq_range);
+            [P, f, nseg] = psd_welch(src{iv}, fs, eeg.segments, o.segment, o.overlap, wide);
             P = on_grid(P, f, grid);
             [Pm, Pv] = psd_vertex_spectra(filt{iv}, Cx, vert, strcmp(S.orientation, 'free'));
             filt{iv} = [];
@@ -230,9 +234,12 @@ end
 end
 
 function P = on_grid(P, f, grid)
-% the spectra on the common frequency grid (the same for every recording
-% when segment x sampling rate is a whole number of samples, as usual)
-if numel(f) == numel(grid) && max(abs(f(:) - grid(:))) < 1e-6, return; end
+% the spectra on the common frequency grid: the recording's own bins when
+% every grid frequency is one of them (segment x sampling rate a whole
+% number of samples, as usual: the values are those of pwelch), otherwise
+% linear interpolation between its bins (computed two bins beyond the grid)
+[hit, at] = ismembertol(grid(:), f(:), 1e-6, 'DataScale', 1);
+if all(hit), P = P(:, at); return; end
 P = interp1(f(:), P', grid(:), 'linear')';
 if any(isnan(P(:)))
     error('psd_spectra:grid', 'The spectrum (%g-%g Hz) does not cover S.psd.freq_range', f(1), f(end));

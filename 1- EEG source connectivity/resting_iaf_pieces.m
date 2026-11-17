@@ -17,7 +17,7 @@ function [pSum, pChans, f] = resting_iaf_pieces(data, pieces, cmin, fRange, Fs, 
 %   one continuous signal: given the joined pieces, its segments would cross
 %   the joins, whose steps add broadband power. With a single piece this is
 %   restingIAF exactly
-%   (tests/test_stage1.m). The smoothing, peak, gravity and averaging steps
+%   (tests/test_stage1.m of EEGSourceStates). The smoothing, peak, gravity and averaging steps
 %   are restingIAF's own functions (sgfDiff, peakBounds, chanGravs,
 %   chanMeans), called as restingIAF calls them.
 %   Reference: Corcoran AW, Alday PM, Schlesewsky M, Bornkessel-Schlesewsky

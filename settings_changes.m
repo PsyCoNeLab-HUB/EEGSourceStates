@@ -11,6 +11,9 @@ function d = settings_changes(A, B, prefix)
 %   counted: a setting added by a later version takes its default, which
 %   is what the earlier version did. S.measure_windows is compared as a
 %   whole (its fields are measures). Empty values ([], '', {}) are equal.
+%   Caps and atlases (montages, atlases) are compared by file name: the
+%   settings of stage 1 keep a cap or atlas given as a file by its name
+%   (and its content, montages_files) since 1.4.0, by its path before.
 if nargin < 3, prefix = ''; end
 d = cell(1, 0);
 omitted = omitted_defaults();
@@ -27,6 +30,9 @@ for i = 1:numel(f)
     else
         continue                                    % a setting of another version
     end
+    if ismember(name, {'montages', 'atlases'})
+        a = file_names(a);  b = file_names(b);
+    end
     if isstruct(a) && isstruct(b) && isscalar(a) && isscalar(b) && ~strcmp(name, 'measure_windows')
         d = [d, settings_changes(a, b, [name '.'])]; %#ok<AGROW>
     elseif ~same_value(a, b)
@@ -41,6 +47,18 @@ function o = omitted_defaults()
 o = struct('scout_function', 'mean', 'bad_events', {{'bad*'}}, 'lcmv_kappa', [], ...
     'measure_windows', struct(), 'k_fixed', [], 'sequence_features', true, ...
     'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'individual_bands', false);
+end
+
+function c = file_names(c)
+% the name (with extension) of each entry given with a folder
+if ~(ischar(c) || isstring(c) || iscellstr(c)), return; end
+c = cellstr(c);
+for i = 1:numel(c)
+    if any(c{i} == '/' | c{i} == '\')
+        [~, name, ext] = fileparts(c{i});
+        c{i} = [name ext];
+    end
+end
 end
 
 function tf = same_value(a, b)

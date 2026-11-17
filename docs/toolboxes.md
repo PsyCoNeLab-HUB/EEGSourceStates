@@ -35,7 +35,9 @@
   pipeline uses, with the versions validated with it
   (`toolbox_manifest.m`, `toolbox_reference.json`) and warns, naming the
   toolbox, when one differs (`S.toolbox_check`: `'warn'`, `'error'` or
-  `'off'`); `S.versions.toolboxes` in every provenance file records the
+  `'off'`, which only silences the check: the fingerprints are computed
+  in every case, because they are part of the keys of the cached
+  outputs); `S.versions.toolboxes` in every provenance file records the
   result. `bash tools/fetch_toolboxes.sh` fetches them (bash, git, curl,
   unzip, patch; on Windows, Git Bash): FieldTrip at commit 0beabe6 (about
   400 MB to download), Brainstorm at

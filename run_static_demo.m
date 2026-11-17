@@ -17,7 +17,9 @@ function rep = run_static_demo()
 %   results/recovery_report.md. A second call reuses the simulated
 %   recordings and the stage 1 outputs. About 10 minutes with a parallel
 %   pool of 8 workers. The settings are the defaults of pipeline_settings.m
-%   with the static-only values of the static template, but the whole
+%   with the static-only values of the static template (set here, so both
+%   repositories run the same demo: S.save_scouts, the four families,
+%   S.filter_transition and S.min_segment), but the whole
 %   recording instead of the window mean (the default): the planted
 %   coupling is weak and stable, which the whole recording measures and the
 %   mean of 0.6 s alpha windows does not (on these recordings: within-DMN
@@ -32,6 +34,7 @@ S.conn = {'wpli', 'aec_orth'};
 S.static_matrices = {'full'};          % the whole recording (header; the report reads it)
 S.static_families = {'global', 'networks', 'regions', 'power'};
 S.filter_transition = 'brainstorm';
+S.min_segment = 6;                     % the static template's (4 s with the states)
 S.save_scouts = false;
 S.bands = struct('name', 'alpha', 'fmin', 7, 'fmax', 13);
 S.individual_bands = false;

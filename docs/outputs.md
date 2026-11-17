@@ -67,8 +67,10 @@ ID, so adding a recording does not change the others); parallel and serial
 runs give the same results up to floating-point rounding; each stage saves
 its settings, the toolbox versions and a summary (`provenance_*.mat`).
 The keys hold the code and the toolboxes but not the MATLAB release or
-its numerical libraries: outputs made under another release are reused,
-and the tests pass on R2024b and R2026a.
+its numerical libraries: outputs made under another release are reused.
+The tests are run on R2026a for each release, and the GitHub workflow
+(`.github/workflows/tests.yml`) runs them on R2024b, the oldest release
+supported, and the latest.
 Re-running is safe: stage 1 recomputes a recording when the recording
 (with its .fdt/.eeg/.vmrk files), a stage 1 setting or the stage 1 code
 changed, and skips it otherwise; stages 3 and 4 use the recordings of

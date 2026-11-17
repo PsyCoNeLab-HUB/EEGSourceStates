@@ -1,11 +1,17 @@
-function V = states_settings(S)
+function V = states_settings(S, legacy)
 %STATES_SETTINGS The settings that shape the results of the brain network states.
 %   V = states_settings(S): the fields of S used by the states (stage 3; their
 %   features), for the name of the run folder (bns_run_dir) and the run
-%   fingerprint stored with every output of the states.
+%   fingerprint stored with every output of the states. Not the network
+%   table (S.network_table), which only the statistics read: editing it
+%   does not change the states' folder.
+%   V = states_settings(S, true): as before 1.4.0, with the network table
+%   (bns_run_dir finds the folders of earlier runs by that name).
+if nargin < 2, legacy = false; end
 f = {'state_conn', 'NCs', 'k_selection', 'stability', 'reps', 'max_iterations', 'clustering', ...
      'clustering_engine', 'null_test', 'minTime', 'minTime_s', 'energy_entropy', 'seed', ...
      'network_table', 'language_file', 'groups', 'group_column', 'group_files'};
+if ~legacy, f = setdiff(f, {'network_table'}, 'stable'); end
 V = struct();
 for i = 1:numel(f)
     if isfield(S, f{i}), V.(f{i}) = S.(f{i}); end

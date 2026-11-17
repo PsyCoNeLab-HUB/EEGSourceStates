@@ -144,7 +144,7 @@ end
 
 function r = one_recording(cmats_file, scouts_file, data_file, S, co, back, front, ftElec)
 M = load(cmats_file, 'cmats', 'info');
-Sc = load(scouts_file);
+Sc = check_scouts(scouts_file, M.info);                % the region signals of these windows
 fs = Sc.srate;
 win = M.info.windows{co};                              % the windows of the analysed measure
 A = double(M.cmats{co});

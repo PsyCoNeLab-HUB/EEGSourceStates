@@ -26,18 +26,24 @@ function [G, C] = surrogate_variability(S, inv, band, tag)
 %                  stationary process with the same spectra
 %   Tested as one family (permu_ttest_permu_corr_BNS), with S.covariates:
 %     sd_conn      with sd_conn_surrogate as a further covariate
-%     cv_conn      with cv_conn_surrogate as a further covariate
+%     cv_conn      with cv_conn_surrogate as a further covariate (not for
+%                  dwPLI, centred on 0: its mean can be near 0 or change
+%                  sign between recordings, as in state_free_features;
+%                  kept in the table)
 %     sd_ratio, sd_conn_surrogate
 %   The surrogate enters as a covariate (or the ratio), never subtracted
-%   before the test. Seeds: stream S.seed + 2000, substream =
-%   the recording's number. Cached per recording, as the spectral profile
-%   (results/Connectivity/surrogate_variability/<tag>/<recording>.mat): the
-%   values depend only on the recording's stage 1 outputs (its stage 1 key),
-%   the measure and band edges, the seed and substream, the number of
-%   surrogates and this code (with phase_randomise and
-%   window_mean_connectivity), so stage 4 run again (other covariates,
-%   tests, correlation sets, S.analysis_name) reads them instead of
-%   computing them; the log says how many it computes. Why the
+%   before the test. Seeds: stream S.seed + 2000, substream from the
+%   recording's name (recording_substream: the same whatever the other
+%   recordings of the run, so adding or leaving out recordings does not
+%   draw the others' surrogates again). Cached per recording, as the
+%   spectral profile (results/Connectivity/surrogate_variability/<tag>/
+%   <recording>.mat): the values depend only on the recording's stage 1
+%   outputs (its stage 1 key), the measure and band edges, the seed and
+%   substream, the number of surrogates and this code (with
+%   phase_randomise and window_mean_connectivity), so stage 4 run again
+%   (other covariates, tests, correlation sets, recordings,
+%   S.analysis_name) reads them instead of computing them; the log says
+%   how many it computes. Why the
 %   surrogates: with short windows much of the variance
 %   of the windows' mean connectivity can be sampling, so a group
 %   difference in its SD can be in part what the groups' spectra imply;
@@ -64,7 +70,7 @@ todo = true(n, 1);
 for s = 1:n
     w = load(files{s}, 'info');
     V = struct('stage1', [w.info.settings_key ':' w.info.input_key], 'conn', S.conn{co}, ...
-        'band_hz', w.info.band_hz, 'seed', seed, 'substream', s, 'n', ns, 'code', code);
+        'band_hz', w.info.band_hz, 'seed', seed, 'substream', recording_substream(subs{s}), 'n', ns, 'code', code);
     keys{s} = hash_text(jsonencode(V));
     if isfile(cached{s})
         try
@@ -75,12 +81,12 @@ for s = 1:n
 end
 fprintf('Surrogate variability: %d recordings, %d to compute\n', n, nnz(todo));
 idx = find(todo);
-f_todo = files(idx);  sc_todo = scouts(idx);  c_todo = cached(idx);  k_todo = keys(idx);   % sliced
+f_todo = files(idx);  sc_todo = scouts(idx);  c_todo = cached(idx);  k_todo = keys(idx);  s_todo = subs(idx);   % sliced
 nw = 0;
 if S.parallel && ~isempty(ver('parallel')) && numel(idx) > 8, nw = S.max_workers; end
 if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, numel(idx))); end   % S.max_workers, not the default pool size
 parfor (i = 1:numel(idx), nw)
-    save_cache(c_todo{i}, one_recording(f_todo{i}, sc_todo{i}, S, co, ns, seed, idx(i)), k_todo{i});
+    save_cache(c_todo{i}, one_recording(f_todo{i}, sc_todo{i}, S, co, ns, seed, recording_substream(s_todo{i})), k_todo{i});
 end
 R = cell(n, 1);
 for s = 1:n
@@ -100,12 +106,24 @@ fprintf(['Window-to-window SD of mean %s, %d recordings, %d surrogate(s) each: r
     median(P.sd_ratio), prctile(P.sd_ratio, 25), prctile(P.sd_ratio, 75));
 f = ["sd_conn", "cv_conn", "sd_ratio", "sd_conn_surrogate"];
 cov = ["sd_conn_surrogate", "cv_conn_surrogate", "", ""];   % feature-specific covariates
+if strcmpi(S.conn{co}, 'dwpli')                       % centred on 0: its CV is not tested
+    fprintf('Not tested (in the table only): cv_conn, cv_conn_surrogate\n');
+    f(2) = [];  cov(2) = [];
+end
 nf = numel(f);
 cv = nan(n, nf);
 for k = find(cov ~= ""), cv(:, k) = P.(cov(k)); end
 F = table(repmat(P.id, nf, 1), repelem(f(:), n, 1), zeros(n * nf, 1), reshape(P{:, f}, [], 1), ...
     cv(:), repelem(cov(:), n, 1), 'VariableNames', {'id', 'feature', 'state', 'value', 'covariate', 'covariate_name'});
 [G, C] = permu_ttest_permu_corr_BNS(S, F, 'surrogate_variability', out);
+end
+
+function k = recording_substream(name)
+% the random substream of a recording, from its name (the stage 1 folder):
+% the same whatever the other recordings of the run; 1 to 2^31 - 1, so two
+% recordings share one with a chance of about 1 in 2 billion
+h = hash_text(['surrogate_variability|' char(name)]);
+k = 1 + mod(hex2dec(h(1:8)), 2 ^ 31 - 1);
 end
 
 function save_cache(file, r, key)
@@ -115,7 +133,7 @@ end
 
 function r = one_recording(cmats_file, scouts_file, S, co, ns, seed, s)
 M = load(cmats_file, 'cmats', 'info');
-Sc = load(scouts_file, 'src_data', 'srate', 'segments', 'onset_s');
+Sc = check_scouts(scouts_file, M.info, {'src_data', 'srate', 'segments', 'onset_s'});   % of these windows
 A = double(M.cmats{co});
 [nw, nr, ~] = size(A);
 A = reshape(A, nw, nr * nr);

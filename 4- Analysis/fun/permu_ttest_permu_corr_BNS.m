@@ -214,11 +214,9 @@ for k = 1:numel(S.covariate_sets)             % correlation sets with more covar
     sets(end + 1) = base; %#ok<AGROW>
 end
 C = {};
-names_T = string(T.Properties.VariableNames);
 for k = 1:numel(sets)
     cs = sets(k);
-    scales = names_T(~cellfun(@isempty, regexp(cellstr(names_T), cs.columns, 'once')));
-    scales = setdiff(scales, [string(cs.covariates), string(S.id_column), string(S.group_column)], 'stable');
+    scales = set_scales(T, cs.columns, cs.covariates, S);   % joined measures only when named exactly
     text = scales(~arrayfun(@(c) isnumeric(T.(c)), scales));
     if ~isempty(text)                              % e.g. scores read as text ("12,5", "n/a")
         warning('permu:scale_text', ['Correlation set %s: column(s) %s match its columns but are not numeric ' ...

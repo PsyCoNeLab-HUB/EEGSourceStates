@@ -69,6 +69,7 @@ elseif ismember('global', families)
     rows{end + 1} = add('global', ["Strength", "ClustCoeff", "CPL"], V);
 end
 if ismember('networks', families) && ~isempty(nets)
+    tag = regexprep(string(nets), '[^A-Za-z0-9]+', '_');   % in feature and figure names, as the regions'
     names = strings(0, 1);  V = zeros(0, nr);
     for a = 1:numel(nets)
         for b = a:numel(nets)
@@ -76,10 +77,10 @@ if ismember('networks', families) && ~isempty(nets)
             if a == b
                 if nnz(ia) < 2, continue; end
                 M = false(n);  M(ia, ia) = true;
-                names(end + 1, 1) = "within_" + nets(a); %#ok<AGROW>
+                names(end + 1, 1) = "within_" + tag(a); %#ok<AGROW>
             else
                 M = false(n);  M(ia, ib) = true;  M(ib, ia) = true;
-                names(end + 1, 1) = "between_" + nets(a) + "_" + nets(b); %#ok<AGROW>
+                names(end + 1, 1) = "between_" + tag(a) + "_" + tag(b); %#ok<AGROW>
             end
             M = M(low);                            % the block's edges, counted once
             V(end + 1, :) = mean(E(M, :), 1); %#ok<AGROW>

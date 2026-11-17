@@ -79,7 +79,8 @@ S.n_perm = 50000;               % many families: the PSD statistics alone have 2
                                 % bands x 6 comparisons and correlation sets = 324; with 50,000
                                 % permutations a family is selected alone when at most 6 permutations
                                 % reach its largest statistic (at 10,000: only when none does;
-                                % docs/validation.md, "Permutation resolution")
+                                % docs/validation.md, "Permutation resolution"). The start of the
+                                % statistics still warns (fewer than 9): about 65,000 would leave that room
 % S.duration_strata = 'dataset';   % option: the rank checks of state durations within each
 %                                   % dataset
 end

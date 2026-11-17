@@ -13,7 +13,7 @@ function [cmats, static_cmats, static_full_cmats, info, static_power] = get_all_
 %             'window_mean', the windows of a static-only run): from
 %             pipeline_settings
 %   Outputs: cmats{k} = nWindows x nROI x nROI for the
-%   k-th measure of opts.conn (cmats{1..3} = PLV, wPLI, AEC by default);
+%   k-th measure of opts.conn (S.conn, in its order);
 %   static_cmats(k,:,:) = the mean of the windows (the "static"
 %   definition). Windows: 6 cycles of the band centre with 50% overlap for
 %   the phase measures, 6 s every 0.5 s for AEC (O'Neill et al. 2017); or a

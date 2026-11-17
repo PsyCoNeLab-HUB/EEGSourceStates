@@ -63,7 +63,9 @@ its own: the same code, with a template set up for static analyses.
   - On Windows, FieldTrip's compiled (MEX) files need Microsoft's Visual
     C++ 2010 Redistributable (x64); `setup_toolboxes` stops with this
     remedy when it is missing.
-  - Tested on macOS (Apple silicon) with R2024b and R2026a.
+  - Tested on macOS (Apple silicon) with R2026a; the GitHub workflow
+    (`.github/workflows/tests.yml`) runs the tests on R2024b, the oldest
+    release supported, and the latest.
   - Memory: each parallel worker held up to about 5.5 GB (resident
     memory, measured with 60 channels, 300 s at 1000 Hz, 15,002 sources
     and 68 regions), so `S.max_workers` × 5.5 GB, plus the MATLAB client,
@@ -151,7 +153,7 @@ Put the cleaned files in one folder (subfolders are fine, e.g. a BIDS
 
 | | |
 |---|---|
-| Files | EEGLAB, EDF, BDF, BrainVision and FIF (all tested); EGI `.mff` folders. Data are converted to µV. Boundary events (EEGLAB `boundary`, BrainVision `New Segment`) and stretches of NaN cut a recording into pieces, which are filtered and windowed separately. Events marking bad data (`S.bad_events`, e.g. MNE's `BAD_` annotations) are removed. |
+| Files | EEGLAB, EDF, BDF, BrainVision and FIF (all tested); EGI `.mff` folders. Data are converted to µV. Boundary events (EEGLAB `boundary`, BrainVision `New Segment`) and stretches of NaN cut a recording into pieces, which are filtered and windowed separately. Events marking bad data (`S.bad_events`, e.g. MNE's `BAD_` annotations) are removed. A band in which a recording keeps no piece long enough after the filter's edges are removed is left out of that recording (`bands_skipped`), not the recording (`docs/settings.md`, Files). |
 | Channels | Matched by label (case, `EEG ` prefixes, `-REF` suffixes and T3/T4/T5/T6 = T7/T8/P7/P8 are handled). EOG, ECG, other and flat channels are left out. At least 16 channels (below 32: a warning). Re-reference recordings with mixed reference suffixes (C3-A2, C4-A1) first. |
 | Caps | `'ASA_10-05_343'` takes any 10-20, 10-10 or 10-05 labels. Otherwise give a Brainstorm `channel_*.mat` or a CSV `label,x,y,z` in metres on the ICBM152 head (e.g. from `brainstorm3/defaults/eeg/ICBM152/`). On a cap without 10-20 names, the channel sets named in 10-20 terms (posterior for the IAF, frontal, temporal) take the nearest electrodes. |
 | Head model | The ICBM152 template (default), another template, or one head per subject from T1 MRIs (`S.anatomy`, `tools/make_anatomy.m`, `docs/anatomy.md`). |
@@ -354,7 +356,10 @@ reading any state result:
    groups. The static features have `static_reliability.csv` (window
    means: each measure's halves in blocks of at least 3 of its windows);
    a reliability needs both halves in at least half of the recordings,
-   and the log names how many have them and why the others do not.
+   and the log names how many have them and why the others do not. The
+   halves share no samples but are band-passed together and share
+   `aec_orth`'s leakage correction, so the reliability is a little
+   inflated, most in the low bands.
 5. The state figures in `Network visualization/`.
 
 ## 5. Settings
@@ -446,7 +451,11 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   dwPLI's trials are consecutive epochs: with a very sharp spectral peak
   (under about 1 Hz wide) its debiasing leaves a positive bias, which a
   group with sharper peaks would show as coupling (`docs/settings.md`,
-  `dwpli_epoch_cycles`).
+  `dwpli_epoch_cycles`). With bands anchored on the IAF the windows are
+  those of the band at IAF 10 Hz: theta and alpha keep their width, so
+  the window mean's bias does not follow the IAF there, but delta and
+  beta1, whose width follows the IAF, keep a bias that does (the
+  statistics warn; `docs/individual_alpha_frequency.md`).
 - **States are always found.** A number of states is chosen even when
   there are no clusters, so read the stability, surrogate and continuum
   tests first. Reproducible states can still be a partition of a
@@ -456,8 +465,10 @@ sites: maps, backfit and coverage, no window-by-window comparison).
 - **Signed measures.** AEC and dwPLI can be negative. The graph and
   language features use the positive part of each matrix; the laterality
   of a near-empty network swings between −1 and 1. The coefficients of
-  variation use the absolute mean, and those of a measure or index
-  centred on 0 (dwPLI's `cv_conn`, the laterality's) are not tested.
+  variation of the state-free features use the absolute mean, those of
+  stage 3 the signed mean (the same for its non-negative measures); those
+  of a measure or index centred on 0 (dwPLI's `cv_conn`, the
+  laterality's) are not tested.
 - **Sequences of overlapping windows.** The windows overlap by half, so a
   state's run of one or two windows is in part the overlap, and the
   memory and dwell times of the raw labels reflect the overlap as well as
@@ -562,7 +573,13 @@ seeds and sizes (`tools/validation/README.md`).
     clustering code change;
   - the surrogates of stage 4's `surrogate_variability` are cached per
     recording and computed again only when its stage 1 outputs, the
-    measure, the seed, the number of surrogates or their code change.
+    measure, the seed, the number of surrogates or their code change;
+    each recording's random stream follows from its ID, so adding or
+    leaving out recordings does not redraw the others';
+  - stage 4 stops when the states were made from other recordings, IDs or
+    groups than the current subject table gives (`run_statistics:states_recordings`),
+    and the region time series are read only with the stage 1 outputs of
+    the same run (`check_scouts`).
 
 ## More detail
 

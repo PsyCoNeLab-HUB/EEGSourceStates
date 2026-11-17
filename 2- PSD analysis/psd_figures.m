@@ -348,7 +348,7 @@ end
 %% ===== clusters =====
 function cluster_figures(S, T, Lk, Gr, Cl, fig_dir)
 for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
-    units = split(Cl.units(i), " ");
+    units = split(Cl.units(i), "; ");          % names may hold spaces (regions)
     in = ismember(lower(string(Lk.units)), lower(units));
     b = find(strcmp({S.psd.bands.name}, Cl.band(i)));
     if isempty(b), V = Lk.M.(char(Cl.measure(i))); else, V = Lk.M.(char(Cl.measure(i)))(:, :, b); end

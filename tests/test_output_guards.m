@@ -270,3 +270,25 @@ verifyWarning(tc, @() group_counts(S, names, lost, 'no alpha peak'), 'group_coun
 verifyEmpty(tc, group_counts(S, names, false(1, 40), 'none'));
 verifyNotEmpty(tc, note);
 end
+
+function test_region_signals_checked_against_the_outputs(tc)
+% the region time series (Scouts_*.mat) are read only with the outputs of
+% the same stage 1 run: the same keys (since 1.4.0), or for files of
+% earlier versions the same channels, regions and sampling rate
+addpath(stage_folder(tc.TestData.root, 'EEG source connectivity'));
+d = tempname;  mkdir(d);  c = onCleanup(@() rmdir(d, 's')); %#ok<NASGU>
+f = fullfile(d, 'Scouts_eloreta_cap_atlas.mat');
+verifyError(tc, @() check_scouts(f, struct()), 'check_scouts:missing');
+src_data = ones(2, 10);  scouts_key = 'k1';  input_key = 'i1';
+channels = {'Fz', 'Cz'};  roi_labels = {'a', 'b'};  srate = 100;
+save(f, 'src_data', 'scouts_key', 'input_key', 'channels', 'roi_labels', 'srate');
+Sc = check_scouts(f, struct('scouts_key', 'k1', 'input_key', 'i1'), {'src_data'});
+verifyEqual(tc, Sc.src_data, src_data);
+verifyError(tc, @() check_scouts(f, struct('scouts_key', 'k2', 'input_key', 'i1')), 'check_scouts:other_run');
+verifyError(tc, @() check_scouts(f, struct('scouts_key', 'k1', 'input_key', 'i2')), 'check_scouts:other_run');
+save(f, 'src_data', 'channels', 'roi_labels', 'srate');            % an earlier version: no key
+old = struct('channels', {channels}, 'roi_labels', {roi_labels}, 'srate', 100);
+verifyEqual(tc, check_scouts(f, old).src_data, src_data);
+old.channels = {'Fz', 'Pz'};
+verifyError(tc, @() check_scouts(f, old), 'check_scouts:other_run');
+end

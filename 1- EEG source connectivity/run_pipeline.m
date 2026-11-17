@@ -4,7 +4,7 @@ function qc = run_pipeline(sub, data_path, path_to_save, S)
 %   (e.g. sub-01_eeg.set), data_path its folder, path_to_save the
 %   Connectivity results folder and S from pipeline_settings. Loops over
 %   montages -> atlases -> inverse solutions -> bands; outputs:
-%     cmats/<sub>/cmats_<inv>_<montage>_<atlas>_<band>.mat         cmats{k}: S.conn{k} (PLV, wPLI, AEC)
+%     cmats/<sub>/cmats_<inv>_<montage>_<atlas>_<band>.mat         cmats{k}: S.conn{k} (the measures of S.conn)
 %     cmats/<sub>/static_cmats_<inv>_<montage>_<atlas>_<band>.mat  window mean and whole recording
 %     Scouts time-series/<sub>/Scouts_<inv>_<montage>_<atlas>.mat
 %   static_cmats_*.mat holds static_cmats (the window mean), static_full_cmats
@@ -49,8 +49,21 @@ function qc = run_pipeline(sub, data_path, path_to_save, S)
 %   the other measures are computed).
 %   A band anchored on the IAF that this recording cannot have (no IAF, or
 %   a band too narrow for its IAF) is left out (bands_skipped) and counts
-%   as done when the IAF of the same file and S.iaf is stored, so the
-%   recording is not recomputed at every run.
+%   as done when the IAF of the same file and settings is stored
+%   (iaf_<cap>_<atlas>.mat, with its key: settings_key 'iaf'), so the
+%   recording is not recomputed at every run. So is a band that reaches the
+%   Nyquist frequency of the recording's rate, or for which no continuous
+%   piece is long enough (the band's filter transient and S.edge_trim at
+%   each edge, plus S.min_segment: delta and theta need longer pieces than
+%   alpha), with a warning: left out of this recording only, its other
+%   bands computed (bands_left_out_<cap>_<atlas>.mat keeps them, with the
+%   keys of their settings).
+%   The region time series (S.save_scouts) are saved with the key of the
+%   settings that shape them (settings_key 'scouts') and the recording's
+%   input key; their outputs keep that key (info.scouts_key), so that the
+%   steps that read them check they belong together (check_scouts). A
+%   recording recomputed without S.save_scouts removes the region time
+%   series of an earlier run that are not the ones computed now.
 %   An error is reported in qc (status "failed", message) and printed, so
 %   one bad recording does not stop the others; S.stop_on_error = true
 %   rethrows it instead.
@@ -110,36 +123,69 @@ for m = 1:numel(S.montages)
         accepted = @(inv, band) accepted_keys(S_ma, inv, band);   % key, or that of equivalent code
         % individual alpha frequency of this recording (only for bands
         % anchored on it): a recording without one has no output for those
-        % bands, which is up to date when its IAF file is
+        % bands, which is up to date when its IAF file is (stored with the
+        % key of the settings it depends on: settings_key 'iaf')
         iaf_file = fullfile(currConditionFolder, ['iaf_' tag_ma '.mat']);
         anchored = arrayfun(@(b) is_anchored(S.bands(b), S.iaf), 1:numel(S.bands));
+        [~, ~, iaf_keys] = settings_key(S_ma, '', '', '', 'iaf');
+        [I, B] = ndgrid(1:numel(S.inv), 1:numel(S.bands));
+        made = arrayfun(@(i, b) same_key(out(S.inv{i}, S.bands(b).name), accepted(S.inv{i}, S.bands(b).name), input_key), ...
+            I(:), B(:));
+        % bands an earlier run with the same settings left out of this
+        % recording because it cannot have them: no continuous piece long
+        % enough for the band's filter, or a band reaching the Nyquist
+        % frequency of its sampling rate (bands_left_out_<cap>_<atlas>.mat)
+        lo_file = fullfile(currConditionFolder, ['bands_left_out_' tag_ma '.mat']);
+        short = false(size(made));
+        if isfile(lo_file)
+            w = load(lo_file, 'left');
+            for k = 1:numel(w.left)
+                e = w.left(k);
+                j = find(strcmp(reshape(S.inv(I(:)), [], 1), e.inv) & strcmp(reshape({S.bands(B(:)).name}, [], 1), e.band));
+                if ~isempty(j) && strcmp(e.input_key, input_key) && any(strcmp(e.settings_key, accepted(e.inv, e.band)))
+                    short(j) = true;
+                end
+            end
+        end
         % bands this recording cannot have (no IAF, or too narrow for its
-        % IAF): done when its IAF of the same file and S.iaf is stored (else a
-        % band too narrow would be recomputed at every run)
+        % IAF): done when its IAF of the same file and settings is stored
+        % (else a band too narrow would be recomputed at every run)
         left_out = false(1, numel(S.bands));
         if any(anchored) && isfile(iaf_file)
             w = load(iaf_file);
             if strcmp(w.input_key, input_key) && isequal(w.opts, S.iaf) && isfield(w, 'method') && ...
                     strcmp(w.method, 'pieces')            % IAF of each piece's segments
-                left_out = anchored & arrayfun(@(b) band_left_out(S.bands(b), w.iaf.value, S.iaf), 1:numel(S.bands));
+                lo = anchored & arrayfun(@(b) band_left_out(S.bands(b), w.iaf.value, S.iaf), 1:numel(S.bands));
+                if isfield(w, 'iaf_key')
+                    same = any(strcmp(w.iaf_key, iaf_keys));
+                else
+                    % stored before 1.4.0, without its key: up to date when
+                    % the outputs of the bands it does not leave out are, as
+                    % the run that made them wrote it (the IAF depends on
+                    % settings that are part of their keys), and there is one
+                    keep = ~reshape(lo(B(:)), [], 1);
+                    same = any(keep & made) && all(made(keep) | short(keep));
+                end
+                if same, left_out = lo; end
             end
         end
-        [I, B] = ndgrid(1:numel(S.inv), 1:numel(S.bands));
-        done = arrayfun(@(i, b) same_key(out(S.inv{i}, S.bands(b).name), accepted(S.inv{i}, S.bands(b).name), input_key) ...
-            || left_out(b), I(:), B(:));
+        done = made | short | reshape(left_out(B(:)), [], 1);
+        scouts = fullfile(currConditionFolderBis, strcat('Scouts_', S.inv, ['_' tag_ma '.mat']));
+        scouts_keys = cellfun(@(v) accepted_scouts_keys(S_ma, v), S.inv, 'UniformOutput', false);
         if S.save_scouts && ~all(left_out)            % the region time series too (else a run without
-            scouts = fullfile(currConditionFolderBis, strcat('Scouts_', S.inv, ['_' tag_ma '.mat']));
-            done(end + 1) = all(cellfun(@isfile, scouts));   % them would leave none for later runs)
-        end
+            done(end + 1) = all(cellfun(@(f, k) scouts_up_to_date(f, k, input_key), scouts, scouts_keys));   % them would
+        end                                           % leave none for later runs)
         if all(done)
             fprintf('%s: outputs exist with the same file and settings, skipped\n', sub_name);
-            made = find(arrayfun(@(i, b) isfile(out(S.inv{i}, S.bands(b).name)), I(:), B(:)), 1);
-            if isempty(made)
-                w = load(iaf_file, 'qc');  stored = w.qc;     % every band anchored and left out
-            else
-                w = load(out(S.inv{I(made)}, S.bands(B(made)).name), 'info');
-                stored = struct();
+            first = find(arrayfun(@(i, b) isfile(out(S.inv{i}, S.bands(b).name)), I(:), B(:)), 1);
+            stored = struct();
+            if ~isempty(first)
+                w = load(out(S.inv{I(first)}, S.bands(B(first)).name), 'info');
                 if isfield(w.info, 'qc'), stored = w.info.qc; end
+            elseif isfile(iaf_file) && ismember('qc', who('-file', iaf_file))   % every band left out
+                w = load(iaf_file, 'qc');  stored = w.qc;
+            elseif isfile(lo_file) && ismember('qc', who('-file', lo_file))
+                w = load(lo_file, 'qc');  stored = w.qc;
             end
             for f = intersect(fieldnames(qc), fieldnames(stored))', qc.(f{1}) = stored.(f{1}); end   % the summary row of the run that made them
             qc.status = "skipped (up to date)";
@@ -219,10 +265,11 @@ for m = 1:numel(S.montages)
             fprintf('%s: IAF %.2f Hz (%s; PAF %.2f, CoG %.2f, IRASA %.2f, specparam %.2f)%s\n', sub_name, ...
                 iaf.value, iaf.source, iaf.paf, iaf.cog, iaf.irasa, iaf.specparam, ...
                 char(" " + iaf.flag));
-            opts = S.iaf;  method = 'pieces'; %#ok<NASGU>
-            save(iaf_file, 'iaf', 'input_key', 'opts', 'method', 'qc');
+            opts = S.iaf;  method = 'pieces';  iaf_key = iaf_keys{1}; %#ok<NASGU>
+            save(iaf_file, 'iaf', 'input_key', 'opts', 'method', 'qc', 'iaf_key');
         end
         skipped = strings(0, 1);
+        left = struct('inv', {}, 'band', {}, 'settings_key', {}, 'input_key', {}, 'reason', {});
         nan_measures = strings(0, 1);
         qc.analysed_s = NaN;  qc.n_pieces = NaN;  qc.n_windows = NaN;
         noiseCov = eye(numel(labels));                        % identity: no noise recording
@@ -246,10 +293,18 @@ for m = 1:numel(S.montages)
                 [src_data, roi_labels] = get_scouts_timeseries(squeeze(filters(iv, :, :)), atlas, Cx, S.scout_function, X, A);
                 scout_filters = [];
             end
+            % saved with the key of the settings that shape them and the
+            % recording's input key (consumers check them: check_scouts);
+            % without S.save_scouts, region time series of an earlier run
+            % that are not these are removed, so that none is left that
+            % does not match the outputs made now
             if S.save_scouts
                 segments = eeg.segments; onset_s = eeg.onset_s; channels = labels; %#ok<NASGU>
-                save(fullfile(currConditionFolderBis, ['Scouts_' S.inv{iv} '_' tag_ma]), ...
-                    'src_data', 'scout_filters', 'srate', 'roi_labels', 'channels', 'segments', 'onset_s');
+                scouts_key = scouts_keys{iv}{1}; %#ok<NASGU>
+                save(scouts{iv}, 'src_data', 'scout_filters', 'srate', 'roi_labels', 'channels', 'segments', ...
+                    'onset_s', 'scouts_key', 'input_key');
+            elseif isfile(scouts{iv})
+                stale_scouts(scouts{iv}, scouts_keys{iv}, input_key, src_data, eeg.segments, sub_name);
             end
 
             %% connectivity in every band
@@ -272,9 +327,16 @@ for m = 1:numel(S.montages)
                     warning('run_pipeline:narrow_band', '%s: band %s is only %.2f Hz wide (%.2f-%.2f Hz, IAF %.2f Hz)', ...
                         sub, S.bands(b).name, fmax - fmin, fmin, fmax, iaf.value);
                 end
+                % a band this recording cannot have: it reaches the Nyquist
+                % frequency of its sampling rate, or no continuous piece is
+                % long enough for its filter (bandpass_pieces: an epoched file
+                % with epochs shorter than the band needs). Left out of this
+                % recording (bands_skipped, with a warning), not the
+                % recording: its other bands are computed
+                reason = '';
                 if fmax >= srate / 2
-                    error('run_pipeline:band', '%s: band %s (%g-%g Hz) reaches the Nyquist frequency (%g Hz)', ...
-                        sub, S.bands(b).name, fmin, fmax, srate / 2);
+                    reason = sprintf('band %s (%g-%g Hz) reaches the Nyquist frequency (%g Hz)', ...
+                        S.bands(b).name, fmin, fmax, srate / 2);
                 end
                 % an anchored band: windows, epochs and filter of the band at IAF
                 % 10 Hz, the same for every recording (cycles_centre, bandpass_pieces)
@@ -283,7 +345,27 @@ for m = 1:numel(S.montages)
                     [r1, r2] = band_edges(S.bands(b), 10, S.iaf);
                     Sb.band_ref = [r1, r2];
                 end
-                [src_data_filtered, seg, onset, tran] = bandpass_pieces(src_data, srate, fmin, fmax, eeg.segments, eeg.onset_s, Sb);
+                if isempty(reason)
+                    try
+                        [src_data_filtered, seg, onset, tran] = bandpass_pieces(src_data, srate, fmin, fmax, ...
+                            eeg.segments, eeg.onset_s, Sb);
+                    catch err
+                        if ~strcmp(err.identifier, 'run_pipeline:short'), rethrow(err); end
+                        reason = err.message;
+                    end
+                end
+                if ~isempty(reason)
+                    warning('run_pipeline:band_left_out', '%s, %s: %s; band left out of this recording', ...
+                        sub_name, S.inv{iv}, reason);
+                    skipped(end + 1) = string(S.bands(b).name); %#ok<AGROW>
+                    left(end + 1) = struct('inv', S.inv{iv}, 'band', S.bands(b).name, ...
+                        'settings_key', key(S.inv{iv}, S.bands(b).name), 'input_key', input_key, 'reason', reason); %#ok<AGROW>
+                    tag = [S.inv{iv} '_' tag_ma '_' S.bands(b).name];
+                    for old = {['cmats_' tag '.mat'], ['static_cmats_' tag '.mat']}
+                        if isfile(fullfile(currConditionFolder, old{1})), delete(fullfile(currConditionFolder, old{1})); end
+                    end
+                    continue
+                end
                 [cmats, static_cmats, static_full_cmats, info, static_power] = ...
                     get_all_connectivity_mats(src_data_filtered, srate, fmin, fmax, seg, Sb); %#ok<ASGLU>
                 for mn = fieldnames(info.not_computed)'     % this measure only: NaN for this recording
@@ -341,6 +423,7 @@ for m = 1:numel(S.montages)
                 info.settings_key = key(S.inv{iv}, S.bands(b).name);   % stage 1 settings of this output
                 info.settings = settings_of(S.inv{iv}, S.bands(b).name); % ... and the settings themselves
                 info.input_key = input_key;               % the recording's files
+                info.scouts_key = scouts_keys{iv}{1};     % the settings of its region time series
                 info.filter_transition_hz = tran;
                 for k = 1:numel(info.windows)             % window centres in seconds of the recording
                     info.windows{k}.centre_s = sample_to_time(info.windows{k}.centre_sample, seg, onset, srate);
@@ -375,6 +458,11 @@ for m = 1:numel(S.montages)
             end
         end
         if any(anchored), save(iaf_file, 'qc', '-append'); end
+        if ~isempty(left)
+            save(lo_file, 'left', 'qc');
+        elseif isfile(lo_file)
+            delete(lo_file);                          % none now (the settings or the recording changed)
+        end
     end
 end
 fprintf('%s done\n', sub_name);
@@ -495,6 +583,44 @@ end
 
 function keys = accepted_keys(S, inv, band)
 [~, ~, keys] = settings_key(S, '', inv, band);
+end
+
+function keys = accepted_scouts_keys(S, inv)
+[~, ~, keys] = settings_key(S, '', inv, '', 'scouts');
+end
+
+function tf = scouts_up_to_date(file, keys, input_key)
+% the region time series of FILE were made with these settings (keys) from
+% this recording; a file saved before 1.4.0 has no key: up to date when it
+% exists, as then (check_scouts checks it against the outputs it is read with)
+tf = false;
+if ~isfile(file), return; end
+v = who('-file', file);
+if ~ismember('scouts_key', v), tf = true; return; end
+w = load(file, 'scouts_key', 'input_key');
+tf = any(strcmp(w.scouts_key, keys)) && isfield(w, 'input_key') && strcmp(w.input_key, input_key);
+end
+
+function stale_scouts(file, keys, input_key, src_data, segments, sub_name)
+% a run without S.save_scouts recomputes this recording: the region time
+% series that an earlier run saved are kept when they are those computed
+% now (their key, or, for a file without one, the same signals: the key
+% is then added), else removed with a note
+v = who('-file', file);
+if ismember('scouts_key', v)
+    if scouts_up_to_date(file, keys, input_key), return; end
+else
+    w = load(file, 'src_data', 'segments');
+    if isequal(size(w.src_data), size(src_data)) && isequal(w.segments, segments) && ...
+            max(abs(double(w.src_data(:)) - double(src_data(:)))) <= 1e-9 * max(abs(double(src_data(:))))
+        scouts_key = keys{1}; %#ok<NASGU>
+        save(file, 'scouts_key', 'input_key', '-append');
+        return
+    end
+end
+delete(file);
+fprintf('%s: region time series of an earlier run removed (%s): not those of these outputs (S.save_scouts = false)\n', ...
+    sub_name, file);
 end
 
 function V = key_settings(S, inv, band)

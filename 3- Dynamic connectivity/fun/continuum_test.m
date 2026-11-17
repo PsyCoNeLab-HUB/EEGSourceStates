@@ -44,10 +44,13 @@ function T = continuum_test(S, method, cfg, W, sub_trials, subs_group, K)
 %   parallel workers (S.parallel), as many as half the memory free at the
 %   start allows at about 10 copies of the sample per worker (the sample,
 %   the two copulas' sorted values, a null and the clustering's copies; 10.5
-%   measured with the MATLAB worker itself): memory taken later by other
+%   measured with the MATLAB worker itself) plus the copulas' bases, edges x
+%   edges per kind of null, which every worker receives: memory taken later by other
 %   programs is not counted. The log gives the windows drawn per recording
 %   (fewer than S.continuum_test.n_windows / recordings in recordings with
 %   fewer windows) and the workers' memory.
+%   Random numbers: stream mrg32k3a of S.seed; the sample of windows from
+%   its substream 1, null j (whatever worker draws it) from substream j + 1.
 o = S.continuum_test;
 rs = RandStream('mrg32k3a', 'Seed', S.seed);
 nrec = numel(sub_trials);
@@ -86,7 +89,8 @@ end
 n_workers = 0;
 if S.parallel && ~isempty(ver('parallel')) && numel(jobs) > 1
     mem = available_memory();
-    per_worker = 8 * numel(X) * 10;                   % about 10 copies of the sample per worker
+    per_worker = 8 * numel(X) * 10 + ...              % about 10 copies of the sample per worker, and the
+        numel(o.nulls) * 8 * size(X, 2) ^ 2;          % copulas (edges x edges per kind) sent to each
     by_memory = inf;
     if ~isnan(mem), by_memory = max(1, floor(0.5 * mem / per_worker)); end
     n_workers = min([S.max_workers, numel(jobs), by_memory]);
@@ -103,7 +107,7 @@ seed = S.seed;
 t0 = tic;
 parfor (j = 1:numel(jobs), n_workers)
     r = RandStream('mrg32k3a', 'Seed', seed);
-    r.Substream = j;
+    r.Substream = j + 1;                          % substream 1 drew the sample of windows
     Xn = null_sample(X, rec, E.(jobs(j).kind), jobs(j).kind, r);
     N{j} = cluster_stats(Xn, nw, subs_group, NCs, K, method, opts, o, seed);
 end

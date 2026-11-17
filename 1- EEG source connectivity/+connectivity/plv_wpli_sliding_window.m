@@ -18,7 +18,8 @@ function [plv, static_plv, wpli, static_wpli, full_plv, full_wpli, win] = plv_wp
 %   cross-products (PLV, wPLI numerator) of each window are one matrix
 %   product of its signals (multithreaded), the sums of |Im(Sxy)| (wPLI
 %   denominator) cumulative sums (one pass over the data). Checked against
-%   compute_plv and calc_wpli in tests/test_stage1.m.
+%   compute_plv and calc_wpli in tests/test_stage1.m of EEGSourceStates;
+%   its whole-recording and windowed values in tests/test_static_estimators.m.
 [nb_signals, nb_samples] = size(data);
 if nargin < 5 || isempty(seg), seg = [1, nb_samples]; end
 Z = connectivity.analytic_signal(data, seg);

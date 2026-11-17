@@ -15,9 +15,13 @@ function fit = psd_specparam(f, P, fit_range, power_line)
 %   implementation (process_fooof, FOOOF_matlab, in FieldTrip's
 %   external/brainstorm) with Brainstorm's defaults and FieldTrip's
 %   settings: aperiodic mode 'fixed' (no knee: log10 P = offset - exponent
-%   log10 f), at most 3 Gaussian peaks of 0.5-12 Hz width (2 SD) and at
-%   least 0.3 (log10) above the aperiodic fit, 2 SD peak threshold;
-%   constrained peak fitting when the Optimization Toolbox is present.
+%   log10 f), at most 3 Gaussian peaks of 0.5-12 Hz width (2 SD), a peak
+%   looked for only where the spectrum is at least 0.3 (log10) above the
+%   aperiodic fit (the detection threshold, min_peak_height) and 2 SD
+%   above the flattened spectrum's noise; constrained peak fitting when the
+%   Optimization Toolbox is present. The fitted height is not checked
+%   again (as in Python's specparam), so a peak's height in fit.peaks can
+%   end below 0.3.
 %   fit (units in rows):
 %     offset, exponent   the aperiodic parameters (log10 units^2/Hz; 1/f^exponent).
 %                        A spectrum that rises over the fit range has a

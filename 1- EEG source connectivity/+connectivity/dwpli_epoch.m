@@ -10,7 +10,13 @@ function e = dwpli_epoch(srate, fmin, fmax, opts)
 %                            every band (default []: cycles)
 %   e.seconds, e.samples (round(seconds * srate)), e.min_epochs (10: an
 %   estimate over fewer epochs is NaN), e.freqs (the Fourier frequencies
-%   k * srate / samples inside [fmin, fmax], those dwPLI averages).
+%   k * srate / samples inside [fmin, fmax], those dwPLI averages). In a
+%   band anchored on the IAF the epochs, and so the spacing of these
+%   frequencies (1 / seconds), are those of the band at IAF 10 Hz while the
+%   edges move with the recording's IAF: the number of frequencies averaged
+%   then steps with the IAF (2 or 3 in alpha with 6-cycle epochs, about
+%   1.7 Hz apart), and the estimate is a mean over slightly different
+%   frequencies in each recording (as with fixed bands, where it is the same).
 %   e = connectivity.dwpli_epoch() gives only e.min_epochs.
 %   Debiased wPLI needs trials (Vinck et al. 2011): the epochs are the
 %   trials of a continuous recording (connectivity.dwpli_epochs).

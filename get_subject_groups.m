@@ -7,7 +7,8 @@ function [ids, group, T] = get_subject_groups(S, names)
 %   group  index into S.groups (0 = in no group: left out of the group analyses)
 %   T      the subject table rows of ids (empty when there is no table)
 %   The group comes from the subject table (column S.group_column) when one
-%   is given, otherwise from the start of the ID.
+%   is given, otherwise from the start of the ID (prefix_groups: the
+%   longest group name it starts with, so groups C and CHR can be told apart).
 names = string(names(:));
 ids = subject_ids(S, names);
 if numel(unique(ids)) < numel(ids)
@@ -15,7 +16,6 @@ if numel(unique(ids)) < numel(ids)
         'BIDS data with several sessions: S.id_regexp = ''^(sub-[^_]+_ses-[^_]+)'' (one subject-table row ' ...
         'per session), or one session per run'], S.id_regexp, strjoin(unique(ids(duplicated(ids))), ', '));
 end
-group = zeros(numel(ids), 1);
 T = table();
 if ~isempty(S.group_column) && ~isempty(S.subs_info)
     T = read_subject_table(S);
@@ -28,9 +28,7 @@ if ~isempty(S.group_column) && ~isempty(S.subs_info)
     [~, group] = ismember(lower(strtrim(g)), lower(strtrim(string(S.groups))));   % case ignored
     T = T(row(ok), :);
 else
-    for k = 1:numel(S.groups)
-        group(startsWith(ids, S.groups{k}, 'IgnoreCase', true) & group == 0) = k;
-    end
+    group = prefix_groups(ids, S.groups);         % the longest group name the ID starts with
 end
 if any(group == 0)
     warning('get_subject_groups:none', 'Recordings in none of the groups %s (left out): %s', ...

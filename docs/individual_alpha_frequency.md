@@ -33,8 +33,7 @@ mixed. The default set gives the classical bands when IAF = 10 Hz:
 - **`S.iaf.bins`** (default 2) and **`S.iaf.bin_hz`** (default 1 Hz) set the alpha band:
   IAF ± 2 bins of 1 Hz, so an IAF of 9 Hz gives 7–11 Hz. `bins = 3` gives a band as wide
   as 7–13 Hz. The default is 2: the band stays close to each recording's peak, with
-  less of theta and beta in it; 3 is the setting for comparing with fixed bands of 6 Hz
-  (`docs/settings.md`, "Width of the IAF band").
+  less of theta and beta in it; 3 is the setting for comparing with fixed bands of 6 Hz.
 - **The upper edges of beta and gamma stay fixed:** beta peaks do not follow alpha
   harmonically (Haegens et al., 2014).
 - **Narrow bands:** a band narrower than 1 Hz for a recording's IAF is left out for that
@@ -63,8 +62,9 @@ mixed. The default set gives the classical bands when IAF = 10 Hz:
   Both are computed with FieldTrip's `ft_freqanalysis`; for specparam, FieldTrip calls
   Brainstorm's MATLAB implementation.
 - **No estimate** (fewer than 3 channels with a peak): the recording is left out of the
-  anchored bands only (`S.iaf.no_peak = 'exclude'`), or its CoG is used (`'cog'`). Old
-  outputs of those bands are deleted, and the fixed bands are computed as usual.
+  anchored bands only (`S.iaf.no_peak = 'exclude'`), or its CoG is used (`'cog'`; a
+  recording whose CoG fails too is left out of the anchored bands, flag "…, nor a CoG").
+  Old outputs of those bands are deleted, and the fixed bands are computed as usual.
 - **Edge check** (`S.iaf.edge_check`): a "peak" within 0.5 Hz of the search range's edge,
   where the IRASA spectrum has no maximum inside the range, is not taken as the IAF. It is
   the flank of the beta or theta rhythm next to the range (see Validation).
@@ -88,7 +88,16 @@ mixed. The default set gives the classical bands when IAF = 10 Hz:
   windows shorter at a higher IAF, and since short windows bias the window mean of the
   phase measures upward, that mean would rise with the IAF, a difference between
   recordings that is not coupling; with `'brainstorm'` the transition would jump from 0.5
-  to 1 Hz where a band's lower edge crosses 5 Hz (theta at IAF 11).
+  to 1 Hz where a band's lower edge crosses 5 Hz (theta at IAF 11). This keeps the
+  window mean's bias independent of the IAF only in bands of constant width (both edges
+  anchored: theta and alpha, 4 Hz wide whatever the IAF). A band with one fixed edge
+  changes width with the IAF (delta, 1 Hz to IAF − 6: 1 Hz wide at IAF 8, 3 Hz at
+  IAF 10; beta1, IAF + 2 to 20 Hz: 10 Hz at IAF 8, 8 Hz at IAF 10), so window length ×
+  bandwidth, and the bias with it, still follows the IAF: a group with a slower alpha
+  would show a higher window-mean wPLI in delta and a lower one in beta1 without a change
+  in coupling. For such bands use the whole-recording matrices (`S.static_matrices`
+  with `'full'`) or fixed bands; the statistics warn when the window mean of a phase
+  measure is used with them.
 - **Saved:**
   - `stage1_summary.csv`: columns `iaf`, `iaf_paf`, `iaf_cog`, `iaf_irasa`,
     `iaf_specparam`, `iaf_channels`, `iaf_source`, `iaf_flag`, `bands_skipped`;
@@ -96,7 +105,7 @@ mixed. The default set gives the classical bands when IAF = 10 Hz:
   - each output's `info.band_hz`, `info.band_ref` (the edges at IAF 10 Hz) and
     `info.iaf`.
 
-**Brain network states (when the pipeline has them):**
+**Brain network states (EEGSourceStates, which has them):**
 - Windows and their steps are the same in every recording (those of the band at IAF
   10 Hz).
 - `results.band_hz` and `results.iaf` give each recording's edges and IAF.
@@ -138,7 +147,7 @@ No method is safe in every case:
 
 Hence restingIAF (the reference method) sets the IAF, and disagreements are flagged.
 
-**Tests:**
+**Tests** (EEGSourceStates; EEGSourceFC has the static ones listed last):
 - `test_stage1/test_band_edges_and_individual_switch`: edge parsing, and the switch.
 - `test_stage1/test_iaf_edge_check_at_any_rate`: the simulated recording without alpha is
   rejected at 250, 500, 512 and 1000 Hz with 10 and 11 posterior channels, and one with
@@ -151,6 +160,11 @@ Hence restingIAF (the reference method) sets the IAF, and disagreements are flag
   - a recording without alpha is left out of the anchored band only, and its old output
     is removed;
   - a second run is up to date.
+- EEGSourceFC: `test_template/test_individual_bands_switch` (the six bands, the fixed ones at
+  IAF 10 Hz), `test_static_stage1/test_individual_bands_without_alpha` (a recording without
+  alpha: the anchored bands left out, the fixed ones computed) and
+  `test_static_settings/test_dwpli_with_bands_anchored_on_the_iaf` (dwPLI's epochs in an
+  anchored band: no warning).
 
 **Still to do:**
 - a split-half reliability of the IAF (cf. Grandy et al., 2013);

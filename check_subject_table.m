@@ -10,6 +10,7 @@ function report = check_subject_table(S, sizes)
 %   - lists the recordings without a row and the rows without a recording;
 %   - checks that S.group_column is a column, and counts the recordings of
 %     each group of S.groups and those in none (left out of the group analyses);
+%   - checks that no recording is in both groups of a comparison;
 %   - checks that every column named by S.comparisons and by the
 %     covariates of S.covariates and S.correlations is in the table (a
 %     covariate the pipeline makes with these settings excepted: a measure
@@ -20,6 +21,7 @@ function report = check_subject_table(S, sizes)
 %   Errors (check_subject_table:*): the table not found; no recording with a
 %   row (with examples of both kinds of ID, to fix S.id_regexp or
 %   S.id_column); S.group_column not a column; no recording in S.groups;
+%   a recording in both groups of a comparison;
 %   a column of a comparison condition or of a covariate (S.covariates,
 %   S.correlations) not in the table; a correlation set whose regular
 %   expression matches no numeric column. Otherwise a short summary, with
@@ -92,10 +94,7 @@ if ~isempty(S.group_column)
     g = lower(strtrim(string(Tr.(S.group_column))));
     [~, gi] = ismember(g, lower(strtrim(string(S.groups))));
 else
-    gi = zeros(height(Tr), 1);
-    for k = 1:numel(S.groups)
-        gi(startsWith(Tr.(S.id_column), S.groups{k}, 'IgnoreCase', true) & gi == 0) = k;
-    end
+    gi = prefix_groups(Tr.(S.id_column), S.groups);   % the longest group name the ID starts with
 end
 report.n_group = accumarray(gi(gi > 0), 1, [numel(S.groups), 1])';
 if ~any(gi)
@@ -121,6 +120,15 @@ for k = 1:numel(S.comparisons)
         error('check_subject_table:column', 'Comparison %s: column(s) %s not in the subject table', ...
             c.name, strjoin(bad, ', '));
     end
+    % a recording in both groups of a comparison: every analysis of it
+    % stops (the feature families refuse it; the NBS, the network
+    % enrichment, the edge tables and the group matrices too), so before
+    % anything is computed
+    both = select_subjects(Tr, c.A) & select_subjects(Tr, c.B);
+    if any(both)
+        error('check_subject_table:comparison', 'Comparison %s: %d recording(s) in both of its groups (A and B): %s', ...
+            c.name, nnz(both), some(Tr.(S.id_column)(both)));
+    end
 end
 need = S.covariates;
 for k = 1:numel(S.correlations), need = [need, S.correlations(k).covariates]; end %#ok<AGROW>
@@ -135,7 +143,6 @@ end
 % every correlation set (and covariate set with its own columns) matches
 % at least one numeric column of the table: a set that matches none would
 % not be tested at all (a typo in its regular expression)
-named = [string(S.id_column), string(S.group_column)];
 sets = struct('name', {}, 'columns', {}, 'covariates', {});
 for k = 1:numel(S.correlations)
     sets(end + 1) = struct('name', S.correlations(k).name, 'columns', S.correlations(k).columns, ...
@@ -148,9 +155,13 @@ for k = 1:numel(S.covariate_sets)
     end
 end
 for k = 1:numel(sets)
-    sc = string(cols(~cellfun(@isempty, regexp(cols, sets(k).columns, 'once'))));
-    sc = setdiff(sc, [string(sets(k).covariates), named], 'stable');
+    sc = set_scales(T, sets(k).columns, sets(k).covariates, S);   % joined measures: only when named exactly
     sc = sc(arrayfun(@(v) isnumeric(T.(v)) || islogical(T.(v)), sc));
+    p = char(sets(k).columns);
+    if isempty(sc) && any(cellfun(@(m) strcmp(p, m) || strcmp(p, ['^' m '$']), made))
+        fprintf('  correlation set %s: %s, made later by these settings\n', sets(k).name, p);
+        continue
+    end
     if isempty(sc)
         error('check_subject_table:correlations', ['Correlation set %s: no numeric column of the subject table ' ...
             'matches ''%s'' (a typo would leave the set untested). Numeric columns: %s'], sets(k).name, ...

@@ -38,7 +38,10 @@ function [T, matched] = read_subject_table(S)
 %   one of these files while it does not exist yet gives a warning, once
 %   per file and MATLAB session (and covariate_matrix an error naming the
 %   file if it is used).
-%   A joined column never replaces a column of the subject table.
+%   A joined column never replaces a column of the subject table; the
+%   joined columns are listed in T.Properties.UserData.joined (a
+%   correlation set's pattern makes them scores only when it names one
+%   exactly: set_scales).
 %   With the groups taken from the start of the IDs (S.group_column = ''),
 %   a column group holds each subject's group (S.groups), for the
 %   conditions of S.comparisons and S.correlations.
@@ -88,9 +91,8 @@ if isfield(S, 'group_column') && isempty(S.group_column) && isfield(S, 'groups')
             'has a column group: the comparisons use that column'], S.subs_info);
     else
         g = strings(height(T), 1);  g(:) = missing;
-        for k = 1:numel(S.groups)
-            g(startsWith(T.(S.id_column), S.groups{k}, 'IgnoreCase', true) & ismissing(g)) = string(S.groups{k});
-        end
+        k = prefix_groups(T.(S.id_column), S.groups);   % the longest group name the ID starts with
+        g(k > 0) = string(S.groups(k(k > 0)));
         T.group = g;
     end
 end
@@ -137,6 +139,13 @@ for c = cols
     v(ok) = I.(c{1})(row(ok));
     T.(c{1}) = v;
 end
+% the joined columns, named in the table's UserData: a correlation set's
+% pattern makes them scores only when it names one exactly (set_scales)
+u = T.Properties.UserData;
+if ~isstruct(u), u = struct(); end
+if ~isfield(u, 'joined'), u.joined = {}; end
+u.joined = [u.joined, cols];
+T.Properties.UserData = u;
 end
 
 function rec = recording_ids(S)

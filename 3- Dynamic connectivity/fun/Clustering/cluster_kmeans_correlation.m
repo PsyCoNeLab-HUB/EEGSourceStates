@@ -8,8 +8,10 @@ function R = cluster_kmeans_correlation(X, K, opts)
 %   to the nearest centre),
 %   opts.reps restarts, at most opts.max_iterations iterations; the restart
 %   with the smallest total distance is kept; a state left without windows
-%   restarts from the window farthest from its centroid. Polarity:
-%   'signed'.
+%   restarts from the window farthest from its state's new centroid, which
+%   leaves its state (as kmeans' 'EmptyAction' 'singleton'; when that state
+%   has no other window, the first window of the first state with several).
+%   Polarity: 'signed'.
 %   opts.engine 'fast' (default): Lloyd's iterations as MATLAB's kmeans
 %   runs them (batch phase), with the assignments and the centroids each
 %   one matrix product of all the windows (multithreaded): the same labels
@@ -91,10 +93,29 @@ for it = 1:max_iter
     W = zeros(N, K);
     W(L * N - N + (1:N)) = 1;
     Csum = Xs * W;                                % sum of each state's windows
-    for j = find(sum(W, 1) == 0)                  % empty state: the worst-fitting window
-        [~, far] = min(s);
-        Csum(:, j) = Xs(:, far);
-        s(far) = inf;
+    cnt = sum(W, 1);
+    if any(cnt == 0)                              % empty states: as kmeans' 'EmptyAction' 'singleton'
+        C = Csum - mean(Csum, 1);
+        Sn = (C ./ vecnorm(C, 2, 1))' * Xs;       % the new centroids (NaN rows: the empty states)
+        d = 1 - Sn(L + K * (0:N - 1));            % each window's distance to its state's new centroid
+        clear Sn
+        for j = find(cnt == 0)
+            [~, far] = max(d);                    % the farthest window moves to the empty state
+            from = L(far);
+            if cnt(from) < 2                      % its state would empty: the first window of the first state with others
+                from = find(cnt > 1, 1);
+                far = find(L == from, 1);
+            end
+            Csum(:, from) = Csum(:, from) - Xs(:, far);   % out of its state
+            Csum(:, j) = Xs(:, far);
+            cnt(from) = cnt(from) - 1;  cnt(j) = 1;
+            L(far) = j;
+            d(far) = 0;
+            c = Csum(:, from) - mean(Csum(:, from));      % the distances to its state's new centroid
+            r = (c / norm(c))' * Xs;
+            in = L == from;
+            d(in) = 1 - r(in);
+        end
     end
     C = Csum - mean(Csum, 1);
     C = C ./ vecnorm(C, 2, 1);

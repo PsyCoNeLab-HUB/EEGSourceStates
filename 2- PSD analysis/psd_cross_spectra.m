@@ -39,6 +39,11 @@ if mod(L, 2) == 0, scale(end) = 1; end
 scale = scale(keep) / (fs * sum(w .^ 2));
 nk = numel(keep);
 acc = zeros(m, m, nk);
+% segments transformed at a time: at most 200, and about 1 GB for the
+% segments and their transforms (40 bytes per sample and signal), so many
+% channels at a high sampling rate do not run out of memory; it depends
+% only on the segment length and the number of channels, not on the computer
+nb = max(1, min(200, floor(1e9 / (40 * L * m))));
 n_seg = 0;
 for p = 1:size(segments, 1)
     x = X(:, segments(p, 1):segments(p, 2))';    % samples x signals
@@ -46,8 +51,8 @@ for p = 1:size(segments, 1)
     x = x - mean(x, 1);
     k = fix((size(x, 1) - noverlap) / step);
     starts = (0:k - 1) * step;
-    for b = 1:200:k                                % 200 segments at a time
-        sb = starts(b:min(b + 199, k));
+    for b = 1:nb:k                                 % nb segments at a time
+        sb = starts(b:min(b + nb - 1, k));
         seg = zeros(L, numel(sb), m);
         for j = 1:numel(sb)
             seg(:, j, :) = reshape(x(sb(j) + (1:L), :) .* w, L, 1, m);

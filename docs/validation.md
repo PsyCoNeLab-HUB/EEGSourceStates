@@ -578,7 +578,10 @@ significant test, and both p-values reach 1 / (n_perm + 1) whatever the
 size of the family. `q_fdr` stays in the tables as a description. The
 decision inside a family is family-wise: an effect spread thinly over
 many tests, none strong, is found less often than with FDR inside the
-family (table below); the PSD's cluster tests cover spread effects.
+family (table below). The PSD's cluster tests help only inside a family
+that the max-statistic selected (`docs/psd.md`): a thin spread effect
+whose strongest test does not select its family is not found by them
+either.
 
 A rule built on the tests' own permutation p-values instead (each family
 tested by the Simes combination of its p-values, the families selected by

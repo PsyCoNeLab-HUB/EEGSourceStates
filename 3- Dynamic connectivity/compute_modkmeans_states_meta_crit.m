@@ -8,7 +8,10 @@ function compute_modkmeans_states_meta_crit(S)
 %   2. load and concatenate the windowed connectivity of all subjects
 %   3. modified k-means (Poulsen's modkmeans; or another method,
 %      S.clustering) for 3-7 states, choice of the number of states
-%      (calc_criteria_ignoring_no_members: median vote or meta-criterion);
+%      (S.k_selection: by default the most reproducible across split halves,
+%      k_stability, with a warning when none is stable; or the validity
+%      criteria's median vote or meta-criterion,
+%      calc_criteria_ignoring_no_members);
 %      the states against phase-randomised surrogates (S.null_test); clusters or a continuum
 %      (S.continuum_test: the windows against Gaussian-copula datasets
 %      without clusters)

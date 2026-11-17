@@ -92,9 +92,10 @@ ft_default.checksize = 1e7;
 ft_default.showcallinfo = 'no';
 ft_default.trackcallinfo = 'no';
 
-% signal_entropy (only with S.energy_entropy): found, not put on the path (see above)
+% signal_entropy (only with S.energy_entropy, a feature of the states): found,
+% not put on the path (see above); a static-only run does not use it
 S.signal_entropy_dir = '';
-if S.energy_entropy
+if S.energy_entropy && S.dynamic
     S.signal_entropy_dir = fullfile(tb, 'GitHub resources', 'NMF_neurodevelopment-master', 'matlab_functions');
     if isfield(S, 'toolbox_paths') && isfield(S.toolbox_paths, 'signal_entropy')
         S.signal_entropy_dir = S.toolbox_paths.signal_entropy;
@@ -145,12 +146,15 @@ S.versions.computer = computer;
 S.versions.fieldtrip = toolbox_version('ft_defaults');
 S.versions.brainstorm = toolbox_version('bst_bandpass_hfilter');
 S.versions.pipeline = pipeline_version(S.root);
+% the toolboxes' fingerprints are always computed: they enter the keys of
+% the cached outputs (code_fingerprint), whatever S.toolbox_check, which
+% only decides what is said when a toolbox is not the validated version
+R = toolbox_check(S);
+S.versions.toolboxes = R;
+for i = find(R.status ~= "not found")'
+    S.versions.fingerprints.(char(R.toolbox(i))) = char(R.fingerprint(i));
+end
 if ~strcmp(S.toolbox_check, 'off')
-    R = toolbox_check(S);
-    S.versions.toolboxes = R;
-    for i = find(R.status ~= "not found")'
-        S.versions.fingerprints.(char(R.toolbox(i))) = char(R.fingerprint(i));
-    end
     bad = R.status == "differs" | R.status == "no reference";
     if any(bad)
         msg = sprintf(['Toolbox(es) not the versions validated with this pipeline: %s. Results may differ ' ...

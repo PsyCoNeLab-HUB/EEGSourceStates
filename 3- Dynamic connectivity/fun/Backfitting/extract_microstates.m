@@ -29,10 +29,11 @@ function [microparams_grp]=extract_microstates(opt,corr_tw,ind_tw,cmat_allstr,n_
 % edges of the recording. Details:
 % - the occurrence rate is per second of each subject's own recording;
 % - GEV is the share of the spatial variance (GFP^2, edges of the lower
-%   triangle) of the subject's windows explained by the state, over the
-%   windows of the state, with
-%   the clustering's similarity with the state maps (opt.state_maps,
-%   explained_variance), as IndGEV of extract_microfeatures;
+%   triangle) of all the subject's windows that the state explains in its
+%   own windows: the sum over the state's windows of (GFP x similarity)^2
+%   over the sum of GFP^2 over all windows, with the clustering's
+%   similarity with the state maps (opt.state_maps, explained_variance), as
+%   IndGEV of extract_microfeatures (the states' GEVs add up to the subject's total);
 % - a state never visited has a lifespan of NaN (0 would pull group
 %   means down) and explains 0 of the variance; its transition row is NaN;
 % - recordings with cuts: segments end at a cut and no transition is

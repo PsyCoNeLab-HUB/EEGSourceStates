@@ -33,6 +33,7 @@ end
 for c = 1:numel(S.comparisons)
     a = select_subjects(T, S.comparisons(c).A);
     b = select_subjects(T, S.comparisons(c).B);
+    if any(a & b), error('group_matrices:comparison', '%s: subjects in both groups', S.comparisons(c).name); end
     a = a(:) & has;  b = b(:) & has;
     if nnz(a) < 2 || nnz(b) < 2, continue; end
     panels{end + 1} = mean(W(:, :, a), 3, 'omitnan') - mean(W(:, :, b), 3, 'omitnan'); %#ok<AGROW>

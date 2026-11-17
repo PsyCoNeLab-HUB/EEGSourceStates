@@ -334,7 +334,7 @@ not remove a line elsewhere.
 
 ## Validation
 
-- `tests/test_psd.m` (11 tests): Welch scaling (the integral of white noise
+- `tests/test_psd.m` (16 tests): Welch scaling (the integral of white noise
   is its variance, a sine adds its power, segments never cross a cut,
   one piece gives `pwelch` itself);
   specparam on synthetic spectra (exponent, offset and peak recovered, no
@@ -352,9 +352,12 @@ not remove a line elsewhere.
   absolute and periodic beta2 power (relative beta2 falls, correctly: it
   is a share of 1–30 Hz, which holds more alpha); a second run, even in a
   session that has not yet loaded Brainstorm's specparam, recomputes no
-  spectrum. That test takes about 4 minutes.
+  spectrum. That test takes about 4 minutes. Also: a segment whose bins
+  miss the grid (interpolated, no recording left out), anchored bands
+  left out by stage 1's rule, and the members of region clusters read
+  back from `clusters.csv`.
 - Steps 5 and 6: the cross-spectra's diagonal
-  equals the channels' PSD (1e-15) and the matrix MATLAB's `cpsd` of each
+  equals the channels' PSD (1e-12) and the matrix MATLAB's `cpsd` of each
   piece; every source's PSD equals the PSD of its signal w′X (eLORETA,
   wMNE, LCMV; normal and free orientation; 1e-9), eLORETA's equals
   FieldTrip's `ft_inverse_eloreta` on the same cross-spectra (normal

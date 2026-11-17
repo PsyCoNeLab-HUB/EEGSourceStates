@@ -13,7 +13,8 @@ function [H, block] = window_mean_halves(cmats, windows, seg, onset, srate, bloc
 %            without a whole window of the measure
 %   block    1 x nMeasures block length of each measure (s)
 %   Each measure has blocks of max(block_s, 3 x its window): a window lies
-%   wholly inside one block only, so the halves share no data, and with
+%   wholly inside one block only, so no window is in both halves (they are
+%   not wholly independent: see split_halves), and with
 %   blocks of at least 3 windows at least about 2/3 of the windows are used
 %   (a window of length w with its start anywhere in a block of length b
 %   fits in it with probability (b - w) / b). With blocks of block_s (10 s)

@@ -115,11 +115,9 @@ for k = 1:numel(S.covariate_sets)
     if isfield(cs, 'columns') && ~isempty(cs.columns), base.columns = cs.columns; end
     sets(end + 1) = base; %#ok<AGROW>
 end
-names_T = string(T.Properties.VariableNames);
 for k = 1:numel(sets)
     cs = sets(k);
-    sc = names_T(~cellfun(@isempty, regexp(cellstr(names_T), cs.columns, 'once')));
-    sc = setdiff(sc, [string(cs.covariates), string(S.id_column), string(S.group_column)], 'stable');
+    sc = set_scales(T, cs.columns, cs.covariates, S);   % joined measures only when named exactly, as the tests
     sc = sc(arrayfun(@(v) isnumeric(T.(v)), sc));
     if isempty(sc)
         fprintf('  correlations %s: no numeric column matches %s%s\n', cs.name, cs.columns, verdict(false));

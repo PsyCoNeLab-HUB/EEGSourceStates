@@ -12,7 +12,13 @@ function halves = split_halves(seg, onset_s, srate, block_s)
 %   recording: their agreement across recordings is the split-half
 %   reliability of a measure (static_reliability.m). Interleaved blocks, rather
 %   than first and second half, keep slow drifts (drowsiness, electrode
-%   drift) out of the difference between the halves.
+%   drift) out of the difference between the halves. The halves share no
+%   samples but are not wholly independent: both are cut from signals
+%   band-passed over the whole piece (the filter's span reaches across the
+%   block edges, most in the low bands), and the orthogonalised measures'
+%   leakage correction (aec_orth) is fitted on the whole recording. The
+%   reliability is then a little higher than from two separate recordings,
+%   most in the low bands.
 halves = {zeros(0, 2), zeros(0, 2)};
 for k = 1:size(seg, 1)
     s = seg(k, 1):seg(k, 2);

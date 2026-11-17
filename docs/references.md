@@ -87,9 +87,10 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - PLI: Stam et al. 2007.
 - wPLI and debiased wPLI: Vinck et al. 2011.
 - ciPLV: Bruña et al. 2018.
-- AEC: Brookes et al. 2011. Orthogonalised AEC: Hipp et al. 2012;
-  pairwise regression, Brookes et al. 2012; symmetric orthogonalisation,
-  Colclough et al. 2015.
+- AEC: Brookes et al. 2011. Orthogonalised AEC (`aec_orth`): the pairwise
+  regression of Brookes et al. 2012, in the time domain (Hipp et al. 2012
+  orthogonalise the analytic signals instead, a related correction);
+  symmetric orthogonalisation, Colclough et al. 2015.
 - AEC windows of 6 s every 0.5 s: O'Neill et al. 2017.
 - Individual alpha frequency: Corcoran et al. 2018; IRASA, Wen & Liu
   2016; specparam, Donoghue et al. 2020.
