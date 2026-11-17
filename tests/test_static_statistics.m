@@ -13,7 +13,7 @@ root = fileparts(fileparts(mfilename('fullpath')));
 addpath(root);
 S = setup_toolboxes(static_test_settings());
 S.nbs = struct('thresh', 3.1, 'perms', 500, 'size', 'extent');
-S.enrichment = struct('n_perm', 2000, 'seed', 1);   % p >= 1 / 2001: q of 28 blocks can be below 0.05
+S.enrichment = struct('n_perm', 2000);                % p >= 1 / 2001: q of 28 blocks can be below 0.05
 A = load(fullfile(root, '1- EEG source connectivity', 'inputs', 'scout_Desikan-Killiany_68.mat'));
 labels = {A.Scouts.Label};
 nodes = load_network_table(S, labels);
@@ -321,7 +321,8 @@ S = tc.TestData.S;  D = tc.TestData.D;
 n = 68;  W = reshape(D.conn(1, :, :, :), n, n, []);
 grp = D.group == 2;
 X = [ones(numel(grp), 1), double(grp)];
-[P, stat] = network_enrichment(W, X, grp, tc.TestData.nodes, tc.TestData.Gatlas, S.enrichment);
+opt = struct('n_perm', S.enrichment.n_perm, 'seed', 1);   % as compute_NBS_analysis passes it (seed: S.seed)
+[P, stat] = network_enrichment(W, X, grp, tc.TestData.nodes, tc.TestData.Gatlas, opt);
 verifyEqual(tc, stat, stat.', 'AbsTol', 1e-12);
 d = P(P.network_a == "DMN" & P.network_b == "DMN", :);
 verifyGreaterThan(tc, d.z_random, 3);
@@ -334,7 +335,7 @@ other = P(~(P.network_a == "DMN" & P.network_b == "DMN"), :);
 verifyFalse(tc, any(other.q_random < 0.05 & other.z_random > 0 & other.network_a ~= "DMN" & other.network_b ~= "DMN"));
 D0 = tc.TestData.D0;                                         % no difference: nothing stands out
 W0 = reshape(D0.conn(1, :, :, :), n, n, []);
-P0 = network_enrichment(W0, X, grp, tc.TestData.nodes, tc.TestData.Gatlas, S.enrichment);
+P0 = network_enrichment(W0, X, grp, tc.TestData.nodes, tc.TestData.Gatlas, opt);
 verifyLessThanOrEqual(tc, nnz(P0.q_spin < 0.05), 1);
 end
 

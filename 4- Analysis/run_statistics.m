@@ -118,10 +118,10 @@ adir = analysis_dir(S);
 out = fullfile(adir, 'Statistical analysis');
 if ~S.spectral_profile, prepare_spectral_covariates(S); end   % a covariate of the spectral profile, which is off: stops
 if S.dynamic, check_states(S); end              % the states tested are those of the current settings
+guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
 if ~isempty(S.subs_info)                         % a table that stops the run: before anything is deleted
     evalc('check_subject_table(S, false);');     % (its report goes to the log below)
 end
-guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
 clear_outputs(adir);
 mkdir(out);
 diary(fullfile(out, 'analysis_log.txt'));
