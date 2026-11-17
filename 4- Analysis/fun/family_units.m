@@ -34,7 +34,7 @@ end
 for k = 1:size(sets, 1)
     sc = set_scales(T, sets{k, 1}, sets{k, 2}, S);
     p = char(sets{k, 1});
-    later = any(arrayfun(@(m) strcmp(p, m) || strcmp(p, "^" + m + "$"), setdiff(made, string(T.Properties.VariableNames))));
+    later = any(arrayfun(@(m) strcmp(p, m) || strcmp(p, "^" + m + "$"), setdiff(made, [string(T.Properties.VariableNames), string(sets{k, 2})])));
     n = n + (any(arrayfun(@(v) isnumeric(T.(v)), sc)) || later);
 end
 end

@@ -52,7 +52,13 @@ features against their definitions, the graph metrics against the Brain
 Connectivity Toolbox (when installed), the reliability, the enrichment,
 the NBS and its figures on matrices with a planted network, temporal
 channels named T3/T4, groups from the IDs, the sample-size report and the
-channel sets of a cap without 10-20 names;
+channel sets of a cap without 10-20 names; `test_static_decisions` the
+adjustment over families (selection, `p_bb`, a test without a p, the
+Simes branch, the Monte Carlo interval) and the NBS q over a run by hand,
+the families counted before the tests, the spin permutations (against
+the brute-force matching), the coding and choice of covariates, the NBS
+component size `'intensity'`, and the default static configuration end
+to end;
 `test_static_integration` both steps and the PSD analysis on a BIDS dataset, run by
 `run_full_pipeline` (the order of the stages, stage 3 skipped, `'from'`
 and `'to'`, its errors), and that stage 3 refuses a static run; `test_static_ground_truth` the recovery of planted

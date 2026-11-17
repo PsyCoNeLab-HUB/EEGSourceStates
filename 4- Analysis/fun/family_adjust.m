@@ -75,11 +75,11 @@ for i = 1:numel(tabs)
     s = sel(fi);
     if all(how(fi) ~= "Simes")
         T.p_bb = nan(height(T), 1);
-        T.p_bb(s) = min(1, T.p_maxT_family(s) .* parts(fi(s)) * F / R);
+        T.p_bb(s) = min(1, T.p_maxT_family(s) .* parts(fi(s)) * F / R, 'includenan');   % a test without p: NaN
         T.significant = T.p_bb <= alpha;
     else
         T.q_bb = nan(height(T), 1);
-        T.q_bb(s) = min(1, T.q_fdr(s) * F / R);
+        T.q_bb(s) = min(1, T.q_fdr(s) * F / R, 'includenan');
         T.significant = T.q_bb <= alpha;
     end
     n_q = n_q + accumarray(fi, T.q_fdr <= alpha, [numel(u), 1]);
