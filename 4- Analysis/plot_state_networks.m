@@ -11,7 +11,10 @@ function plot_state_networks(S, tag)
 %       seen from the left, from above and from the right (one row per state)
 %     BNS_brain_mean_<tag>.png  the same for the strongest 5% of the mean
 %   Regions are coloured by network (the first of rsn_yeo7 or another rsn_*
-%   column of S.network_table; network_colours). The state means share the
+%   column of S.network_table; network_colours: one colour per network).
+%   Under each figure (network_legend): every network's colour, abbreviation
+%   and full name, what the edge colours and the dots' sizes mean, and under
+%   the connectograms the key of the regions' labels. The state means share the
 %   pattern common to all windows, so their strongest edges look alike in
 %   every state; the differences show what is specific to each state.
 %   Skipped with S.figures = false or without a network table; the brain
@@ -45,8 +48,13 @@ for k = 1:K
 end
 ylabel_tile(tl, 1, K, sprintf('Mean, strongest %g%%', 100 * frac));
 ylabel_tile(tl, 2, K, sprintf('Difference from all windows, %g%%', 100 * frac));
-legend_networks(fig, nets);
 title(tl, sprintf('%s: states', strrep(tag, '_', ' ')), 'FontSize', 11);
+network_legend(fig, nets, {[0.25 0.25 0.25], sprintf(['top row: the strongest %g%% of the edges of the ' ...
+    'state''s mean (darker and wider: stronger)'], 100 * frac); ...
+    [0.80 0.12 0.15], 'bottom row: stronger in the state than in all windows'; ...
+    [0.10 0.35 0.75], 'bottom row: weaker in the state than in all windows'}, nodes, ...
+    ['Each half of a circle is one hemisphere; its regions are grouped by their own network ' ...
+    'and ordered front to back, so mirrored positions need not hold the same region.']);
 exportgraphics(fig, fullfile(out, ['BNS_circular_' tag '.png']), 'Resolution', 300);
 close(fig);
 
@@ -71,7 +79,13 @@ for s = 1:size(sets, 1)
         end
     end
     title(tl, sprintf('%s: %s %g%% of edges', strrep(tag, '_', ' '), sets{s, 5}, 100 * frac), 'FontSize', 10);
-    legend_networks(fig, nets);
+    if strcmp(sets{s, 4}, 'signed')
+        key = {[0.80 0.12 0.15], 'stronger in the state than in all windows'; ...
+            [0.10 0.35 0.75], 'weaker in the state than in all windows'};
+    else
+        key = {[0.25 0.25 0.25], 'the state''s mean (darker and wider: stronger)'};
+    end
+    network_legend(fig, nets, key);
     exportgraphics(fig, fullfile(out, sprintf('BNS_brain%s_%s.png', sets{s, 1}, tag)), 'Resolution', 200);
     close(fig);
 end
@@ -80,15 +94,4 @@ end
 function ylabel_tile(tl, row, K, txt)
 ax = nexttile(tl, (row - 1) * K + 1);
 text(ax, -1.62, 0, txt, 'Rotation', 90, 'HorizontalAlignment', 'center', 'FontSize', 9);
-end
-
-function legend_networks(fig, nets)
-% one coloured name per network along the bottom of the figure
-col = network_colours(nets);
-w = 0.9 / numel(nets);
-for i = 1:numel(nets)
-    annotation(fig, 'textbox', [0.05 + (i - 1) * w, 0.0, w, 0.03], 'String', nets(i), 'Color', col(i, :), ...
-        'FontWeight', 'bold', 'FontSize', 8, 'EdgeColor', 'none', 'VerticalAlignment', 'bottom', ...
-        'HorizontalAlignment', 'center');
-end
 end

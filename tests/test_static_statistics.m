@@ -5,6 +5,7 @@ function tests = test_static_statistics
 %   20 recordings, the second group with stronger connectivity inside the
 %   default mode network (DMN); the features are checked against their
 %   definitions and the edge tests must find the planted network.
+%   The network colours and the legend of the connectograms.
 tests = functiontests(localfunctions);
 end
 
@@ -416,6 +417,42 @@ R = compute_NBS_analysis(S, D, 1, T, tc.TestData.nodes, tc.TestData.Gatlas, out,
 verifyTrue(tc, isfile(fullfile(out, 'patient_control_full_edges.png')));
 verifyNotEmpty(tc, dir(fullfile(out, 'patient_control_full_NBS_1_component_*.png')));
 verifyTrue(tc, any(R.p_both < S.alpha));
+end
+
+function test_network_colours_and_legend(tc)
+% one colour per network (the shipped table's columns, an alias beside its
+% network, names the Yeo list does not know, more networks than the
+% palette, any order or repeats); the legend under a figure: each
+% network's full name, the edge key, the region key, the note, and the
+% figure's content moved up, not covered
+nodes = tc.TestData.nodes;
+for c = ["rsn_yeo7", "rsn_lab"]
+    u = unique(string(nodes.(c)));
+    verifyEqual(tc, size(unique(network_colours(u), 'rows'), 1), numel(u), c);
+end
+[rgb, full] = network_colours(["DMN"; "SAL"; "VAN"; "Default"; "SomMot"; "Other"; "DMN"]);
+verifyEqual(tc, rgb(1, :), rgb(7, :));
+verifyEqual(tc, size(unique(rgb(1:6, :), 'rows'), 1), 6);
+verifyEqual(tc, rgb(6, :), [150 150 150] / 255);
+verifyEqual(tc, full([1 2 4]), ["Default mode"; "Salience / ventral attention"; "Default"]);
+names = "net" + (1:30)';
+c1 = network_colours(names);
+verifyEqual(tc, size(unique(round(c1, 6), 'rows'), 1), 30);
+p = randperm(RandStream('mrg32k3a', 'Seed', 1), 30);
+verifyEqual(tc, network_colours(names(p)), c1(p, :));
+fig = figure('Visible', 'off', 'Position', [50 50 990 700]);
+c = onCleanup(@() close(fig));
+tl = tiledlayout(fig, 1, 1);
+circular_graph(nexttile(tl), zeros(68), nodes, 'rsn_yeo7', 'weight');
+lg = network_legend(fig, unique(string(nodes.rsn_yeo7), 'stable'), ...
+    {[0.80 0.12 0.15], 'stronger'; [0.10 0.35 0.75], 'weaker'}, nodes, 'a note');
+txt = string(get(findobj(lg, 'Type', 'text'), 'String'));
+verifyTrue(tc, all(ismember(["DMN  Default mode", "VIS  Visual", "stronger", "weaker", "a note", ...
+    "BSTS  bankssts", "periCAL  pericalcarine", "l. / r.  left / right hemisphere"], txt)));
+H = lg.Position(4);
+verifyEqual(tc, fig.Position(4), 700 + H, 'AbsTol', 1e-9);
+verifyEqual(tc, tl.Units, 'normalized');
+verifyEqual(tc, tl.OuterPosition([2 4]) * fig.Position(4), [H 700], 'AbsTol', 1e-6);
 end
 
 %% Synthetic data

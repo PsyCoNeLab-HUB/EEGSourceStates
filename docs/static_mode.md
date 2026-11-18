@@ -81,7 +81,8 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
     (network enrichment against random and rotated (spin) network labels,
     `S.enrichment`), every edge's group means, difference, G and z, and
     figures of the edge statistics and of each component with `p_both` <
-    alpha (connectogram and brain view);
+    alpha (connectogram and brain view, with a legend: each network's
+    colour and name, the edges' signs, the key of the region labels);
   - the split-half reliability of every feature and of the edges
     (`static_reliability.m`, `S.reliability`): r and Spearman–Brown r of
     the odd and even blocks across recordings (r ≤ 0 left unchanged), and the share of

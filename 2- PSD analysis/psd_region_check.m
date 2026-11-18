@@ -176,6 +176,7 @@ nv = numel(views);  nb = numel(bands);
 cmap = parula(256);
 fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 nv * 215 + 80, 190 * nb + 60]);
 tl = tiledlayout(fig, nb, nv, 'TileSpacing', 'tight', 'Padding', 'compact');
+tl.OuterPosition = [0.03 0 0.97 1];                    % a left margin for the rows' names
 for b = 1:nb
     vtx = nan(size(geo.V, 1), 1);
     in = geo.region > 0;
@@ -183,10 +184,7 @@ for b = 1:nb
     for v = 1:nv
         ax = nexttile(tl);
         cortex_view(ax, geo, struct('vertex', vtx), [0 1], cmap, views{v});
-        if v == 1
-            text(ax, 0, 1.02, bands(b), 'Units', 'normalized', 'FontSize', 9, 'FontWeight', 'bold', ...
-                'Interpreter', 'none', 'VerticalAlignment', 'bottom');
-        end
+        if v == 1, row_label(ax, bands(b)); end
         if b == 1, title(ax, names{v}, 'FontSize', 8, 'FontWeight', 'normal'); end
     end
 end
@@ -206,10 +204,11 @@ if ~isfolder(fig_dir), mkdir(fig_dir); end
 geo = cortex_geometry(S, Lk);
 views = {'left lateral', 'left medial', 'right medial', 'right lateral', 'dorsal', 'ventral'};
 names = [views(1:4), {'dorsal (L | R)', 'ventral (R | L)'}];
-rows = {'own share', 'kept when active as a whole'};
+rows = {'own share', {'kept when active', 'as a whole'}};
 nv = numel(views);
 fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 nv * 215 + 80, 190 * 2 + 70]);
 tl = tiledlayout(fig, 2, nv, 'TileSpacing', 'tight', 'Padding', 'compact');
+tl.OuterPosition = [0.03 0 0.97 1];
 for b = 1:2
     vtx = nan(size(geo.V, 1), 1);
     in = geo.region > 0;
@@ -217,10 +216,7 @@ for b = 1:2
     for v = 1:nv
         ax = nexttile(tl);
         cortex_view(ax, geo, struct('vertex', vtx), [0 1], parula(256), views{v});
-        if v == 1
-            text(ax, 0, 1.02, rows{b}, 'Units', 'normalized', 'FontSize', 9, 'FontWeight', 'bold', ...
-                'VerticalAlignment', 'bottom');
-        end
+        if v == 1, row_label(ax, rows{b}); end
         if b == 1, title(ax, names{v}, 'FontSize', 8, 'FontWeight', 'normal'); end
     end
 end
@@ -232,4 +228,10 @@ title(tl, {sprintf('%s: how much of each region''s signal comes from its own sou
     'FontSize', 10, 'Interpreter', 'none');
 exportgraphics(fig, fullfile(fig_dir, sprintf('region_point_spread_%s.png', Lk.inverse)), 'Resolution', 150);
 close(fig);
+end
+
+function row_label(ax, name)
+% the row's name, vertical, left of its first view (in the figure's left margin)
+text(ax, -0.02, 0.5, name, 'Units', 'normalized', 'Rotation', 90, 'FontSize', 9, 'FontWeight', 'bold', ...
+    'Interpreter', 'none', 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom');
 end

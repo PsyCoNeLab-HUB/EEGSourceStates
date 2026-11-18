@@ -10,6 +10,10 @@ function circular_graph(ax, A, nodes, net, mode)
 %   size that grows with the summed absolute weight of its drawn edges.
 %   mode 'weight': edges in grey, darker and wider when stronger;
 %   'signed': positive edges red, negative blue, wider when larger.
+%   Each half of the circle is one hemisphere, its regions grouped by their
+%   own network: a region and its homologue can be in different networks,
+%   so mirrored positions need not hold the same region. The figure's
+%   legend (networks, edges, the key of the labels) is network_legend's.
 n = height(nodes);
 lab = string(nodes.(net));
 nets = unique(lab, 'stable');

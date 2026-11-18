@@ -1,0 +1,162 @@
+function ax = network_legend(fig, nets, edges, nodes, note)
+%NETWORK_LEGEND Legend under a figure of connectograms or brain views: networks, edges, regions.
+%   network_legend(fig, nets, edges, nodes, note) makes the figure FIG taller
+%   and draws under what it holds:
+%   - each network of NETS (the networks of one column of the network
+%     table; "Other" last, as circular_graph places it): a dot of its colour
+%     (network_colours), its abbreviation and its full name;
+%   - EDGES: n x 2 cell {rgb, text}, a line of each edge colour and what it
+%     means (empty: no edge key), then what a region's dot size means;
+%   - NODES: the network table rows of the regions (load_network_table):
+%     with a short_label column, the key of the labels on the circle, each
+%     abbreviation with the region's name in the atlas (empty: no key);
+%   - NOTE: a line of text ('': none).
+%   Returns the legend's axes (pixels; drawn with the figure's other
+%   content moved up, so nothing overlaps). Call it once the figure's other
+%   content is drawn, before exporting it.
+if nargin < 3, edges = {}; end
+if nargin < 4, nodes = []; end
+if nargin < 5, note = ''; end
+nets = unique(string(nets(:)), 'stable');
+nets = [nets(nets ~= "Other"); nets(nets == "Other")];
+[col, full] = network_colours(nets);
+W = fig.Position(3);
+kids = fig.Children;
+ax = axes(fig, 'Units', 'pixels', 'Position', [0 0 W 10], 'XLim', [0 W], 'YLim', [0 10], 'Visible', 'off');
+hold(ax, 'on');
+m = 16;                                               % side margin (pixels)
+avail = W - 2 * m;
+% networks: a dot and "ABBR  Full name"
+lab = nets;
+long = full ~= nets;
+lab(long) = nets(long) + "  " + full(long);
+tN = gobjects(numel(nets), 1);
+wN = zeros(numel(nets), 1);
+for i = 1:numel(nets)
+    tN(i) = text(ax, 0, 0, lab(i), 'FontSize', 8, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
+    wN(i) = 14 + tN(i).Extent(3) + 18;
+end
+[rN, xN] = wrap(wN, avail);
+% edges: a line and its meaning; then the dots' size
+nE = size(edges, 1);
+tE = gobjects(nE + (nE > 0), 1);
+wE = zeros(nE + (nE > 0), 1);
+for i = 1:nE
+    tE(i) = text(ax, 0, 0, edges{i, 2}, 'FontSize', 7.5, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
+    wE(i) = 28 + tE(i).Extent(3) + 18;
+end
+if nE > 0
+    tE(end) = text(ax, 0, 0, 'dot size: summed weight of the region''s drawn edges', 'FontSize', 7.5, ...
+        'Interpreter', 'none', 'VerticalAlignment', 'middle');
+    wE(end) = 30 + tE(end).Extent(3) + 18;
+end
+[rE, xE] = wrap(wE, avail);
+% regions: "abbr  name", in columns, alphabetical down each column
+K = region_key(nodes);
+tR = gobjects(size(K, 1), 1);
+wR = 0;
+for i = 1:size(K, 1)
+    tR(i) = text(ax, 0, 0, K(i, 1) + "  " + K(i, 2), 'FontSize', 6.5, 'Interpreter', 'none', ...
+        'VerticalAlignment', 'middle');
+    wR = max(wR, tR(i).Extent(3));
+end
+nc = max(1, floor(avail / (wR + 14)));
+nr = ceil(size(K, 1) / nc);
+tNote = gobjects(0);
+if strlength(string(note)) > 0
+    tNote = text(ax, 0, 0, note, 'FontSize', 7, 'FontAngle', 'italic', 'Interpreter', 'none', ...
+        'VerticalAlignment', 'middle');
+end
+% heights (pixels), top to bottom
+hN = 18;  hE = 17;  hR = 11;  hT = 14;  gap = 6;
+H = gap + max([rN; 0]) * hN + (nE > 0) * (gap + max(rE) * hE) + (nr > 0) * (gap + nr * hR) ...
+    + ~isempty(tNote) * (gap + hT) + gap;
+% the figure grows by H at the bottom; its content keeps its size and moves
+% up (in normalized units, which do not depend on when the figure's new
+% size takes effect)
+h0 = fig.Position(4);
+h1 = h0 + H;
+units = cell(numel(kids), 1);
+for k = 1:numel(kids)
+    if ~isprop(kids(k), 'Units'), continue; end
+    units{k} = kids(k).Units;
+    kids(k).Units = 'normalized';
+    p = 'Position';
+    if isprop(kids(k), 'OuterPosition'), p = 'OuterPosition'; end
+    q = kids(k).(p);
+    kids(k).(p) = [q(1), (q(2) * h0 + H) / h1, q(3), q(4) * h0 / h1];
+end
+fig.Position(4) = h1;
+drawnow;
+for k = 1:numel(kids)
+    if ~isempty(units{k}), kids(k).Units = units{k}; end
+end
+ax.Position = [0 0 W H];
+ax.YLim = [0 H];
+y = H - gap;
+for i = 1:numel(nets)                                  % networks
+    yi = y - (rN(i) - 0.5) * hN;
+    x = m + xN(i);
+    plot(ax, x + 5, yi, 'o', 'MarkerSize', 7, 'MarkerFaceColor', col(i, :), 'MarkerEdgeColor', [0.2 0.2 0.2]);
+    tN(i).Position = [x + 14, yi, 0];
+end
+y = y - max([rN; 0]) * hN;
+if nE > 0                                             % edges and dot size
+    y = y - gap;
+    for i = 1:nE
+        yi = y - (rE(i) - 0.5) * hE;
+        x = m + xE(i);
+        plot(ax, [x, x + 22], [yi, yi], '-', 'Color', edges{i, 1}, 'LineWidth', 2.2);
+        tE(i).Position = [x + 28, yi, 0];
+    end
+    yi = y - (rE(end) - 0.5) * hE;
+    x = m + xE(end);
+    plot(ax, x + 4, yi, 'o', 'MarkerSize', 3, 'MarkerFaceColor', [0.6 0.6 0.6], 'MarkerEdgeColor', [0.2 0.2 0.2]);
+    plot(ax, x + 16, yi, 'o', 'MarkerSize', 8, 'MarkerFaceColor', [0.6 0.6 0.6], 'MarkerEdgeColor', [0.2 0.2 0.2]);
+    tE(end).Position = [x + 30, yi, 0];
+    y = y - max(rE) * hE;
+end
+if nr > 0                                             % region key
+    y = y - gap;
+    for i = 1:size(K, 1)
+        c = ceil(i / nr);  r = i - (c - 1) * nr;
+        tR(i).Position = [m + (c - 1) * (wR + 14), y - (r - 0.5) * hR, 0];
+    end
+    y = y - nr * hR;
+end
+if ~isempty(tNote)
+    tNote.Position = [m, y - gap - hT / 2, 0];
+end
+end
+
+function [row, x] = wrap(w, avail)
+% items of widths w in rows of at most avail pixels: each item's row and x
+row = ones(numel(w), 1);  x = zeros(numel(w), 1);
+r = 1;  pos = 0;
+for i = 1:numel(w)
+    if pos > 0 && pos + w(i) > avail
+        r = r + 1;  pos = 0;
+    end
+    row(i) = r;  x(i) = pos;
+    pos = pos + w(i);
+end
+end
+
+function K = region_key(nodes)
+% each label on the circle (short_label without its hemisphere prefix) and
+% the region's name in the atlas (label without " L" / " R"), alphabetical;
+% first the prefixes' meaning
+K = strings(0, 2);
+if ~istable(nodes) || ~ismember('short_label', nodes.Properties.VariableNames), return; end
+s = strtrim(string(nodes.short_label));
+a = regexprep(s, '^[lLrR]\.', '');
+n = regexprep(strtrim(string(nodes.label)), '\s+[LR]$', '');
+keep = a ~= n;
+if ~any(keep), return; end
+K = unique([a(keep), n(keep)], 'rows');
+[~, o] = sort(lower(K(:, 1)));
+K = K(o, :);
+if any(startsWith(s, ["l.", "r."]))
+    K = ["l. / r."  "left / right hemisphere"; K];
+end
+end
