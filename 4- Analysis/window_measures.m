@@ -36,7 +36,12 @@ function [G, C] = window_measures(S, inv, band, tag)
 %   the region-level analogue of the source maps of EEG microstates
 %   (descriptive, not tested; with S.figures the z of every region in
 %   each state on the cortex, Network visualization/<tag>/
-%   state_region_power_<tag>.png).
+%   state_region_power_<tag>.png). These describe the region signals:
+%   a region's signal also holds activity that the inverse spreads from
+%   its neighbours, and its own sources cancel in it when their fields do,
+%   so the regions with the most power in a state need not hold its
+%   generators (the PSD step's region_point_spread.csv gives, per region,
+%   how much of its signal comes from its own sources).
 %   Why: states of a continuum can follow the rhythm's strength, vigilance
 %   or artefacts rather than coupling; and connectivity measures depend on
 %   the signal's power.
@@ -122,7 +127,7 @@ if height(BS)
                 fprintf('  state %d (n = %d): not described (fewer than %d recordings)\n', k, nk, min_rec);
                 continue
             end
-            fprintf('  state %d (n = %d): regions with the most power (z, descriptive): %s\n', k, nk, ...
+            fprintf('  state %d (n = %d): region signals with the most power (z, descriptive): %s\n', k, nk, ...
                 strjoin(compose('%s %.2f', Ak.region(1:min(3, end)), Ak.z(1:min(3, end))), ', '));
         end
         if S.figures
@@ -242,8 +247,9 @@ end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
 cb.Label.String = 'z (state - recording mean, in its SDs)';
-title(tl, {sprintf('%s: band power of each region in each state (mean z over recordings)', strrep(tag, '_', ' ')), ...
-    'red: stronger in the state than in the recording overall; descriptive, not tested'}, 'FontSize', 10);
+title(tl, {sprintf('%s: band power of each region''s signal in each state (mean z over recordings)', strrep(tag, '_', ' ')), ...
+    ['red: stronger in the state than in the recording overall; descriptive, not tested; a region''s signal also ' ...
+    'holds leakage from its neighbours (PSD: region_point_spread.csv)']}, 'FontSize', 10);
 exportgraphics(fig, fullfile(out, ['state_region_power_' tag '.png']), 'Resolution', 200);
 close(fig);
 end

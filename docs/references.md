@@ -101,12 +101,21 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Aperiodic and periodic components (specparam): Donoghue et al. 2020.
 - Power of each source from the channels' cross-spectra (the source maps):
   Frei et al. 2001.
+- Leakage of the region signals (`region_point_spread.csv`): the
+  resolution matrix and cross-talk functions of a linear inverse, Liu et
+  al. 2002; Hauk et al. 2011, 2022; for the regions of an atlas,
+  Farahibozorg et al. 2018.
 - Cluster-based permutation test: Maris & Oostenveld 2007.
 
 **Stage 3, brain network states**
 - Modified k-means: Pascual-Marqui et al. 1995; Poulsen et al. 2018.
 - k-means with correlation distance (`S.clustering = 'kmeans_correlation'`):
-  k-means++ starts, Arthur & Vassilvitskii 2007.
+  Lloyd's algorithm, Lloyd 1982, on centred, unit-norm windows (MATLAB's
+  `kmeans` with `'Distance', 'correlation'`); k-means++ starts, Arthur &
+  Vassilvitskii 2007. Unlike the modified k-means, the states are centred
+  and keep their sign. k-means on windowed connectivity: Allen et al.
+  2014; Damaraju et al. 2014 (fMRI); Allen et al. 2018; Williams et al.
+  2018 (EEG).
 - Criteria for the number of states: Murray et al. 2008; Custo et al.
   2017; Bréchet et al. 2019; split-half stability by the adjusted Rand
   index, Hubert & Arabie 1985.
@@ -162,6 +171,8 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 
 - Alberton BAV, Nichols TE, Gamba HR, Winkler AM (2020). Multiple testing correction over contrasts for brain imaging. *NeuroImage* 216:116760. <https://doi.org/10.1016/j.neuroimage.2020.116760>
 - Alexander-Bloch AF, Shou H, Liu S, Satterthwaite TD, Glahn DC, Shinohara RT, et al. (2018). On testing for spatial correspondence between maps of human brain structure and function. *NeuroImage* 178:540–551. <https://doi.org/10.1016/j.neuroimage.2018.05.070>
+- Allen EA, Damaraju E, Eichele T, Wu L, Calhoun VD (2018). EEG signatures of dynamic functional network connectivity states. *Brain Topogr* 31:101–116. <https://doi.org/10.1007/s10548-017-0546-2>
+- Allen EA, Damaraju E, Plis SM, Erhardt EB, Eichele T, Calhoun VD (2014). Tracking whole-brain connectivity dynamics in the resting state. *Cereb Cortex* 24:663–676. <https://doi.org/10.1093/cercor/bhs352>
 - Allouch S, Kabbara A, Duprez J, Paban V, Khalil M, Modolo J, Hassan M (2023). Effect of analytical variability in estimating EEG-based functional connectivity. *bioRxiv* 2023.08.17.553675. <https://doi.org/10.1101/2023.08.17.553675>
 - Arthur D, Vassilvitskii S (2007). k-means++: the advantages of careful seeding. In: *Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA '07)*. Philadelphia: Society for Industrial and Applied Mathematics, pp. 1027–1035.
 - Benjamini Y, Bogomolov M (2014). Selective inference on multiple families of hypotheses. *J R Stat Soc Series B Stat Methodol* 76:297–318. <https://doi.org/10.1111/rssb.12028>
@@ -178,12 +189,14 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Corcoran AW, Alday PM, Schlesewsky M, Bornkessel-Schlesewsky I (2018). Toward a reliable, automated method of individual alpha frequency (IAF) quantification. *Psychophysiology* 55:e13064. <https://doi.org/10.1111/psyp.13064>
 - Crosse MJ, Foxe JJ, Molholm S (2024). PERMUTOOLS: a MATLAB package for multivariate permutation testing. *arXiv* 2401.09401. <https://doi.org/10.48550/arXiv.2401.09401>
 - Custo A, Van De Ville D, Wells WM, Tomescu MI, Brunet D, Michel CM (2017). Electroencephalographic resting-state networks: source localization of microstates. *Brain Connect* 7:671–682. <https://doi.org/10.1089/brain.2016.0476>
+- Damaraju E, Allen EA, Belger A, Ford JM, McEwen S, Mathalon DH, et al. (2014). Dynamic functional connectivity analysis reveals transient states of dysconnectivity in schizophrenia. *NeuroImage Clin* 5:298–308. <https://doi.org/10.1016/j.nicl.2014.07.003>
 - Davidson R, Flachaire E (2008). The wild bootstrap, tamed at last. *J Econom* 146:162–169. <https://doi.org/10.1016/j.jeconom.2008.08.003>
 - Desikan RS, Ségonne F, Fischl B, Quinn BT, Dickerson BC, Blacker D, et al. (2006). An automated labeling system for subdividing the human cerebral cortex on MRI scans into gyral based regions of interest. *NeuroImage* 31:968–980. <https://doi.org/10.1016/j.neuroimage.2006.01.021>
 - DiCiccio CJ, Romano JP (2017). Robust permutation tests for correlation and regression coefficients. *J Am Stat Assoc* 112:1211–1220. <https://doi.org/10.1080/01621459.2016.1202117>
 - Donoghue T, Haller M, Peterson EJ, Varma P, Sebastian P, Gao R, et al. (2020). Parameterizing neural power spectra into periodic and aperiodic components. *Nat Neurosci* 23:1655–1665. <https://doi.org/10.1038/s41593-020-00744-x>
 - Duprez J, Tabbal J, Hassan M, Modolo J, Kabbara A, Mheich A, et al. (2022). Spatio-temporal dynamics of large-scale electrophysiological networks during cognitive action control in healthy controls and Parkinson's disease patients. *NeuroImage* 258:119331. <https://doi.org/10.1016/j.neuroimage.2022.119331>
 - Efron B, Tibshirani RJ (1994). *An Introduction to the Bootstrap*. Chapman and Hall/CRC. <https://doi.org/10.1201/9780429246593>
+- Farahibozorg SR, Henson RN, Hauk O (2018). Adaptive cortical parcellations for source reconstructed EEG/MEG connectomes. *NeuroImage* 169:23–45. <https://doi.org/10.1016/j.neuroimage.2017.09.009>
 - Finn ES, Shen X, Scheinost D, Rosenberg MD, Huang J, Chun MM, et al. (2015). Functional connectome fingerprinting: identifying individuals using patterns of brain connectivity. *Nat Neurosci* 18:1664–1671. <https://doi.org/10.1038/nn.4135>
 - Fischl B (2012). FreeSurfer. *NeuroImage* 62:774–781. <https://doi.org/10.1016/j.neuroimage.2012.01.021>
 - Fonov V, Evans AC, Botteron K, Almli CR, McKinstry RC, Collins DL, et al. (2011). Unbiased average age-appropriate atlases for pediatric studies. *NeuroImage* 54:313–327. <https://doi.org/10.1016/j.neuroimage.2010.07.033>
@@ -193,6 +206,8 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Gramfort A, Luessi M, Larson E, Engemann DA, Strohmeier D, Brodbeck C, et al. (2013). MEG and EEG data analysis with MNE-Python. *Front Neurosci* 7:267. <https://doi.org/10.3389/fnins.2013.00267>
 - Gramfort A, Papadopoulo T, Olivi E, Clerc M (2010). OpenMEEG: opensource software for quasistatic bioelectromagnetics. *Biomed Eng Online* 9:45. <https://doi.org/10.1186/1475-925X-9-45>
 - Hämäläinen MS, Ilmoniemi RJ (1994). Interpreting magnetic fields of the brain: minimum norm estimates. *Med Biol Eng Comput* 32:35–42. <https://doi.org/10.1007/BF02512476>
+- Hauk O, Stenroos M, Treder MS (2022). Towards an objective evaluation of EEG/MEG source estimation methods – the linear approach. *NeuroImage* 255:119177. <https://doi.org/10.1016/j.neuroimage.2022.119177>
+- Hauk O, Wakeman DG, Henson R (2011). Comparison of noise-normalized minimum norm estimates for MEG analysis using multiple resolution metrics. *NeuroImage* 54:1966–1974. <https://doi.org/10.1016/j.neuroimage.2010.09.053>
 - Hedges LV (1981). Distribution theory for Glass's estimator of effect size and related estimators. *J Educ Stat* 6:107–128. <https://doi.org/10.3102/10769986006002107>
 - Hipp JF, Hawellek DJ, Corbetta M, Siegel M, Engel AK (2012). Large-scale cortical correlation structure of spontaneous oscillatory activity. *Nat Neurosci* 15:884–890. <https://doi.org/10.1038/nn.3101>
 - Hodges JL, Lehmann EL (1963). Estimates of location based on rank tests. *Ann Math Stat* 34:598–611. <https://doi.org/10.1214/aoms/1177704172>
@@ -202,7 +217,9 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Kullback S, Kupperman M, Ku HH (1962). Tests for contingency tables and Markov chains. *Technometrics* 4:573–608. <https://doi.org/10.1080/00401706.1962.10490041>
 - Kybic J, Clerc M, Abboud T, Faugeras O, Keriven R, Papadopoulo T (2005). A common formalism for the integral formulations of the forward EEG problem. *IEEE Trans Med Imaging* 24:12–28. <https://doi.org/10.1109/TMI.2004.837363>
 - Lachaux JP, Rodriguez E, Martinerie J, Varela FJ (1999). Measuring phase synchrony in brain signals. *Hum Brain Mapp* 8:194–208. <https://doi.org/10.1002/(SICI)1097-0193(1999)8:4%3C194::AID-HBM4%3E3.0.CO;2-C>
+- Liu AK, Dale AM, Belliveau JW (2002). Monte Carlo simulation studies of EEG and MEG localization accuracy. *Hum Brain Mapp* 16:47–62. <https://doi.org/10.1002/hbm.10024>
 - Liu Y, Hayes DN, Nobel A, Marron JS (2008). Statistical significance of clustering for high-dimension, low-sample size data. *J Am Stat Assoc* 103:1281–1293. <https://doi.org/10.1198/016214508000000454>
+- Lloyd SP (1982). Least squares quantization in PCM. *IEEE Trans Inf Theory* 28:129–137. <https://doi.org/10.1109/TIT.1982.1056489>
 - Long JS, Ervin LH (2000). Using heteroscedasticity consistent standard errors in the linear regression model. *Am Stat* 54:217–224. <https://doi.org/10.1080/00031305.2000.10474549>
 - MacKinnon JG (2013). Thirty years of heteroskedasticity-robust inference. In: *Recent Advances and Future Directions in Causality, Prediction, and Specification Analysis*, Springer, 437–461. <https://doi.org/10.1007/978-1-4614-1653-1_17>
 - MacKinnon JG, White H (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *J Econom* 29:305–325. <https://doi.org/10.1016/0304-4076(85)90158-7>
@@ -237,6 +254,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Wen H, Liu Z (2016). Separating fractal and oscillatory components in the power spectrum of neurophysiological signal. *Brain Topogr* 29:13–26. <https://doi.org/10.1007/s10548-015-0448-0>
 - Westfall PH, Young SS (1993). *Resampling-Based Multiple Testing: Examples and Methods for p-Value Adjustment*. Wiley, New York.
 - What Works Clearinghouse (2022). *What Works Clearinghouse Procedures and Standards Handbook, Version 5.0*, appendix E. U.S. Department of Education, Institute of Education Sciences, National Center for Education Evaluation and Regional Assistance. <https://ies.ed.gov/ncee/wwc/Handbooks>
+- Williams NJ, Daly I, Nasuto SJ (2018). Markov model-based method to analyse time-varying networks in EEG task-related data. *Front Comput Neurosci* 12:76. <https://doi.org/10.3389/fncom.2018.00076>
 - Winkler AM, Ridgway GR, Webster MA, Smith SM, Nichols TE (2014). Permutation inference for the general linear model. *NeuroImage* 92:381–397. <https://doi.org/10.1016/j.neuroimage.2014.01.060>
 - Yeo BT, Krienen FM, Sepulcre J, Sabuncu MR, Lashkari D, Hollinshead M, et al. (2011). The organization of the human cerebral cortex estimated by intrinsic functional connectivity. *J Neurophysiol* 106:1125–1165. <https://doi.org/10.1152/jn.00338.2011>
 - Zalesky A, Fornito A, Bullmore ET (2010). Network-based statistic: identifying differences in brain networks. *NeuroImage* 53:1197–1207. <https://doi.org/10.1016/j.neuroimage.2010.06.041>

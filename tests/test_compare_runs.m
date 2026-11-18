@@ -28,6 +28,7 @@ verifyEqual(tc, T.windows.agree_time, 1);
 verifyEqual(tc, T.windows.ari_backfit_A_maps, 1, 'AbsTol', 1e-12);     % windows made from the maps
 verifyEqual(tc, T.coverage.r_recordings, ones(3, 1), 'AbsTol', 1e-12);
 verifyEqual(tc, T.windows.recordings, 4);
+verifyFalse(tc, any(T.maps.centred));                  % maps as they are
 verifyTrue(tc, all(ismember(["maps.csv", "windows.csv", "coverage.csv", "reliability.csv", "summary.txt"], ...
     string({dir(fullfile(tc.TestData.tmp, 'same')).name}))));
 end
@@ -47,6 +48,30 @@ verifyEqual(tc, T.maps.state_B(T.maps.state_A), inv(:));
 verifyEqual(tc, T.windows.agree_time, 1);
 verifyEqual(tc, T.coverage.r_recordings, ones(3, 1), 'AbsTol', 1e-12);
 verifyEqual(tc, T.matching, 'maps');
+end
+
+function test_centred_maps_of_one_run(tc)
+% B: the same partition, its maps centred over the edges and of unit norm
+% (as kmeans_correlation's): the raw maps' |cos| is near 0 (positive maps
+% with a common pattern against centred ones), so both are centred before
+% matching, and the matched maps then correlate perfectly
+A = synthetic_run('A', 4, 3, 0.6, 0.3, 5);
+B = A;  B.name = 'B';
+order = [2 3 1];
+Mc = A.maps - mean(A.maps, 1);
+B.maps = Mc(:, order) ./ vecnorm(Mc(:, order), 2, 1);
+[~, inv] = sort(order);
+B.labels = cellfun(@(l) inv(l), A.labels, 'UniformOutput', false);
+raw = abs(A.maps' * B.maps);
+verifyLessThan(tc, max(raw(:)), 0.5);                  % what the raw maps' cos would give
+T = compare_runs(A, B, fullfile(tc.TestData.tmp, 'centred'));
+verifyEqual(tc, T.maps.state_B(T.maps.state_A), inv(:));
+verifyEqual(tc, T.maps.cos, ones(3, 1), 'AbsTol', 1e-12);
+verifyTrue(tc, all(T.maps.centred));
+verifyEqual(tc, T.windows.agree_time, 1);
+T2 = compare_runs(B, A, fullfile(tc.TestData.tmp, 'centred2'));   % either way round
+verifyEqual(tc, T2.maps.cos, ones(3, 1), 'AbsTol', 1e-12);
+verifyTrue(tc, all(T2.maps.centred));
 end
 
 function test_windows_of_another_length_paired_in_time(tc)

@@ -14,6 +14,10 @@ function tests = test_psd
 %     triangles of the cortex give the same region pairs);
 %   - psd_source_signals equal to stage 1's region time series (src_data of
 %     Scouts_*.mat) for a recording of static_test_recordings;
+%   - psd_point_spread: values worked out by hand; on the template head,
+%     the rank of each region's own signal for a source at its centre
+%     simulated through psd_source_signals, the other values from the
+%     regions' operators and the leadfield along the normals;
 %   - psd_cross_spectra: its diagonal equal to psd_welch, the whole matrix
 %     to MATLAB's cpsd of each piece;
 %   - psd_vertex_spectra: every source's PSD equal to psd_welch of its
@@ -309,6 +313,79 @@ verifyEqual(tc, roi(:), w.roi_labels(:));
 verifyEqual(tc, double(src{1}), double(w.src_data), 'AbsTol', 1e-9 * max(abs(double(w.src_data(:)))));
 end
 
+function test_point_spread(tc)
+% psd_point_spread on a resolution matrix set by hand (R = Wr * Ln through
+% a leadfield of full column rank): each value worked out on paper, ties
+% sharing the best rank, cancellation, a region without sources
+R = [0.5 1 0.5 0.3 0 0
+     0   2 0   1  0.1 -1
+     0.1 0 0   0  0   0];
+vert = {[1 2 3], [4 5 6], []};
+pos = [0 0 0; 1 0 0; 2 0 0; 0 5 0; 0 6 0; 0 9 0];    % centres: sources 2 and 5
+Ln = randn(RandStream('mrg32k3a', 'Seed', 3), 8, 6);
+Wr = R * pinv(Ln);
+P = psd_point_spread(Wr, Ln, vert, pos);
+verifyEqual(tc, P.own_share, [1.5 / 1.59; 2.01 / 6.01; NaN], 'AbsTol', 1e-12);
+verifyEqual(tc, P.rank_focal, [2; 1; NaN]);           % source 2 shows most in region 2
+verifyEqual(tc, P.rank_whole, [1; 2; NaN]);           % region 1: a tie with region 2
+verifyEqual(tc, P.kept_whole, [1; 0.1 / 2.1; NaN], 'AbsTol', 1e-12);
+verifyEqual(tc, P.n_sources, [3; 3; 0]);
+verifyError(tc, @() psd_point_spread(Wr(1:2, :), Ln, vert, pos), 'psd_point_spread:size');
+verifyError(tc, @() psd_point_spread(Wr, Ln(1:7, :), vert, pos), 'psd_point_spread:size');
+end
+
+function test_point_spread_of_the_regions(tc)
+% psd_source_signals' point spread on the template head (eLORETA, the
+% sign-flipped mean): one source at the central source of each region, each
+% with its own cosine, through psd_source_signals itself: at each cosine's
+% frequency, the rank of the region's own signal power is rank_focal; the
+% other values from the regions' operators and the leadfield along the
+% normals (unit length on the template: no warning)
+S = tc.TestData.S;
+S.montages = {'EEGLAB_61'};  S.atlases = {'Desikan_Killiany_68'};  S.inv = {'eloreta'};
+S.orientation = 'normal';  S.scout_function = 'mean';
+[~, lf] = get_ftHeadmodel_and_ftLeadfield('EEGLAB_61', 'Desikan_Killiany_68', S);
+Cx = load(fullfile(S.root, '1- EEG source connectivity', 'inputs', 'tess_cortex_pial_low.mat'), 'VertNormals', 'Vertices');
+verifyEqual(tc, vecnorm(Cx.VertNormals, 2, 2), ones(size(Cx.Vertices, 1), 1), 'AbsTol', 1e-6);
+A = load(fullfile(S.root, '1- EEG source connectivity', 'inputs', 'scout_Desikan-Killiany_68.mat'));
+vert = arrayfun(@(sc) sc.Vertices(:)', A.Scouts(:)', 'UniformOutput', false);
+K = numel(vert);
+Ln = zeros(61, numel(lf.leadfield));
+for i = 1:numel(lf.leadfield)
+    g = lf.leadfield{i} - mean(lf.leadfield{i}, 1);
+    Ln(:, i) = g * Cx.VertNormals(i, :)';
+end
+c = zeros(1, K);
+for k = 1:K
+    d = sum((Cx.Vertices(vert{k}, :) - mean(Cx.Vertices(vert{k}, :), 1)) .^ 2, 2);
+    [~, j] = min(d);  c(k) = vert{k}(j);
+end
+T = 2000;  fs = 250;
+Sg = cos(2 * pi * (1:K)' * (0:T - 1) / T);             % K orthogonal cosines
+X = Ln(:, c) * Sg;
+[src, ~, ~, filt, vert2, spread] = verifyWarningFree(tc, @() psd_source_signals(X, 1:61, fs, 'sim.set', S));
+verifyEqual(tc, vert2, vert);
+amp = double(src{1}) * Sg' / (T / 2);                  % regions x sources: R(:, c)
+rank_sim = arrayfun(@(k) 1 + nnz(amp(:, k) .^ 2 > amp(k, k) ^ 2), 1:K)';
+P = spread{1};
+verifyEqual(tc, P.rank_focal, rank_sim);
+op = get_scouts_timeseries(filt{1}, 'Desikan_Killiany_68');
+R = op * Ln;
+verifyEqual(tc, amp, R(:, c), 'AbsTol', 1e-9 * max(abs(amp(:))));
+for k = 1:K
+    own = R(k, vert{k});
+    verifyEqual(tc, P.own_share(k), sum(own .^ 2) / sum(R(k, :) .^ 2), 'RelTol', 1e-9);
+    verifyEqual(tc, P.kept_whole(k), abs(sum(own)) / sum(abs(own)), 'RelTol', 1e-9);
+    w = sum(R(:, vert{k}), 2) .^ 2;
+    verifyEqual(tc, P.rank_whole(k), 1 + nnz(w > w(k)));
+end
+verifyEqual(tc, P.n_sources, cellfun(@numel, vert(:)));
+verifyTrue(tc, all(P.own_share > 0 & P.own_share < 1 & P.kept_whole >= 0 & P.kept_whole <= 1));
+S.scout_function = 'max';                              % not linear: no values
+[~, ~, ~, ~, ~, spread] = psd_source_signals(X, 1:61, fs, 'sim.set', S);
+verifyEmpty(tc, spread{1});
+end
+
 function test_settings(tc)
 S = tc.TestData.S;
 verifyEqual(tc, {S.psd.bands.name}, {'delta', 'theta', 'alpha', 'alpha1', 'alpha2', 'beta', 'beta1', 'beta2'});
@@ -429,6 +506,18 @@ verifyGreaterThan(tc, min(R.ratio_q1), 0);
 occ_r = R.band == "alpha" & startsWith(R.region, ["lateraloccipital", "cuneus", "pericalcarine", "lingual"]);
 verifyTrue(tc, all(R.g_absolute_signal(occ_r) > 0) && all(R.g_absolute_vertex_mean(occ_r) > 0));
 verifyTrue(tc, isfile(fullfile(out, 'figures', 'region_power_check_eloreta.png')));
+% the region signals' point spread (descriptive): a row per region, values
+% in their ranges
+Q = readtable(fullfile(out, 'region_point_spread.csv'), 'TextType', 'string');
+verifyEqual(tc, height(Q), 68);
+verifyEqual(tc, unique(Q.inverse), "eloreta");
+verifyTrue(tc, all(Q.own_share_q1 <= Q.own_share_median & Q.own_share_median <= Q.own_share_q3));
+verifyTrue(tc, all(Q.own_share_median > 0 & Q.own_share_median < 1));
+verifyTrue(tc, all(Q.kept_whole_median >= 0 & Q.kept_whole_median <= 1));
+verifyTrue(tc, all(Q.rank_focal_median >= 1 & Q.rank_focal_median <= 68));
+nsrc = arrayfun(@(s) numel(s.Vertices), get_atlas(S.atlases{1}, []));
+verifyEqual(tc, Q.n_sources, nsrc(:));
+verifyTrue(tc, isfile(fullfile(out, 'figures', 'region_point_spread_eloreta.png')));
 % the sources' maps: values of every source, the largest g in the occipital
 % sources, g as hedges_g, the figures
 w = load(fullfile(out, 'vertex_values_eloreta.mat'));

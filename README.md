@@ -294,8 +294,10 @@ row per recording, with:
 2. `Statistical analysis/summary.csv` and `clusters.csv`.
 3. The scalp and cortex maps in `figures/`.
 4. `region_power_check.csv`: how much of its sources' power each region's
-   signal keeps; the maps of every source's power (`vertex_*.png`) are
-   descriptive, not tested.
+   signal keeps; `region_point_spread.csv`: how much of each region's
+   signal comes from its own sources (leakage from the rest of the cortex,
+   cancellation inside the region); the maps of every source's power
+   (`vertex_*.png`) are descriptive, not tested.
 
 Details: `docs/psd.md`.
 
@@ -309,8 +311,9 @@ reading any state result:
   phase-randomised surrogates? The surrogates keep the spectra and remove
   every change over time, including changes of power. So check the
   states' power (`window_measures`) before reading them as coupling, and
-  which regions carry it (`window_measures_by_state_regions.csv`,
-  `state_region_power_<tag>.png`);
+  which region signals carry it (`window_measures_by_state_regions.csv`,
+  `state_region_power_<tag>.png`; with leakage, not necessarily the
+  regions where the activity is: `region_point_spread.csv` of stage 2);
 - `continuum_test_*.csv`: are the states clusters, or a partition of a
   continuum? If a continuum, read the state-free features first.
 
@@ -428,7 +431,12 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   - With about 60 channels, a region's estimate mixes in its neighbours.
     wPLI ignores the zero-lag part, but neighbours of truly coupled regions
     can still show lagged coupling: read network results as "around these
-    regions".
+    regions". The same holds for a region's power: stage 2 reports, per
+    region, how much of its signal comes from its own sources and whether a
+    source at its centre shows most in it (`region_point_spread.csv`,
+    `docs/psd.md`); a large folded region active as a whole can almost
+    cancel in its own signal. A second inverse (`S.inv`) helps to check a
+    regional result.
   - Cleaning lowers the number of independent signals further (each
     removed ICA component or interpolated channel): the regions of a
     recording are mixtures of at most its data rank of signals

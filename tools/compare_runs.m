@@ -22,7 +22,12 @@ function T = compare_runs(A, B, out, opts)
 %               matched maps (near 1 for any two maps when a common pattern
 %               dominates) and r of their state-specific parts (map minus
 %               its run's mean map), with A's nearest other state for
-%               scale. When the atlases differ, the finer run's maps are
+%               scale. When one run's maps are centred over the edges
+%               (S.clustering = 'kmeans_correlation': centred, unit-norm
+%               maps) and the other's are not (modkmeans), both are
+%               centred and normalised before matching, so |cos| is the
+%               correlation of the maps (column centred = true): the raw
+%               maps' cos would be near 0 even for the same partition. When the atlases differ, the finer run's maps are
 %               averaged over the edges of each pair of coarser regions
 %               (edges inside a coarser region left out): each finer region
 %               must lie inside one coarser region (95% of its vertices,
@@ -88,7 +93,15 @@ if isempty(MA)
     fprintf('Maps not compared: %s\n', how);
 else
     if ~strcmp(how, ''), fprintf('Maps compared %s\n', how); end
+    centred = is_centred(A.maps) ~= is_centred(B.maps);
+    if centred                                  % one run's maps centred (kmeans_correlation), the other's not
+        MA = centre_unit(MA);  MB = centre_unit(MB);
+        fprintf(['Maps of %s centred over the edges, those of %s not: both centred and normalised before ' ...
+            'matching (|cos| is then the correlation of the maps)\n'], ...
+            ternary(is_centred(A.maps), A.name, B.name), ternary(is_centred(A.maps), B.name, A.name));
+    end
     [P, mapsTab] = match_maps(MA, MB, A.name, B.name);
+    mapsTab.centred = repmat(centred, height(mapsTab), 1);
 end
 
 %% windows paired in time
@@ -238,6 +251,20 @@ f = S.atlases{1};
 if strcmp(f, 'Desikan_Killiany_68')
     f = fullfile(S.root, '1- EEG source connectivity', 'inputs', 'scout_Desikan-Killiany_68.mat');
 end
+end
+
+function c = is_centred(M)
+% each map's mean over the edges zero, rounding aside (kmeans_correlation's maps)
+c = all(abs(sum(M, 1)) <= 1e-9 * max(sum(abs(M), 1), realmin));
+end
+
+function M = centre_unit(M)
+M = M - mean(M, 1);
+M = M ./ vecnorm(M, 2, 1);
+end
+
+function t = ternary(c, a, b)
+if c, t = a; else, t = b; end
 end
 
 function [MA, MB, how] = common_maps(A, B)

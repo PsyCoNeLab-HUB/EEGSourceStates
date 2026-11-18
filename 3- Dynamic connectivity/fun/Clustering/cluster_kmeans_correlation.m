@@ -12,6 +12,15 @@ function R = cluster_kmeans_correlation(X, K, opts)
 %   leaves its state (as kmeans' 'EmptyAction' 'singleton'; when that state
 %   has no other window, the first window of the first state with several).
 %   Polarity: 'signed'.
+%   The algorithm is Lloyd's (Lloyd 1982) on centred, unit-norm windows,
+%   whose squared Euclidean distance is 2 (1 - r): MATLAB's kmeans with
+%   'Distance' 'correlation'. Unlike the modified k-means of microstate
+%   analysis ('modkmeans': Pascual-Marqui et al. 1995), which does not
+%   centre the windows and ignores the sign, a state here is centred and
+%   signed: a window anticorrelated with it is far from it. k-means on
+%   windowed connectivity: Allen et al. 2014 and Damaraju et al. 2014
+%   (fMRI), Allen et al. 2018 and Williams et al. 2018 (EEG);
+%   docs/references.md.
 %   opts.engine 'fast' (default): Lloyd's iterations as MATLAB's kmeans
 %   runs them (batch phase), with the assignments and the centroids each
 %   one matrix product of all the windows (multithreaded): the same labels

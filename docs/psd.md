@@ -232,6 +232,41 @@ statistics, clusters and figures on that mean instead (levels
 the signal stage 1 uses. The kept spectra hold both, so switching
 recomputes no spectrum.
 
+*Leakage: how much of a region's signal is its own.* An inverse solution
+spreads every source over the cortex, so a region's signal holds activity
+of other regions too, and a region's own sources can cancel in it (the
+two walls of a sulcus point in opposite directions). With a linear scout
+function (`'mean'`, `'pca'`) the step computes the resolution matrix of the
+region signals, R = (regions' operators) × (leadfield along the normals):
+row r is region r's cross-talk function, R(r, v) its signal for a unit
+source at v (Liu et al. 2002; Hauk et al. 2011, 2022; for atlas regions
+Farahibozorg et al. 2018). It depends on the head, the inverse and the
+scout function, not on the activity (with LCMV or `'pca'`, also on the
+recording's covariance). `region_point_spread.csv` gives per inverse and
+region, over the recordings:
+
+- `own_share` (median, quartiles): the share of the region's signal that
+  comes from its own sources when every source of the cortex is active,
+  independently and with the same variance (1: nothing from elsewhere);
+- `rank_focal`: one source at the region's centre (the source nearest the
+  mean position of its sources): the rank of the region's own signal
+  power among all regions' (1: its own region shows it most);
+- `rank_whole`: all the region's sources active together, in phase: the
+  same rank;
+- `kept_whole` (median, quartiles): that activity in the region's own
+  signal over what it would be without cancellation (1: nothing cancels);
+- `n_sources`.
+
+`figures/region_point_spread_<inverse>.png` maps `own_share` and
+`kept_whole`; the log gives the median share, the five lowest regions,
+the number of regions whose own signal is not the strongest, and the
+regions that cancel most. These are **descriptive**: they say how to
+read the regions' power and the regions named in results (a focal source
+can show most in a neighbouring region; a large folded region active as
+a whole can almost vanish from its own signal), not where the activity
+is. A second inverse (`S.inv`) or the sources' maps (step 6) help to
+check a regional result.
+
 **6. Maps of every source's power** (`psd_vertex_maps.m`,
 `S.psd.vertex_maps`, default true): from every source's PSD, its
 `absolute` and `relative` power per band (as in 2, each recording's band
@@ -258,6 +293,7 @@ with a message, and steps 1 to 5 are unchanged.
 | `Statistical analysis/<level>/<family>_group_comparison.csv`, `_correlations.csv` (.xlsx too) | one row per channel or region and test, with `Level`, `Measure`, `Band`, `Unit`, the statistics above and the cluster columns |
 | `Statistical analysis/neighbours_<level>.csv` | the neighbours used by the cluster test |
 | `region_power_check.csv` | per inverse, region and band: the region signal's band power over the mean of its sources' (median, quartiles), their correlations, g with each (step 5) |
+| `region_point_spread.csv` | per inverse and region: the share of the region's signal from its own sources, the rank of its own signal for a source at its centre and for the whole region, what is left of the whole region's activity after cancellation (step 5; descriptive) |
 | `vertex_values_<inverse>.mat` | every source's absolute and relative band power per recording, group means, g and r (step 6) |
 | `figures/` | the figures above (`.png`; the cortex maps also as rotatable `.fig`) |
 

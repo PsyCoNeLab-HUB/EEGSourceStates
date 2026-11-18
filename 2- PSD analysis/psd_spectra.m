@@ -19,7 +19,9 @@ function [R, stems, files] = psd_spectra(S)
 %     fit_vertex_mean) has none of the cancellation of opposite or
 %     out-of-phase sources in the region's signal; the sources' PSDs
 %     themselves (pow_vertex, single) with S.psd.vertex_maps, when every
-%     recording has the same cortex (not S.anatomy_individual);
+%     recording has the same cortex (not S.anatomy_individual); and how
+%     much of each region's signal comes from its own sources (spread:
+%     psd_point_spread, from the inverse and the leadfield);
 %   - its individual alpha frequency (individual_alpha_frequency with
 %     S.iaf, as stage 1), only when a band of S.psd.bands is anchored on it.
 %   Kept in results/PSD/spectra/<sensor|source>/<recording>.mat with a key:
@@ -78,7 +80,7 @@ if isempty(fooof)
 end
 V.code = hash_text([code_fingerprint(S, 'stage1'), file_fingerprint(fullfile(here, ...
     {'psd_spectra.m', 'psd_welch.m', 'psd_specparam.m', 'psd_source_signals.m', 'psd_cross_spectra.m', ...
-    'psd_vertex_spectra.m', 'psd_grid.m'})), ...
+    'psd_vertex_spectra.m', 'psd_grid.m', 'psd_point_spread.m'})), ...
     file_fingerprint({fooof})]);
 V.optimiser = specparam_optimiser();                 % fmincon (Optimization Toolbox) or fminsearch: the fits differ
 W = V;
@@ -207,11 +209,11 @@ if todo(1)
 end
 if todo(2)                                           % the regions: an error leaves the channels' spectra
     try
-        [src, roi_labels, A, filt, vert] = psd_source_signals(X, idx, fs, sub, S);
+        [src, roi_labels, A, filt, vert, spread] = psd_source_signals(X, idx, fs, sub, S);
         [Cx, fc] = psd_cross_spectra(X, fs, eeg.segments, o.segment, o.overlap, wide);
         keep_vertex = o.vertex_maps && ~S.anatomy_individual;
         lev = struct('inverse', {}, 'labels', {}, 'freq', {}, 'pow', {}, 'fit', {}, 'n_segments', {}, ...
-            'pow_vertex_mean', {}, 'fit_vertex_mean', {}, 'pow_vertex', {});
+            'pow_vertex_mean', {}, 'fit_vertex_mean', {}, 'pow_vertex', {}, 'spread', {});
         for iv = 1:numel(S.inv)
             [P, f, nseg] = psd_welch(src{iv}, fs, eeg.segments, o.segment, o.overlap, wide);
             P = on_grid(P, f, grid);
@@ -222,7 +224,7 @@ if todo(2)                                           % the regions: an error lea
             lev(iv) = struct('inverse', S.inv{iv}, 'labels', {cellstr(roi_labels(:)')}, 'freq', grid, ...
                 'pow', single(P), 'fit', psd_specparam(grid, P, o.fit_range, o.power_line), 'n_segments', nseg, ...
                 'pow_vertex_mean', single(Pm), 'fit_vertex_mean', psd_specparam(grid, Pm, o.fit_range, o.power_line), ...
-                'pow_vertex', Pv);
+                'pow_vertex', Pv, 'spread', spread{iv});
         end
         r.source = struct('inverses', lev, 'anatomy', A.name, 'channels', {cellstr(labels(:)')}, 'info', info);
     catch err

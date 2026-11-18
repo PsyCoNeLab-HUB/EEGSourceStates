@@ -61,7 +61,9 @@ function failures = run_psd_analysis(S)
 %      significant clusters' values.
 %   5. The regions' two spectra (psd_region_check): the power of each
 %      region's signal against the mean of its sources' power, which no
-%      cancellation lowers (their ratio, correlation and group g).
+%      cancellation lowers (their ratio, correlation and group g); and how
+%      much of each region's signal comes from its own sources (the
+%      point spread of the region signals, psd_point_spread).
 %      S.psd.region_spectra = 'vertex_mean' runs steps 2 to 4 on the
 %      second (levels source_<inverse>_vertexmean).
 %   6. The power of every source of the cortex (psd_vertex_maps, with
@@ -82,6 +84,9 @@ function failures = run_psd_analysis(S)
 %     psd_values.mat                     the same and the spectra (recording x
 %                                        unit x frequency), for other plots
 %     region_power_check.csv             the regions' two spectra compared
+%                                        (psd_region_check)
+%     region_point_spread.csv            how much of each region's signal
+%                                        comes from its own sources
 %                                        (psd_region_check)
 %     vertex_values_<inverse>.mat        every source's band power, group
 %                                        means, g and r (psd_vertex_maps)
@@ -331,7 +336,10 @@ for k = 1:numel(names)
     chk = [];                                        % the regions: both spectra's measures (psd_region_check)
     if strcmp(lev{k}, 'source')
         e = struct('absolute', nan(nr, K, nb), 'relative', nan(nr, K, nb), 'periodic', nan(nr, K, nb));
-        chk = struct('signal', e, 'vertex_mean', e);
+        chk = struct('signal', e, 'vertex_mean', e, 'spread', struct());
+        for f = {'own_share', 'rank_focal', 'rank_whole', 'kept_whole', 'n_sources'}
+            chk.spread.(f{1}) = nan(nr, K);           % the regions' point spread (psd_point_spread)
+        end
     end
     for i = 1:nr
         x = spec{ok(i)};
@@ -351,6 +359,11 @@ for k = 1:numel(names)
             for f = {'absolute', 'relative', 'periodic'}
                 chk.(kinds{1 + vm}).(f{1})(i, :, :) = m.(f{1});
                 chk.(kinds{2 - vm}).(f{1})(i, :, :) = other.(f{1});
+            end
+            if isfield(x, 'spread') && isstruct(x.spread)
+                for f = fieldnames(chk.spread)'
+                    chk.spread.(f{1})(i, :) = x.spread.(f{1})(row);
+                end
             end
         end
         pow(i, :, :) = P;
