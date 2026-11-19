@@ -444,8 +444,9 @@ fig = figure('Visible', 'off', 'Position', [50 50 990 700]);
 c = onCleanup(@() close(fig));
 tl = tiledlayout(fig, 1, 1);
 circular_graph(nexttile(tl), zeros(68), nodes, 'rsn_yeo7', 'weight');
+ec = edge_colours();
 lg = network_legend(fig, unique(string(nodes.rsn_yeo7), 'stable'), ...
-    {[0.80 0.12 0.15], 'stronger'; [0.10 0.35 0.75], 'weaker'}, nodes, 'a note');
+    {ec.positive, 'stronger'; ec.negative, 'weaker'}, nodes, 'a note');
 txt = string(get(findobj(lg, 'Type', 'text'), 'String'));
 verifyTrue(tc, all(ismember(["DMN  Default mode", "VIS  Visual", "stronger", "weaker", "a note", ...
     "BSTS  bankssts", "periCAL  pericalcarine", "l. / r.  left / right hemisphere"], txt)));
@@ -453,6 +454,73 @@ H = lg.Position(4);
 verifyEqual(tc, fig.Position(4), 700 + H, 'AbsTol', 1e-9);
 verifyEqual(tc, tl.Units, 'normalized');
 verifyEqual(tc, tl.OuterPosition([2 4]) * fig.Position(4), [H 700], 'AbsTol', 1e-6);
+end
+
+function test_figure_colours_match_the_legend(tc)
+% what the connectogram draws is what the legend shows: each region's dot
+% and arc in its network's colour, the legend's dots in the same colours,
+% the edges in edge_colours' red and blue; Yeo's colours as published; the
+% colours of other networks kept apart (CIELAB); blank and "other" names
+% drawn as Other; edges that are not numbers left out; a legend without an
+% edge key; a note wider than the figure broken into lines
+nodes = tc.TestData.nodes;
+yeo = ["VIS" "SMN" "DAN" "SAL" "LIM" "FPN" "DMN" "AUD" "Other"]';
+verifyEqual(tc, round(255 * network_colours(yeo)), [120 18 134; 70 130 180; 0 118 14; 196 58 250; ...
+    150 175 80; 230 148 34; 205 62 78; 0 160 160; 150 150 150]);
+schaefer = ["VisCent" "VisPeri" "SomMotA" "SomMotB" "DorsAttnA" "DorsAttnB" "SalVentAttnA" "SalVentAttnB" ...
+    "LimbicA" "LimbicB" "ContA" "ContB" "ContC" "DefaultA" "DefaultB" "DefaultC" "TempPar"]';
+for names = {schaefer, "net" + (1:30)', [yeo; "X" + (1:10)']}
+    L = lab_of(255 * network_colours(names{1}));
+    d = sqrt(sum((permute(L, [1 3 2]) - permute(L, [3 1 2])) .^ 2, 3));
+    d(1:size(d, 1) + 1:end) = Inf;
+    verifyGreaterThan(tc, min(d(:)), 20, sprintf('%d names', numel(names{1})));
+end
+ec = edge_colours();
+A = zeros(68);  A(1, 2) = 0.5;  A(3, 40) = -0.7;  A(5, 6) = NaN;
+A = A + A';
+fig = figure('Visible', 'off', 'Position', [50 50 660 700]);
+c = onCleanup(@() close(fig));
+tl = tiledlayout(fig, 1, 1);
+ax = nexttile(tl);
+nodes2 = nodes;
+lab = string(nodes2.rsn_yeo7);
+lab(1) = missing;  lab(2) = "other";  lab(3) = "";
+nodes2.rsn_yeo7 = lab;
+circular_graph(ax, A, nodes2, 'rsn_yeo7', 'signed');
+drawn = network_labels(lab);
+verifyEqual(tc, drawn(1:3), ["Other"; "Other"; "Other"]);
+dots = findobj(ax, 'Type', 'scatter');
+verifyEqual(tc, dots.CData, network_colours(drawn), 'AbsTol', 1e-12);
+lines = findobj(ax, 'Type', 'line');
+arcs = lines(arrayfun(@(l) l.LineWidth == 3, lines));
+verifyEqual(tc, unique(cell2mat(arrayfun(@(l) l.Color(1:3), arcs, 'UniformOutput', false)), 'rows'), ...
+    unique(network_colours(drawn), 'rows'), 'AbsTol', 1e-12);
+edges = lines(arrayfun(@(l) l.LineWidth ~= 3, lines));
+verifyEqual(tc, numel(edges), 2);                       % the NaN edge is not drawn
+verifyEqual(tc, sortrows(cell2mat(arrayfun(@(l) l.Color(1:3), edges, 'UniformOutput', false))), ...
+    sortrows([ec.positive; ec.negative]), 'AbsTol', 1e-12);
+note = ['Each half of a circle is one hemisphere; its regions are grouped by their own network ' ...
+    'and ordered front to back, so mirrored positions need not hold the same region.'];
+note = [note ' ' note];                                 % longer than the figure is wide on any screen
+nets = unique(drawn, 'stable');
+lg = network_legend(fig, nets, {ec.positive, 'stronger'; ec.negative, 'weaker'}, nodes2, note);
+marks = findobj(lg, 'Type', 'line', 'MarkerSize', 7);
+verifyEqual(tc, sortrows(cell2mat(get(marks, 'MarkerFaceColor'))), sortrows(network_colours(nets)), 'AbsTol', 1e-12);
+keys = findobj(lg, 'Type', 'line', 'LineWidth', 2.2);
+verifyEqual(tc, sortrows(cell2mat(get(keys, 'Color'))), sortrows([ec.positive; ec.negative]), 'AbsTol', 1e-12);
+t = findobj(lg, 'Type', 'text');
+str = arrayfun(@(x) strjoin(string(x.String), ' '), t);
+verifyTrue(tc, ismember("Other (no network)", str));
+k = find(str == string(note));
+verifyNumElements(tc, k, 1);
+verifyGreaterThan(tc, numel(cellstr(t(k).String)), 1);   % broken into lines
+verifyLessThanOrEqual(tc, t(k).Extent(1) + t(k).Extent(3), 660);
+fig2 = figure('Visible', 'off', 'Position', [50 50 400 300]);
+c2 = onCleanup(@() close(fig2));
+axes(fig2);
+lg2 = network_legend(fig2, ["DMN"; "VIS"]);            % networks only: no edge key
+verifyGreaterThan(tc, lg2.Position(4), 0);
+verifyEqual(tc, fig2.Position(4), 300 + lg2.Position(4), 'AbsTol', 1e-9);
 end
 
 %% Synthetic data
@@ -616,4 +684,18 @@ D = struct('ids', "sub-" + compose("%02d", (1:nr)'), 'group', [ones(nr / 2, 1); 
     'measures', {{'wpli'}}, 'conn', conn, 'halves', halves, 'power', power, ...
     'power_halves', permute(cat(3, power, power .* 1.01), [1 3 2]), 'roi_labels', {labels}, ...
     'band_hz', repmat([7 13], nr, 1));
+end
+
+function L = lab_of(rgb)
+% CIELAB (D65) of sRGB rows 0-255, written out here (not network_colours')
+c = rgb / 255;
+lin = c <= 0.04045;
+c(lin) = c(lin) / 12.92;
+c(~lin) = ((c(~lin) + 0.055) / 1.055) .^ 2.4;
+M = [0.4124 0.3576 0.1805; 0.2126 0.7152 0.0722; 0.0193 0.1192 0.9505];
+xyz = (M * c')' ./ [0.95047 1 1.08883];
+f = nthroot(xyz, 3);
+small = xyz <= (6 / 29) ^ 3;
+f(small) = xyz(small) * (29 / 6) ^ 2 / 3 + 4 / 29;
+L = [116 * f(:, 2) - 16, 500 * (f(:, 1) - f(:, 2)), 200 * (f(:, 2) - f(:, 3))];
 end

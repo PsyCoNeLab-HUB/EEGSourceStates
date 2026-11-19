@@ -186,6 +186,9 @@ end
 exportgraphics(fig, [stem '_edges.png']);
 close(fig);
 if isempty(nodes) || isempty(rows), return; end
+flab = repmat("Other", n, 1);                         % the networks drawn ("Other": none, grey)
+if ~isempty(lab), flab = network_labels(lab); end
+ec = edge_colours();
 R = cell2table(rows, 'VariableNames', {'comparison', 'contrast', 'component', 'n_edges', 'n_nodes', 'p', 'p_both', 'regions'});
 for d = 1:numel(nbs)
     hits = find(R.comparison == string(cname) & R.contrast == string(contrasts{d, 1}) & R.p_both < S.alpha);
@@ -197,12 +200,12 @@ for d = 1:numel(nbs)
         circular_graph(nexttile(tl), A, nodes, char(network_column(nodes)), 'signed');
         if ~isempty(Gatlas.vertices) && all(ismember({'x_mni', 'y_mni', 'z_mni'}, nodes.Properties.VariableNames))
             glass_brain(nexttile(tl), Gatlas, [nodes.x_mni, nodes.y_mni, nodes.z_mni], A, ...
-                network_colours(lab), 'top', 'signed');
+                network_colours(flab), 'top', 'signed');
         end
         title(tl, sprintf('%s, %s: component %d, %d edges, p = %.4f (both directions %.4f)', cname, ...
             contrasts{d, 1}, R.component(h), R.n_edges(h), R.p(h), R.p_both(h)), 'Interpreter', 'none');
-        network_legend(fig, unique(lab, 'stable'), {[0.80 0.12 0.15], sprintf('edge z > 0 (%s)', cname); ...
-            [0.10 0.35 0.75], sprintf('edge z < 0 (%s)', cname)}, nodes, ...
+        network_legend(fig, unique(flab, 'stable'), {ec.positive, sprintf('edge z > 0 (%s)', cname); ...
+            ec.negative, sprintf('edge z < 0 (%s)', cname)}, nodes, ...
             ['Each half of a circle is one hemisphere; its regions are grouped by their own network ' ...
             'and ordered front to back, so mirrored positions need not hold the same region.']);
         exportgraphics(fig, sprintf('%s_NBS_%d_component_%d.png', stem, d, R.component(h)));

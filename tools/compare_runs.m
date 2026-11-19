@@ -22,12 +22,14 @@ function T = compare_runs(A, B, out, opts)
 %               matched maps (near 1 for any two maps when a common pattern
 %               dominates) and r of their state-specific parts (map minus
 %               its run's mean map), with A's nearest other state for
-%               scale. When one run's maps are centred over the edges
+%               scale. When either run's maps are centred over the edges
 %               (S.clustering = 'kmeans_correlation': centred, unit-norm
-%               maps) and the other's are not (modkmeans), both are
-%               centred and normalised before matching, so |cos| is the
-%               correlation of the maps (column centred = true): the raw
-%               maps' cos would be near 0 even for the same partition. When the atlases differ, the finer run's maps are
+%               maps), both runs' maps are centred and normalised on the
+%               edges compared before matching, so |cos| is the
+%               correlation of the maps (column centred = true): against
+%               modkmeans' maps the raw cos would be near 0 even for the
+%               same partition, and a finer run's centred maps averaged
+%               over coarser regions are centred no longer. When the atlases differ, the finer run's maps are
 %               averaged over the edges of each pair of coarser regions
 %               (edges inside a coarser region left out): each finer region
 %               must lie inside one coarser region (95% of its vertices,
@@ -93,12 +95,16 @@ if isempty(MA)
     fprintf('Maps not compared: %s\n', how);
 else
     if ~strcmp(how, ''), fprintf('Maps compared %s\n', how); end
-    centred = is_centred(A.maps) ~= is_centred(B.maps);
-    if centred                                  % one run's maps centred (kmeans_correlation), the other's not
+    cA = is_centred(A.maps);  cB = is_centred(B.maps);
+    centred = cA || cB;                         % kmeans_correlation's maps in either run: both centred and
+    if centred                                  % normalised on the edges compared (|cos| = r)
         MA = centre_unit(MA);  MB = centre_unit(MB);
-        fprintf(['Maps of %s centred over the edges, those of %s not: both centred and normalised before ' ...
-            'matching (|cos| is then the correlation of the maps)\n'], ...
-            ternary(is_centred(A.maps), A.name, B.name), ternary(is_centred(A.maps), B.name, A.name));
+        if cA ~= cB
+            fprintf(['Maps of %s centred over the edges, those of %s not: both centred and normalised before ' ...
+                'matching (|cos| is then the correlation of the maps)\n'], ternary(cA, A.name, B.name), ternary(cA, B.name, A.name));
+        elseif ~strcmp(how, '')
+            fprintf('Maps of both runs centred over the edges: centred and normalised again on the regions compared\n');
+        end
     end
     [P, mapsTab] = match_maps(MA, MB, A.name, B.name);
     mapsTab.centred = repmat(centred, height(mapsTab), 1);

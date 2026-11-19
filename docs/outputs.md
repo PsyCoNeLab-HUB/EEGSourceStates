@@ -37,10 +37,10 @@ T = compare_runs(A, B, 'comparison/2s');                    % add run_dir when t
 Recordings are paired by name. **Maps**: B's states matched to A's by
 |cos| (Hungarian assignment), with |cos| and the r of their state-specific
 parts (map minus its run's mean map; whole maps all look alike when one
-pattern dominates every window); when one run's maps are centred over the
-regions (`S.cluster_method = 'kmeans_correlation'`) and the other's are not,
-both are centred and normalised first, so |cos| is the correlation of the
-maps (column `centred`); with different atlases the finer run's
+pattern dominates every window); when either run's maps are centred over
+the edges (`S.clustering = 'kmeans_correlation'`), both runs' maps are
+centred and normalised on the edges compared, so |cos| is the correlation
+of the maps (column `centred`); with different atlases the finer run's
 maps are averaged over the coarser regions when each lies inside one.
 **Moments**: each window of A paired with the window of B that holds its
 centre: adjusted Rand index and agreement of the matched states.

@@ -5,8 +5,9 @@ function A = top_edges(A, frac, mode)
 %   ones (BCT threshold_proportional ranks signed weights, so a matrix with
 %   negative values would keep the wrong tail); 'absolute' keeps the FRAC with
 %   the largest absolute values, with their signs (a difference map). The
-%   others are set to 0.
+%   others, and edges that are not numbers, are set to 0.
 n = size(A, 1);
+A(isnan(A)) = 0;
 A(1:n + 1:end) = 0;
 w = A(triu(true(n), 1));
 switch mode

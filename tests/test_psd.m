@@ -314,36 +314,43 @@ verifyEqual(tc, double(src{1}), double(w.src_data), 'AbsTol', 1e-9 * max(abs(dou
 end
 
 function test_point_spread(tc)
-% psd_point_spread on a resolution matrix set by hand (R = Wr * Ln through
-% a leadfield of full column rank): each value worked out on paper, ties
-% sharing the best rank, cancellation, a region without sources
+% psd_point_spread on a resolution matrix set by hand (R = Wr * Ln exactly,
+% through a leadfield of full column rank whose products are exact, so the
+% tie below is exact on every platform): each value worked out on paper,
+% ties sharing the best rank, cancellation, a region without sources,
+% operators that are not numbers
 R = [0.5 1 0.5 0.3 0 0
      0   2 0   1  0.1 -1
      0.1 0 0   0  0   0];
 vert = {[1 2 3], [4 5 6], []};
 pos = [0 0 0; 1 0 0; 2 0 0; 0 5 0; 0 6 0; 0 9 0];    % centres: sources 2 and 5
-Ln = randn(RandStream('mrg32k3a', 'Seed', 3), 8, 6);
-Wr = R * pinv(Ln);
+Ln = [eye(6); zeros(2, 6)];                           % 8 channels x 6 sources
+Wr = [R, zeros(3, 2)];
+verifyEqual(tc, Wr * Ln, R);
 P = psd_point_spread(Wr, Ln, vert, pos);
 verifyEqual(tc, P.own_share, [1.5 / 1.59; 2.01 / 6.01; NaN], 'AbsTol', 1e-12);
 verifyEqual(tc, P.rank_focal, [2; 1; NaN]);           % source 2 shows most in region 2
-verifyEqual(tc, P.rank_whole, [1; 2; NaN]);           % region 1: a tie with region 2
+verifyEqual(tc, P.rank_whole, [1; 2; NaN]);           % region 1: a tie with region 2 (4 and 4)
 verifyEqual(tc, P.kept_whole, [1; 0.1 / 2.1; NaN], 'AbsTol', 1e-12);
 verifyEqual(tc, P.n_sources, [3; 3; 0]);
+Wn = Wr;  Wn(3, :) = NaN;                             % region 3 with a source, its operator NaN
+Pn = psd_point_spread(Wn, Ln, {[1 2 3], [4 5 6], 6}, pos);
+verifyEqual(tc, [Pn.own_share(3), Pn.rank_focal(3), Pn.rank_whole(3), Pn.kept_whole(3)], nan(1, 4));
+verifyEqual(tc, [Pn.rank_focal(1:2), Pn.rank_whole(1:2)], [2 1; 1 2]);   % the others unchanged
 verifyError(tc, @() psd_point_spread(Wr(1:2, :), Ln, vert, pos), 'psd_point_spread:size');
 verifyError(tc, @() psd_point_spread(Wr, Ln(1:7, :), vert, pos), 'psd_point_spread:size');
 end
 
 function test_point_spread_of_the_regions(tc)
-% psd_source_signals' point spread on the template head (eLORETA, the
-% sign-flipped mean): one source at the central source of each region, each
-% with its own cosine, through psd_source_signals itself: at each cosine's
+% psd_source_signals' point spread on the template head (eLORETA with the
+% sign-flipped mean, LCMV with 'pca', eLORETA with free orientation and
+% 'pca'): one source at the central source of each region, each with its
+% own cosine, through psd_source_signals itself: at each cosine's
 % frequency, the rank of the region's own signal power is rank_focal; the
 % other values from the regions' operators and the leadfield along the
 % normals (unit length on the template: no warning)
 S = tc.TestData.S;
-S.montages = {'EEGLAB_61'};  S.atlases = {'Desikan_Killiany_68'};  S.inv = {'eloreta'};
-S.orientation = 'normal';  S.scout_function = 'mean';
+S.montages = {'EEGLAB_61'};  S.atlases = {'Desikan_Killiany_68'};
 [~, lf] = get_ftHeadmodel_and_ftLeadfield('EEGLAB_61', 'Desikan_Killiany_68', S);
 Cx = load(fullfile(S.root, '1- EEG source connectivity', 'inputs', 'tess_cortex_pial_low.mat'), 'VertNormals', 'Vertices');
 verifyEqual(tc, vecnorm(Cx.VertNormals, 2, 2), ones(size(Cx.Vertices, 1), 1), 'AbsTol', 1e-6);
@@ -363,27 +370,82 @@ end
 T = 2000;  fs = 250;
 Sg = cos(2 * pi * (1:K)' * (0:T - 1) / T);             % K orthogonal cosines
 X = Ln(:, c) * Sg;
-[src, ~, ~, filt, vert2, spread] = verifyWarningFree(tc, @() psd_source_signals(X, 1:61, fs, 'sim.set', S));
-verifyEqual(tc, vert2, vert);
-amp = double(src{1}) * Sg' / (T / 2);                  % regions x sources: R(:, c)
-rank_sim = arrayfun(@(k) 1 + nnz(amp(:, k) .^ 2 > amp(k, k) ^ 2), 1:K)';
-P = spread{1};
-verifyEqual(tc, P.rank_focal, rank_sim);
-op = get_scouts_timeseries(filt{1}, 'Desikan_Killiany_68');
-R = op * Ln;
-verifyEqual(tc, amp, R(:, c), 'AbsTol', 1e-9 * max(abs(amp(:))));
-for k = 1:K
-    own = R(k, vert{k});
-    verifyEqual(tc, P.own_share(k), sum(own .^ 2) / sum(R(k, :) .^ 2), 'RelTol', 1e-9);
-    verifyEqual(tc, P.kept_whole(k), abs(sum(own)) / sum(abs(own)), 'RelTol', 1e-9);
-    w = sum(R(:, vert{k}), 2) .^ 2;
-    verifyEqual(tc, P.rank_whole(k), 1 + nnz(w > w(k)));
+Xc = X - mean(X, 2);
+Cov = Xc * Xc' / T;                                    % as psd_source_signals (for 'pca')
+setups = {'eloreta', 'normal', 'mean'; 'lcmv', 'normal', 'pca'; 'eloreta', 'free', 'pca'};
+for q = 1:size(setups, 1)
+    S.inv = setups(q, 1);  S.orientation = setups{q, 2};  S.scout_function = setups{q, 3};
+    name = strjoin(setups(q, :), ', ');
+    if q == 1
+        [src, ~, ~, filt, vert2, spread] = verifyWarningFree(tc, @() psd_source_signals(X, 1:61, fs, 'sim.set', S));
+    else
+        [src, ~, ~, filt, vert2, spread] = psd_source_signals(X, 1:61, fs, 'sim.set', S);
+    end
+    verifyEqual(tc, vert2, vert);
+    amp = double(src{1}) * Sg' / (T / 2);              % regions x sources: R(:, c)
+    rank_sim = arrayfun(@(k) 1 + nnz(amp(:, k) .^ 2 > amp(k, k) ^ 2), 1:K)';
+    P = spread{1};
+    verifyEqual(tc, P.rank_focal, rank_sim, name);
+    op = get_scouts_timeseries(filt{1}, 'Desikan_Killiany_68', Cov, S.scout_function);
+    R = op * Ln;
+    verifyEqual(tc, amp, R(:, c), 'AbsTol', 1e-9 * max(abs(amp(:))), name);
+    for k = 1:K
+        own = R(k, vert{k});
+        verifyEqual(tc, P.own_share(k), sum(own .^ 2) / sum(R(k, :) .^ 2), 'RelTol', 1e-9, name);
+        verifyEqual(tc, P.kept_whole(k), abs(sum(own)) / sum(abs(own)), 'RelTol', 1e-9, name);
+        w = sum(R(:, vert{k}), 2) .^ 2;
+        verifyEqual(tc, P.rank_whole(k), 1 + nnz(w > w(k)), name);
+    end
+    verifyEqual(tc, P.n_sources, cellfun(@numel, vert(:)));
+    verifyTrue(tc, all(P.own_share > 0 & P.own_share < 1 & P.kept_whole >= 0 & P.kept_whole <= 1), name);
 end
-verifyEqual(tc, P.n_sources, cellfun(@numel, vert(:)));
-verifyTrue(tc, all(P.own_share > 0 & P.own_share < 1 & P.kept_whole >= 0 & P.kept_whole <= 1));
+S.inv = {'eloreta'};  S.orientation = 'normal';
 S.scout_function = 'max';                              % not linear: no values
 [~, ~, ~, ~, ~, spread] = psd_source_signals(X, 1:61, fs, 'sim.set', S);
 verifyEmpty(tc, spread{1});
+end
+
+function test_normals_not_of_unit_length(tc)
+% a head whose cortex normals are not of unit length (the shipped ICBM152's
+% files in a head folder, every normal of length 2): psd_source_signals
+% warns and normalises them, as stage 1 does, so the region signals and
+% their point spread equal the shipped head's (the same length for every
+% normal: the sign flip, which reads the normals as stored, in stage 1
+% too, is then unchanged)
+S = tc.TestData.S;
+S.montages = {'ASA_10-05_343'};  S.atlases = {'Desikan_Killiany_68'};  S.inv = {'eloreta'};
+S.orientation = 'normal';  S.scout_function = 'mean';
+in = fullfile(S.root, '1- EEG source connectivity', 'inputs');
+top = tempname;
+folder = fullfile(top, 'scaled');
+mkdir(folder);
+c = onCleanup(@() rmdir(top, 's'));
+for f = {'tess_head', 'tess_outerskull', 'tess_innerskull'}
+    copyfile(fullfile(in, [f{1} '.mat']), folder);
+end
+cx = load(fullfile(in, 'tess_cortex_pial_low.mat'));
+cx.VertNormals = 2 * cx.VertNormals;
+save(fullfile(folder, 'tess_cortex.mat'), '-struct', 'cx');
+copyfile(fullfile(in, 'channel_ASA_10-05_343_bs.mat'), fullfile(folder, 'channel_ASA_10-05_343.mat'));
+lf = fullfile(folder, 'ftLeadfield_ASA_10-05_343_normal.mat');
+copyfile(fullfile(in, 'ftLeadfield_ASA_10-05_343_normal.mat'), lf);
+anatomy_key = file_fingerprint(fullfile(folder, {'tess_head.mat', 'tess_outerskull.mat', 'tess_innerskull.mat', ...
+    'tess_cortex.mat', 'channel_ASA_10-05_343.mat'}));   % as get_ftHeadmodel_and_ftLeadfield keeps it
+save(lf, 'anatomy_key', '-append');
+idx = 1:5:343;
+X = randn(RandStream('mrg32k3a', 'Seed', 5), numel(idx), 2000);
+X = X - mean(X, 1);                                    % average-referenced, as psd_recording reads it
+[src0, lab0, ~, ~, ~, sp0] = verifyWarningFree(tc, @() psd_source_signals(X, idx, 250, 'sim.set', S));
+S.anatomy = folder;
+[src1, lab1, A1, ~, ~, sp1] = verifyWarning(tc, @() psd_source_signals(X, idx, 250, 'sim.set', S), 'psd:normals');
+verifyEqual(tc, A1.name, 'scaled');
+[ok, j] = ismember(string(lab0), string(lab1));
+verifyTrue(tc, all(ok));
+a = double(src0{1});  b = double(src1{1});
+verifyEqual(tc, b(j, :), a, 'AbsTol', 1e-9 * max(abs(a(:))));
+for f = ["own_share", "rank_focal", "rank_whole", "kept_whole", "n_sources"]
+    verifyEqual(tc, sp1{1}.(f)(j), sp0{1}.(f), 'AbsTol', 1e-9, f);
+end
 end
 
 function test_settings(tc)

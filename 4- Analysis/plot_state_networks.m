@@ -35,7 +35,8 @@ M = results.mean_wpli_maps;
 [D, ~, coverage] = state_deviation_maps(results);
 K = size(M, 3);
 frac = 0.05;
-nets = unique(string(nodes.(net)), 'stable');
+nets = unique(network_labels(nodes.(net)), 'stable');
+ec = edge_colours();
 
 fig = figure('Visible', 'off', 'Position', [50 50 330 * K 700], 'Color', 'w');
 tl = tiledlayout(fig, 2, K, 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -49,10 +50,10 @@ end
 ylabel_tile(tl, 1, K, sprintf('Mean, strongest %g%%', 100 * frac));
 ylabel_tile(tl, 2, K, sprintf('Difference from all windows, %g%%', 100 * frac));
 title(tl, sprintf('%s: states', strrep(tag, '_', ' ')), 'FontSize', 11);
-network_legend(fig, nets, {[0.25 0.25 0.25], sprintf(['top row: the strongest %g%% of the edges of the ' ...
+network_legend(fig, nets, {ec.weight, sprintf(['top row: the strongest %g%% of the edges of the ' ...
     'state''s mean (darker and wider: stronger)'], 100 * frac); ...
-    [0.80 0.12 0.15], 'bottom row: stronger in the state than in all windows'; ...
-    [0.10 0.35 0.75], 'bottom row: weaker in the state than in all windows'}, nodes, ...
+    ec.positive, 'bottom row: stronger in the state than in all windows'; ...
+    ec.negative, 'bottom row: weaker in the state than in all windows'}, nodes, ...
     ['Each half of a circle is one hemisphere; its regions are grouped by their own network ' ...
     'and ordered front to back, so mirrored positions need not hold the same region.']);
 exportgraphics(fig, fullfile(out, ['BNS_circular_' tag '.png']), 'Resolution', 300);
@@ -61,7 +62,7 @@ close(fig);
 G = atlas_regions(S, results.roi_labels, nodes);
 if isempty(G.vertices), return; end
 xyz = [nodes.x_mni, nodes.y_mni, nodes.z_mni];
-[~, g] = ismember(string(nodes.(net)), nets);
+[~, g] = ismember(network_labels(nodes.(net)), nets);
 rgb = network_colours(nets);
 rgb = rgb(g, :);
 sets = {'', D, 'absolute', 'signed', 'difference from all windows'; ...
@@ -80,10 +81,10 @@ for s = 1:size(sets, 1)
     end
     title(tl, sprintf('%s: %s %g%% of edges', strrep(tag, '_', ' '), sets{s, 5}, 100 * frac), 'FontSize', 10);
     if strcmp(sets{s, 4}, 'signed')
-        key = {[0.80 0.12 0.15], 'stronger in the state than in all windows'; ...
-            [0.10 0.35 0.75], 'weaker in the state than in all windows'};
+        key = {ec.positive, 'stronger in the state than in all windows'; ...
+            ec.negative, 'weaker in the state than in all windows'};
     else
-        key = {[0.25 0.25 0.25], 'the state''s mean (darker and wider: stronger)'};
+        key = {ec.weight, 'the state''s mean (darker and wider: stronger)'};
     end
     network_legend(fig, nets, key);
     exportgraphics(fig, fullfile(out, sprintf('BNS_brain%s_%s.png', sets{s, 1}, tag)), 'Resolution', 200);

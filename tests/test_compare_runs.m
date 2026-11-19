@@ -118,6 +118,15 @@ verifyEqual(tc, T.maps.r_dev, ones(3, 1), 'AbsTol', 1e-12);
 verifyTrue(tc, isnan(T.windows.ari_backfit_A_maps));
 T2 = compare_runs(B, A, fullfile(tc.TestData.tmp, 'coarse2'));      % either order
 verifyEqual(tc, T2.maps.cos, ones(3, 1), 'AbsTol', 1e-12);
+verifyFalse(tc, any(T.maps.centred | T2.maps.centred));
+Ac = A;  Ac.maps = centre_unit(A.maps);                % both runs centred (kmeans_correlation): the fine
+Bc = B;  Bc.maps = centre_unit(coarse_of(Ac.maps, G)); % maps averaged over the coarse regions are not,
+verifyGreaterThan(tc, max(abs(mean(coarse_of(Ac.maps, G), 1))), 1e-3);   % so both are centred again
+for T4 = [compare_runs(Ac, Bc, fullfile(tc.TestData.tmp, 'coarse_centred')), ...
+        compare_runs(Bc, Ac, fullfile(tc.TestData.tmp, 'coarse_centred2'))]
+    verifyEqual(tc, T4.maps.cos, ones(3, 1), 'AbsTol', 1e-12);
+    verifyTrue(tc, all(T4.maps.centred));
+end
 Scouts = struct('Label', lab3, 'Vertices', {[1:15, 21:25], [16:20, 26:30], 31:60});  save(coarse, 'Scouts');
 T3 = compare_runs(A, B, fullfile(tc.TestData.tmp, 'nomap'));        % regions straddle: maps not compared
 verifyEqual(tc, T3.matching, 'windows');
@@ -207,4 +216,9 @@ for k = 1:size(M, 2)
     Mc(:, k) = Y(lowc);
 end
 Mc = Mc ./ vecnorm(Mc, 2, 1);
+end
+
+function M = centre_unit(M)
+M = M - mean(M, 1);
+M = M ./ vecnorm(M, 2, 1);
 end

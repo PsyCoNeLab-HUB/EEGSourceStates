@@ -4,18 +4,25 @@ function circular_graph(ax, A, nodes, net, mode)
 %   (regions x regions, symmetric) into the axes AX. Left-hemisphere
 %   regions are on the left half, right-hemisphere regions on the right
 %   half, mirrored; in each half the regions are grouped by network (column
-%   NET of the network table NODES, in the order of first appearance) and,
-%   inside a network, ordered front to back (y_mni). Each region's dot has
+%   NET of the network table NODES, in the order of first appearance; a
+%   blank cell, "other" in any case, or no column NET ('') is "Other",
+%   grey and last: network_labels) and, inside a network, ordered front to
+%   back (y_mni). Edges that are not numbers are not drawn. Each region's dot has
 %   its network's colour (network_colours), on an arc of that colour, and a
 %   size that grows with the summed absolute weight of its drawn edges.
 %   mode 'weight': edges in grey, darker and wider when stronger;
-%   'signed': positive edges red, negative blue, wider when larger.
+%   'signed': positive edges red, negative blue (edge_colours), wider when
+%   larger.
 %   Each half of the circle is one hemisphere, its regions grouped by their
 %   own network: a region and its homologue can be in different networks,
 %   so mirrored positions need not hold the same region. The figure's
 %   legend (networks, edges, the key of the labels) is network_legend's.
 n = height(nodes);
-lab = string(nodes.(net));
+if strlength(string(net)) > 0 && ismember(net, nodes.Properties.VariableNames)
+    lab = network_labels(nodes.(net));
+else
+    lab = repmat("Other", n, 1);
+end
 nets = unique(lab, 'stable');
 nets = [nets(nets ~= "Other"); nets(nets == "Other")];
 [~, g] = ismember(lab, nets);
@@ -48,7 +55,9 @@ for h = 'LR'
     end
 end
 % edges, weakest first
+A(isnan(A)) = 0;
 A(1:n + 1:end) = 0;
+ec = edge_colours();
 [i, j] = find(triu(A ~= 0, 1));
 w = A(sub2ind([n n], i, j));
 [~, o] = sort(abs(w));
@@ -61,8 +70,8 @@ for e = 1:numel(w)
     c = (1 - t) .^ 2 .* p0 + 2 * (1 - t) .* t .* p1 + t .^ 2 .* p2;
     s = abs(w(e)) / wmax;
     if strcmp(mode, 'signed')
-        rgb = [0.80 0.12 0.15];
-        if w(e) < 0, rgb = [0.10 0.35 0.75]; end
+        rgb = ec.positive;
+        if w(e) < 0, rgb = ec.negative; end
         plot(ax, c(:, 1), c(:, 2), '-', 'Color', [rgb, 0.25 + 0.65 * s], 'LineWidth', 0.4 + 2.2 * s);
     else
         plot(ax, c(:, 1), c(:, 2), '-', 'Color', [repmat(0.7 - 0.6 * s, 1, 3), 0.3 + 0.6 * s], 'LineWidth', 0.4 + 2.2 * s);

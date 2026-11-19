@@ -239,11 +239,14 @@ two walls of a sulcus point in opposite directions). With a linear scout
 function (`'mean'`, `'pca'`) the step computes the resolution matrix of the
 region signals, R = (regions' operators) × (leadfield along the normals):
 row r is region r's cross-talk function, R(r, v) its signal for a unit
-source at v (Liu et al. 2002; Hauk et al. 2011, 2022; for atlas regions
+source at v along its normal, and column v source v's point-spread
+function (Liu et al. 2002; Hauk et al. 2011, 2022; for atlas regions
 Farahibozorg et al. 2018). It depends on the head, the inverse and the
 scout function, not on the activity (with LCMV or `'pca'`, also on the
-recording's covariance). `region_point_spread.csv` gives per inverse and
-region, over the recordings:
+recording's covariance). Only sources along the normals are counted: with
+`S.orientation = 'free'` the region signals also pass activity across the
+normals, which R leaves out. `region_point_spread.csv` gives per inverse
+and region, over the recordings:
 
 - `own_share` (median, quartiles): the share of the region's signal that
   comes from its own sources when every source of the cortex is active,
@@ -259,13 +262,17 @@ region, over the recordings:
 
 `figures/region_point_spread_<inverse>.png` maps `own_share` and
 `kept_whole`; the log gives the median share, the five lowest regions,
-the number of regions whose own signal is not the strongest, and the
-regions that cancel most. These are **descriptive**: they say how to
+the number of regions whose central source shows most in another region,
+the regions whose whole-region activity does, and the five that cancel
+most. These are **descriptive**: they say how to
 read the regions' power and the regions named in results (a focal source
 can show most in a neighbouring region; a large folded region active as
 a whole can almost vanish from its own signal), not where the activity
 is. A second inverse (`S.inv`) or the sources' maps (step 6) help to
-check a regional result.
+check a regional result. They describe the region signals of stage 1;
+with `S.psd.region_spectra = 'vertex_mean'` the analysed power is the
+mean of the sources' power, in which the sources' signs cannot cancel
+(`kept_whole` does not apply) and the leakage is each source's.
 
 **6. Maps of every source's power** (`psd_vertex_maps.m`,
 `S.psd.vertex_maps`, default true): from every source's PSD, its

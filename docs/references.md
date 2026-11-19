@@ -110,8 +110,10 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 **Stage 3, brain network states**
 - Modified k-means: Pascual-Marqui et al. 1995; Poulsen et al. 2018.
 - k-means with correlation distance (`S.clustering = 'kmeans_correlation'`):
-  Lloyd's algorithm, Lloyd 1982, on centred, unit-norm windows (MATLAB's
-  `kmeans` with `'Distance', 'correlation'`); k-means++ starts, Arthur &
+  Lloyd's iterations, Lloyd 1982, with the correlation distance: each
+  window to the centroid it correlates with most, each centroid the mean
+  of its centred, unit-norm windows, centred and normalised again
+  (MATLAB's `kmeans` with `'Distance', 'correlation'`); k-means++ starts, Arthur &
   Vassilvitskii 2007. Unlike the modified k-means, the states are centred
   and keep their sign. k-means on windowed connectivity: Allen et al.
   2014; Damaraju et al. 2014 (fMRI); Allen et al. 2018; Williams et al.

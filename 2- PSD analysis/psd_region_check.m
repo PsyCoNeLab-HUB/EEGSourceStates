@@ -25,7 +25,8 @@ function C = psd_region_check(S, L, out)
 %   ratio on the cortex, figures/region_power_check_<inverse>.png. The log
 %   gives each inverse's median ratio per band and its five lowest regions.
 %   The resolution of the region signals (psd_point_spread: the inverse,
-%   the leadfield and the scout function, not the activity), one row per
+%   the leadfield and the scout function, not the activity; with LCMV or
+%   'pca', also the recording's covariance), one row per
 %   inverse x region, over the recordings, in <out>/region_point_spread.csv:
 %     n_sources                          the region's sources
 %     own_share_median, _q1, _q3         the share of the region's signal
@@ -39,8 +40,13 @@ function C = psd_region_check(S, L, out)
 %     kept_whole_median, _q1, _q3        what is left of that activity in
 %       the region's own signal after cancellation (1: nothing cancels)
 %   with S.figures, figures/region_point_spread_<inverse>.png (own_share
-%   and kept_whole on the cortex); the log names the regions whose own
-%   signal is not the strongest. So the power of a region, and the regions
+%   and kept_whole on the cortex); the log gives the median share and the
+%   five lowest regions, how many regions' central source shows most in
+%   another region, the regions whose whole-region activity does, and the
+%   five that cancel most. These describe the region signals, as stage 1
+%   makes them, not the analysed power when S.psd.region_spectra =
+%   'vertex_mean' (the mean of its sources' power: their signs cannot
+%   cancel there, and the leakage is each source's). So the power of a region, and the regions
 %   named for a state, describe the region signals: a focal source can
 %   show most in a neighbouring region, and a large folded region active
 %   as a whole can almost vanish from its own signal.

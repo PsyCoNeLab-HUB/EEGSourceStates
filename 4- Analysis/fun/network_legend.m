@@ -6,18 +6,20 @@ function ax = network_legend(fig, nets, edges, nodes, note)
 %     table; "Other" last, as circular_graph places it): a dot of its colour
 %     (network_colours), its abbreviation and its full name;
 %   - EDGES: n x 2 cell {rgb, text}, a line of each edge colour and what it
-%     means (empty: no edge key), then what a region's dot size means;
+%     means (edge_colours; empty: no edge key), then what a region's dot
+%     size means;
 %   - NODES: the network table rows of the regions (load_network_table):
 %     with a short_label column, the key of the labels on the circle, each
 %     abbreviation with the region's name in the atlas (empty: no key);
 %   - NOTE: a line of text ('': none).
+%   An edge item or the note wider than the figure is broken into lines.
 %   Returns the legend's axes (pixels; drawn with the figure's other
 %   content moved up, so nothing overlaps). Call it once the figure's other
 %   content is drawn, before exporting it.
 if nargin < 3, edges = {}; end
 if nargin < 4, nodes = []; end
 if nargin < 5, note = ''; end
-nets = unique(string(nets(:)), 'stable');
+nets = unique(network_labels(nets), 'stable');
 nets = [nets(nets ~= "Other"); nets(nets == "Other")];
 [col, full] = network_colours(nets);
 W = fig.Position(3);
@@ -30,6 +32,7 @@ avail = W - 2 * m;
 lab = nets;
 long = full ~= nets;
 lab(long) = nets(long) + "  " + full(long);
+lab(nets == "Other") = full(nets == "Other");         % "Other (no network)"
 tN = gobjects(numel(nets), 1);
 wN = zeros(numel(nets), 1);
 for i = 1:numel(nets)
@@ -41,16 +44,20 @@ end
 nE = size(edges, 1);
 tE = gobjects(nE + (nE > 0), 1);
 wE = zeros(nE + (nE > 0), 1);
+lE = ones(nE + (nE > 0), 1);                          % lines of each item
 for i = 1:nE
     tE(i) = text(ax, 0, 0, edges{i, 2}, 'FontSize', 7.5, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
+    lE(i) = fit_lines(tE(i), avail - 46);
     wE(i) = 28 + tE(i).Extent(3) + 18;
 end
 if nE > 0
-    tE(end) = text(ax, 0, 0, 'dot size: summed weight of the region''s drawn edges', 'FontSize', 7.5, ...
-        'Interpreter', 'none', 'VerticalAlignment', 'middle');
+    tE(end) = text(ax, 0, 0, ['dot size: summed absolute weight of the region''s drawn edges, relative ' ...
+        'within each panel'], 'FontSize', 7.5, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
+    lE(end) = fit_lines(tE(end), avail - 48);
     wE(end) = 30 + tE(end).Extent(3) + 18;
 end
 [rE, xE] = wrap(wE, avail);
+hRowE = arrayfun(@(r) max(lE(rE == r)), 1:max([rE; 0]))';   % each row of the edge key: its tallest item
 % regions: "abbr  name", in columns, alphabetical down each column
 K = region_key(nodes);
 tR = gobjects(size(K, 1), 1);
@@ -63,14 +70,16 @@ end
 nc = max(1, floor(avail / (wR + 14)));
 nr = ceil(size(K, 1) / nc);
 tNote = gobjects(0);
+lT = 0;
 if strlength(string(note)) > 0
     tNote = text(ax, 0, 0, note, 'FontSize', 7, 'FontAngle', 'italic', 'Interpreter', 'none', ...
         'VerticalAlignment', 'middle');
+    lT = fit_lines(tNote, avail);
 end
 % heights (pixels), top to bottom
 hN = 18;  hE = 17;  hR = 11;  hT = 14;  gap = 6;
-H = gap + max([rN; 0]) * hN + (nE > 0) * (gap + max(rE) * hE) + (nr > 0) * (gap + nr * hR) ...
-    + ~isempty(tNote) * (gap + hT) + gap;
+H = gap + max([rN; 0]) * hN + (nE > 0) * (gap + sum(hRowE) * hE) + (nr > 0) * (gap + nr * hR) ...
+    + (lT > 0) * (gap + lT * hT) + gap;
 % the figure grows by H at the bottom; its content keeps its size and moves
 % up (in normalized units, which do not depend on when the figure's new
 % size takes effect)
@@ -103,18 +112,19 @@ end
 y = y - max([rN; 0]) * hN;
 if nE > 0                                             % edges and dot size
     y = y - gap;
+    top = [0; cumsum(hRowE)] * hE;                    % each row's top below y
     for i = 1:nE
-        yi = y - (rE(i) - 0.5) * hE;
+        yi = y - top(rE(i)) - hRowE(rE(i)) * hE / 2;
         x = m + xE(i);
         plot(ax, [x, x + 22], [yi, yi], '-', 'Color', edges{i, 1}, 'LineWidth', 2.2);
         tE(i).Position = [x + 28, yi, 0];
     end
-    yi = y - (rE(end) - 0.5) * hE;
+    yi = y - top(rE(end)) - hRowE(rE(end)) * hE / 2;
     x = m + xE(end);
     plot(ax, x + 4, yi, 'o', 'MarkerSize', 3, 'MarkerFaceColor', [0.6 0.6 0.6], 'MarkerEdgeColor', [0.2 0.2 0.2]);
     plot(ax, x + 16, yi, 'o', 'MarkerSize', 8, 'MarkerFaceColor', [0.6 0.6 0.6], 'MarkerEdgeColor', [0.2 0.2 0.2]);
     tE(end).Position = [x + 30, yi, 0];
-    y = y - max(rE) * hE;
+    y = y - sum(hRowE) * hE;
 end
 if nr > 0                                             % region key
     y = y - gap;
@@ -124,9 +134,31 @@ if nr > 0                                             % region key
     end
     y = y - nr * hR;
 end
-if ~isempty(tNote)
-    tNote.Position = [m, y - gap - hT / 2, 0];
+if lT > 0
+    tNote.Position = [m, y - gap - lT * hT / 2, 0];
 end
+end
+
+function n = fit_lines(t, maxw)
+% the text of t broken at spaces into lines no wider than maxw pixels (a
+% word longer than that keeps its own line); the number of lines
+n = 1;
+if t.Extent(3) <= maxw, return; end
+words = split(strtrim(string(t.String)));
+lines = strings(0, 1);
+cur = words(1);
+for k = 2:numel(words)
+    t.String = cur + " " + words(k);
+    if t.Extent(3) > maxw
+        lines(end + 1, 1) = cur; %#ok<AGROW>
+        cur = words(k);
+    else
+        cur = cur + " " + words(k);
+    end
+end
+lines(end + 1, 1) = cur;
+t.String = cellstr(lines);
+n = numel(lines);
 end
 
 function [row, x] = wrap(w, avail)

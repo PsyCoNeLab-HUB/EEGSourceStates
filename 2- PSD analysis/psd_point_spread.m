@@ -12,9 +12,13 @@ function P = psd_point_spread(Wr, Ln, vert, pos)
 %   signals: row r is the cross-talk function of region r, R(r, v) its
 %   signal for a unit source at v along its normal (Liu et al. 2002; Hauk
 %   et al. 2011, 2022; for the regions of an atlas, Farahibozorg et al.
-%   2018). A region's signal mixes its own sources with the activity that
-%   the inverse spreads from elsewhere (leakage), and its own sources
-%   cancel in it when their fields do (opposite walls of a sulcus).
+%   2018); column v is the point-spread function of source v. own_share and
+%   kept_whole read the rows, rank_focal and rank_whole the columns. A
+%   region's signal mixes its own sources with the activity that the
+%   inverse spreads from elsewhere (leakage), and its own sources cancel in
+%   it when their fields do (opposite walls of a sulcus). Only sources along
+%   the normals are counted: with S.orientation = 'free' the operators also
+%   pass activity across the normals, which R leaves out.
 %   P: struct of regions x 1 columns:
 %     own_share   the sum of R(r, v)^2 over the region's sources over the
 %                 sum over all sources: the share of the region's signal
@@ -33,7 +37,8 @@ function P = psd_point_spread(Wr, Ln, vert, pos)
 %                 near 0: the region's own coherent activity almost vanishes
 %                 from its signal)
 %     n_sources   the number of the region's sources
-%   NaN for a region without sources. Descriptive: properties of the head,
+%   NaN for a region without sources, and where the operators or the
+%   leadfield are not numbers. Descriptive: properties of the head,
 %   the inverse and the scout function (with LCMV and 'pca', also of the
 %   recording's covariance), not of the activity.
 Wr = double(Wr);  Ln = double(Ln);
@@ -62,6 +67,8 @@ end
 end
 
 function k = rank_of(power, r)
-% the rank of region r's power among all (1: the largest; ties share the best rank)
+% the rank of region r's power among all (1: the largest; ties share the
+% best rank; NaN when its power is not a number)
+if isnan(power(r)), k = NaN; return; end
 k = 1 + nnz(power > power(r));
 end

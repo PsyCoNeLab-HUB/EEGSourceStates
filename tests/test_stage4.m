@@ -388,6 +388,13 @@ verifyEqual(tc, nnz(triu(E, 1)), round(0.05 * n * (n - 1) / 2));
 verifyTrue(tc, any(E(:) < 0) && any(E(:) > 0));
 end
 
+function test_top_edges_leaves_out_nan(tc)
+% edges that are not numbers are set to 0 by top_edges, not kept
+A = [0 1 NaN; 1 0 -2; NaN -2 0];
+verifyEqual(tc, top_edges(A, 1 / 3, 'absolute'), [0 0 0; 0 0 -2; 0 -2 0]);
+verifyEqual(tc, top_edges(A, 1 / 3, 'positive'), [0 1 0; 1 0 0; 0 0 0]);
+end
+
 function test_state_free_summary(tc)
 % state-free features: variability and autocorrelation of the window means
 % (pairs across a cut left out), gradient scores along back-front,

@@ -363,10 +363,12 @@ reading any state result:
    halves share no samples but are band-passed together and share
    `aec_orth`'s leakage correction, so the reliability is a little
    inflated, most in the low bands.
-5. The state figures in `Network visualization/`, one colour per
-   network; the legend under each gives the networks' full names, the
-   edge colours and, under the connectograms, the key of the region
-   labels.
+5. The connectograms and brain views of the states in `Network
+   visualization/` (`BNS_circular_*`, `BNS_brain_*`), and those of the
+   NBS components: one colour per network (the shipped Yeo-7 colours;
+   other networks' colours kept apart); the legend under each gives the
+   networks' full names, the edge colours and, under the connectograms,
+   the key of the region labels.
 
 ## 5. Settings
 
