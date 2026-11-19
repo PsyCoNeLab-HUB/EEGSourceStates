@@ -47,7 +47,8 @@ folder, the cache keys and the scout function's checks; `test_static_stage1` sta
 (outputs, cache, the same recording in EEGLAB, BrainVision, EDF and BDF
 formats, the individual bands of a recording without alpha, flat channels, channel subsets, the data rank (recordings with 20 and 50 of their 64 dimensions removed; added to reused outputs that lack it), boundary events, seven measures
 against the stored region time series; the five scout functions against
-their definitions and through stage 1, with and without windows); `test_static_statistics` the
+their definitions and through stage 1, with and without windows; a cortex whose
+normals have random lengths gives the same regions as with unit normals); `test_static_statistics` the
 features against their definitions, the graph metrics against the Brain
 Connectivity Toolbox (when installed), the reliability, the enrichment,
 the NBS and its figures on matrices with a planted network, temporal
@@ -73,8 +74,8 @@ the region signals' point spread (`psd_point_spread`: values worked out by
 hand; on the template head, with eLORETA, LCMV and free orientation, the
 rank of each region's own signal for a source at its centre, simulated
 through the region signals' code, and the other values from the regions'
-operators and the leadfield along the normals; a head whose normals are
-not of unit length gives the same region signals, with a warning), the
+operators and the leadfield along the normals; a head whose normals have
+random lengths gives the same region signals, with a warning), the
 settings' checks, and the whole step on 8 + 8 simulated recordings
 with a planted occipital alpha increase that a score follows (found at
 the occipital channels and regions and in a cluster; the score

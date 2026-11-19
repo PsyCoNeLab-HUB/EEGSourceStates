@@ -113,6 +113,15 @@ median 5 degrees (up to 90, 23 vertices reversed). The sources are oriented
 along these normals, so `make_anatomy` computes them as the interface does
 (identical to the shipped cortex's).
 
+The normals are taken as directions. A cortex made elsewhere may store
+normals of other lengths: stage 1 and the PSD step normalise them, with a
+warning (`run_pipeline:normals`, `psd:normals`), for the inverse and for
+the regions' sign flip (Brainstorm's dominant orientation of a region, an
+SVD of its normals, which longer normals would pull towards themselves).
+Before version 1.4.0 the sign flip used them as stored; stage 1 outputs
+made from such a cortex by an earlier version are still reused, so delete
+them to compute them again.
+
 ## 2. What a folder holds
 
 | File | |

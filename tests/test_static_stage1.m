@@ -488,6 +488,53 @@ verifyError(tc, @() get_scouts_timeseries(F, 'Desikan_Killiany_68', [], 'pca'), 
 verifyError(tc, @() get_scouts_timeseries(F, 'Desikan_Killiany_68', Cx, 'median', X), 'get_scouts_timeseries:function');
 end
 
+function test_sign_flip_takes_the_normals_as_directions(tc)
+% a cortex whose normals have other lengths (each a random length from 0.5
+% to 2; not of Brainstorm or make_anatomy) gives the same regions as the
+% same cortex with unit normals: get_scouts_timeseries normalises them
+% before Brainstorm's sign flip, whose dominant orientation (an SVD of the
+% normals) the lengths would otherwise change (checked for some regions),
+% for the operators ('mean', 'pca'), a function on the data ('max') and the
+% free orientation
+S = tc.TestData.S;
+in = fullfile(S.root, '1- EEG source connectivity', 'inputs');
+cx = load(fullfile(in, 'tess_cortex_pial_low.mat'));
+N = cx.VertNormals;
+rs = RandStream('mrg32k3a', 'Seed', 11);
+L = N .* (0.5 + 1.5 * rand(rs, size(N, 1), 1));
+A1 = struct('cortex', fullfile(tc.TestData.tmp, 'cortex_unit.mat'), 'shipped', false);
+A2 = struct('cortex', fullfile(tc.TestData.tmp, 'cortex_lengths.mat'), 'shipped', false);
+save(A1.cortex, '-struct', 'cx');
+cx.VertNormals = L;
+save(A2.cortex, '-struct', 'cx');
+Sc = get_atlas('Desikan_Killiany_68', A1);
+flips = 0;                                         % regions whose sign flip the lengths change
+for r = 1:numel(Sc)
+    v = Sc(r).Vertices; %#ok<NASGU> (used in evalc)
+    [~, a] = evalc('bst_scout_value(eye(numel(v)), ''mean'', N(v, :), 1, ''none'', 1)');
+    [~, b] = evalc('bst_scout_value(eye(numel(v)), ''mean'', L(v, :), 1, ''none'', 1)');
+    flips = flips + ~isequal(a, b);
+end
+verifyGreaterThan(tc, flips, 10);
+nc = 12;  T = 300;
+F = randn(rs, size(N, 1), nc);
+X = randn(rs, nc, T);
+Xc = X - mean(X, 2);  Cx = Xc * Xc' / T;
+for f = {'mean', 'pca'}
+    [o1, l1] = get_scouts_timeseries(F, 'Desikan_Killiany_68', Cx, f{1}, [], A1);
+    [o2, l2] = get_scouts_timeseries(F, 'Desikan_Killiany_68', Cx, f{1}, [], A2);
+    verifyEqual(tc, l2, l1);
+    verifyEqual(tc, o2, o1, 'AbsTol', 1e-12 * max(abs(o1(:))), f{1});
+end
+y1 = get_scouts_timeseries(F, 'Desikan_Killiany_68', Cx, 'max', X, A1);
+y2 = get_scouts_timeseries(F, 'Desikan_Killiany_68', Cx, 'max', X, A2);
+verifyEqual(tc, y2, y1, 'AbsTol', 1e-12 * max(abs(y1(:))), 'max');
+F3 = randn(rs, 3 * size(N, 1), nc);                % free orientation: x, y, z of each source
+o1 = get_scouts_timeseries(F3, 'Desikan_Killiany_68', Cx, 'pca', [], A1);
+o2 = get_scouts_timeseries(F3, 'Desikan_Killiany_68', Cx, 'pca', [], A2);
+verifyEqual(tc, o2, o1, 'AbsTol', 1e-12 * max(abs(o1(:))), 'free');
+end
+
 function test_scout_functions_through_stage_1(tc)
 % S.scout_function through run_pipeline on one recording: each function
 % has its own settings key, recorded in info; the stored region time

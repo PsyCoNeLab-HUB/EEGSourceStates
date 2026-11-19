@@ -7,7 +7,11 @@ function [scouts_data, labels] = get_scouts_timeseries(src_data, atlas, Cx, scou
 %   nROI x nChannels operator (scouts = operator * EEG) and avoids the
 %   whole nSources x nTimes source matrix. Brainstorm call:
 %   bst_scout_value, 'mean', normals, sign flip. The sign flip is
-%   meaningful: sources have fixed normal orientations.
+%   meaningful: sources have fixed normal orientations. The normals are
+%   taken as directions: those not of unit length (a cortex not made by
+%   Brainstorm or make_anatomy) are normalised first, as run_pipeline does
+%   for the inverse, so that their lengths do not weigh in the region's
+%   dominant orientation (Brainstorm's SVD of the normals).
 %   atlas: 'Desikan_Killiany_68', a Brainstorm scout file (Scouts with
 %   Vertices and Label) defined on the cortex, or the name of one of the
 %   cortex's atlases ('Destrieux', 'Schaefer_100_17net', ...): get_atlas.
@@ -66,6 +70,10 @@ if ~linear && ~with_data
 end
 [Scouts, C] = get_atlas(atlas, A);
 VertNormals = C.VertNormals;
+nn = vecnorm(VertNormals, 2, 2);                   % directions: normals not of unit length are normalised,
+if any(abs(nn - 1) > 1e-6)                         % as run_pipeline does for the inverse (and warns); else
+    VertNormals = VertNormals ./ nn;               % a longer normal would weigh more in the region's
+end                                                % dominant orientation (the SVD of the sign flip)
 labels = {Scouts.Label};
 if size(src_data, 1) == 3 * size(VertNormals, 1)
     if ~strcmp(scout_function, 'pca') && nargin >= 4

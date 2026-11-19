@@ -30,7 +30,8 @@ function [src, roi_labels, A, filt, vert, spread] = psd_source_signals(X, idx, s
 %              with a scout function that is not linear ('max', 'power')
 %   The cortex normals are normalised, with a warning, when they are not of
 %   unit length, as in stage 1 (run_pipeline: the leadfield of three
-%   orientations is projected on them).
+%   orientations is projected on them; get_scouts_timeseries normalises
+%   them for the regions' sign flip).
 montage = S.montages{1};
 atlas = S.atlases{1};
 S_ma = S;

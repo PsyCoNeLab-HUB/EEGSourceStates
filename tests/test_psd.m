@@ -407,11 +407,10 @@ end
 
 function test_normals_not_of_unit_length(tc)
 % a head whose cortex normals are not of unit length (the shipped ICBM152's
-% files in a head folder, every normal of length 2): psd_source_signals
-% warns and normalises them, as stage 1 does, so the region signals and
-% their point spread equal the shipped head's (the same length for every
-% normal: the sign flip, which reads the normals as stored, in stage 1
-% too, is then unchanged)
+% files in a head folder, each normal of a random length from 0.5 to 2):
+% psd_source_signals warns and normalises them, as stage 1 does, and
+% get_scouts_timeseries takes them as directions in the regions' sign flip,
+% so the region signals and their point spread equal the shipped head's
 S = tc.TestData.S;
 S.montages = {'ASA_10-05_343'};  S.atlases = {'Desikan_Killiany_68'};  S.inv = {'eloreta'};
 S.orientation = 'normal';  S.scout_function = 'mean';
@@ -424,7 +423,7 @@ for f = {'tess_head', 'tess_outerskull', 'tess_innerskull'}
     copyfile(fullfile(in, [f{1} '.mat']), folder);
 end
 cx = load(fullfile(in, 'tess_cortex_pial_low.mat'));
-cx.VertNormals = 2 * cx.VertNormals;
+cx.VertNormals = cx.VertNormals .* (0.5 + 1.5 * rand(RandStream('mrg32k3a', 'Seed', 3), size(cx.VertNormals, 1), 1));
 save(fullfile(folder, 'tess_cortex.mat'), '-struct', 'cx');
 copyfile(fullfile(in, 'channel_ASA_10-05_343_bs.mat'), fullfile(folder, 'channel_ASA_10-05_343.mat'));
 lf = fullfile(folder, 'ftLeadfield_ASA_10-05_343_normal.mat');
