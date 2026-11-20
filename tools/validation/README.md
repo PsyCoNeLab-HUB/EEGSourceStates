@@ -2,7 +2,8 @@
 
 The simulations behind the tables of `docs/validation.md`, run against the
 code of the repository they sit in (`validation_setup` puts the repository
-root and `4- Analysis/fun` at the top of the MATLAB path). Each script is a
+root and the `fun` folder of its analysis stage, `4- Analysis` or
+`3- Analysis`, at the top of the MATLAB path). Each script is a
 MATLAB function whose help says which table it reproduces, its default
 sizes (those of the documented numbers), its seeds, its run time and what
 it prints. From any folder:

@@ -118,9 +118,10 @@ normals of other lengths: stage 1 and the PSD step normalise them, with a
 warning (`run_pipeline:normals`, `psd:normals`), for the inverse and for
 the regions' sign flip (Brainstorm's dominant orientation of a region, an
 SVD of its normals, which longer normals would pull towards themselves).
-Before version 1.4.0 the sign flip used them as stored; stage 1 outputs
-made from such a cortex by an earlier version are still reused, so delete
-them to compute them again.
+Before version 1.4.0 the sign flip used them as stored, so stage 1 outputs
+made with a head of your own (`S.anatomy`) by an earlier version are
+computed again; those of the shipped head (normals of unit length) are
+reused.
 
 ## 2. What a folder holds
 

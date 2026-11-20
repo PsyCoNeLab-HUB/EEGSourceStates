@@ -258,13 +258,15 @@ S.correlation_test = 'permutation';   % its null: 'permutation', or 'wild_bootst
 % covariates, e.g. the symptoms adjusted for medication:
 %   S.covariate_sets = struct('name', 'Symptoms, dose adjusted', 'correlations', 'Symptoms', ...
 %       'covariates', {{'age', 'dose'}}, 'columns', '');   % columns: '' = all of the set, or a regexp
-% Columns absent from the table make the set skipped with a message.
+% A covariate that is not a column of the table stops the run (check_subject_table).
 S.covariate_sets = struct('name', {}, 'correlations', {}, 'covariates', {}, 'columns', {});
 % Static analyses (static_analysis.m): one connectivity matrix per recording (window mean or whole recording)
 S.static_measures = {};         % measures analysed; {} = S.state_conn (static only: every measure of S.conn)
-S.static_matrices = {};         % {} = {'window_mean'}: the mean of the windows above; 'full': each
-                                % measure over the whole recording; both: {'full', 'window_mean'}
-                                % (static only: stage 1 computes the windows for their mean, without saving them)
+S.static_matrices = {'full'};   % 'full': each measure over the whole recording ({} = the same);
+                                % 'window_mean': the mean of the windows above (biased upwards for phase
+                                % measures, and follows band power: docs/static_mode.md); both:
+                                % {'full', 'window_mean'} (static only: stage 1 then computes the windows
+                                % for their mean, without saving them)
 S.static_families = {'global'}; % feature families tested: 'global' (Strength, ClustCoeff, CPL: graph
                                 % metrics), 'networks' (mean connectivity inside each network and
                                 % between each pair, S.network_table), 'regions' (node strength of every region),

@@ -58,15 +58,17 @@ function [x, transient] = bandpass_filter(x, srate, fmin, fmax, tran)
 % -7.7 dB at 8 and 25 Hz).
 % The transition width sets the filter's length, i.e. its time resolution
 % (beta1 at 512 Hz; a 6-cycle window is 0.37 s):
-%   1 Hz (Brainstorm's default): order 1858 (3.6 s), 99% of its energy
+%   1 Hz (Brainstorm's default; S.filter_transition 'brainstorm', the
+%     default without states): order 1858 (3.6 s), 99% of its energy
 %     within 0.86 s (2.3 windows); -72 dB at 10 Hz
-%   1.25 Hz (S.filter_transition 'window', S.filter_span 2, the default):
+%   1.25 Hz (S.filter_transition 'window', S.filter_span 2, the default
+%     with states):
 %     99% within 0.69 s (1.9 windows); little output power from outside
 %     13-20 Hz
 %   3.25 Hz (EEGLAB's rule, 25% of the lower edge, 'eeglab'): order 572
 %     (1.1 s), 99% within 0.34 s (one window); -38 dB at 10 Hz, -11 dB at
 %     11 Hz; much of the output power from outside 13-20 Hz (alpha)
-%   (every band: docs/settings.md, the table of the filters)
+%   (every band: the table of the filters in the docs)
 [x, FiltSpec] = bst_bandpass_hfilter(x, srate, fmin, fmax, 1, 0, [], tran, 'bst-hfilter-2019');
 b = FiltSpec.b(:);                                % half-length with 99.9% of the energy
 h = b(floor(numel(b) / 2) + 1:end) .^ 2;

@@ -90,7 +90,7 @@ try
 catch err
     fprintf(2, '%s failed:\n%s\n', sub, err.getReport('extended', 'hyperlinks', 'off'));
     qc.status = "failed";
-    qc.message = string(err.message);
+    qc.message = regexprep(string(err.message), '\s*[\r\n]+\s*', ' | ');   % one line in stage1_summary.csv
     if isfield(S, 'stop_on_error') && S.stop_on_error, rethrow(err); end
 end
 end
@@ -238,6 +238,20 @@ for m = 1:numel(S.montages)
                 'or a CSV label,x,y,z in metres on the ICBM152 head; its leadfield is computed once (docs/settings.md, Caps)'], ...
                 sub, numel(labels), montage, S.min_channels, strjoin(eeg.label, ', '), ...
                 fullfile(S.toolboxes, 'brainstorm3', 'defaults', 'eeg', 'ICBM152'));
+        end
+        % labels of another cap system (BioSemi A1..H32, EGI E1..E256,
+        % numbered channels) left out in larger number than the channels
+        % matched: the matches are coincidences (a BioSemi 256-channel cap
+        % has F1-F10, C1-C6, A1 and A2 at other places than their 10-20
+        % namesakes), and the positions would be wrong
+        other = rep.left_out(~cellfun(@isempty, regexpi(cellstr(rep.left_out), ...
+            '^(eeg)?[\s_-]*([a-h]\d{1,2}|e\d{1,3}|ch[\s_-]*\d{1,3}|\d{1,3})$', 'once')));
+        if isempty(S.channel_subset) && numel(other) > numel(labels)
+            error('run_pipeline:cap_labels', ['%s: %d of its channels have labels of another cap system (%s, ...) ' ...
+                'and only %d match montage %s by name (%s), probably by coincidence: their positions would be ' ...
+                'wrong. Set S.montages to the cap''s own channel file (docs/settings.md, Caps), or S.channel_subset ' ...
+                'to the matched channels if they are right'], sub, numel(other), strjoin(other(1:min(4, end)), ', '), ...
+                numel(labels), montage, strjoin(labels(1:min(8, end)), ', '));
         end
         % outside what the pipeline was validated on (60-61 cleaned channels,
         % no channel far noisier than the others): a warning
@@ -470,14 +484,17 @@ end
 
 
 function tf = same_key(file, keys, input_key)
-% true when FILE exists and was made from the same recording with the same
-% settings (one of keys: the current key or that of equivalent code)
+% true when FILE exists, was made from the same recording with the same
+% settings (one of keys: the current key or that of equivalent code), and
+% its recording finished (info.qc, added once every band is saved: an
+% output of a run that stopped after saving it is computed again, as
+% stage1_outputs leaves it out)
 tf = false;
 if ~isfile(file), return; end
 try
     w = load(file, 'info');
     tf = isfield(w.info, 'settings_key') && any(strcmp(w.info.settings_key, keys)) && ...
-        isfield(w.info, 'input_key') && strcmp(w.info.input_key, input_key);
+        isfield(w.info, 'input_key') && strcmp(w.info.input_key, input_key) && isfield(w.info, 'qc');
 catch
 end
 end

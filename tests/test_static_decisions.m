@@ -6,10 +6,11 @@ function tests = test_static_decisions
 %   over families (family_adjust), the Benjamini-Hochberg q of the NBS
 %   components over a run (nbs_run_q), the families counted before the
 %   tests (family_units, set_scales), the spin permutations, the coding and
-%   choice of covariates (covariate_matrix, usable_covariates) and the NBS
-%   component size 'intensity'. The last test runs stage 1 and the
-%   statistics of the default static configuration (the window mean, the
-%   four feature families) on simulated recordings (minutes).
+%   choice of covariates (covariate_matrix, usable_covariates), the NBS
+%   component size 'intensity' and the Benjamini-Hochberg q (fdr_bh). The
+%   last test runs stage 1 and the statistics of the window-mean static
+%   configuration (the four feature families) on simulated recordings
+%   (minutes).
 tests = functiontests(localfunctions);
 end
 
@@ -29,6 +30,19 @@ if isfolder(tc.TestData.out), rmdir(tc.TestData.out, 's'); end
 end
 
 %% Adjustment over families (family_adjust)
+function test_fdr_bh_equals_mafdr(tc)
+% fdr_bh against MATLAB's Benjamini-Hochberg (mafdr, Bioinformatics Toolbox)
+assumeNotEmpty(tc, which('mafdr'), 'Bioinformatics Toolbox not installed');
+rs = RandStream('mrg32k3a', 'Seed', 5);
+p = [rand(rs, 200, 1) .^ 3; 0.01; 0.01; 1];            % small p, ties and a 1
+verifyEqual(tc, fdr_bh(p), mafdr(p, 'BHFDR', true), 'AbsTol', 1e-14);
+pn = p;  pn([3 50]) = NaN;
+q = fdr_bh(pn);
+verifyTrue(tc, all(isnan(q([3 50]))));
+ok = ~isnan(pn);
+verifyEqual(tc, q(ok), mafdr(pn(ok), 'BHFDR', true), 'AbsTol', 1e-14);
+end
+
 function test_family_adjust_selection_and_p_bb(tc)
 % five families as run_statistics passes them (one table per feature
 % family and kind; a family is tag | feature family | comparison or
@@ -624,11 +638,12 @@ verifyEqual(tc, height(E), n * (n - 1) / 2);
 verifyEqual(tc, [E.region_a(1), E.region_b(1)], ["R5", "R2"]);   % sorted by |z|: the planted edge first
 end
 
-%% The default static configuration, end to end
-function test_default_static_configuration_end_to_end(tc)
+%% The window-mean static configuration, end to end
+function test_window_mean_static_configuration_end_to_end(tc)
 % S.dynamic = false with the window mean (S.static_matrices =
-% {'window_mean'}) and the four feature families, as a static template
-% has them: stage 1 (run_all) and the statistics (run_statistics) on 4 + 4
+% {'window_mean'}, the default until 1.4.0) and the four feature families
+% (the whole recording, the default, is run end to end by
+% test_static_integration with both): stage 1 (run_all) and the statistics (run_statistics) on 4 + 4
 % simulated recordings of 60 s (static_test_recordings), wPLI only, few
 % permutations. Every family (static_GT_window_mean,
 % static_networks_window_mean, static_regions_window_mean, static_power,

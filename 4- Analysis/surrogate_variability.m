@@ -18,7 +18,8 @@ function [G, C] = surrogate_variability(S, inv, band, tag)
 %   S.surrogate_variability_n surrogates (5 by default; their mean SD
 %   below). Per recording (surrogate_variability.csv):
 %     mean_conn, sd_conn, cv_conn   the windows' mean connectivity of
-%                  S.state_conn (stage 1's cmats): mean, SD and SD / |mean|
+%                  S.state_conn (stage 1's cmats): mean, SD and 100 x SD / |mean|
+%                  (percent, as in state_free_features.csv)
 %     mean_conn_surrogate, sd_conn_surrogate, cv_conn_surrogate
 %                  the same in the surrogates: the sampling variability the
 %                  recording's spectra and static coupling imply
@@ -97,6 +98,8 @@ P = table(string(ids(:)), [R.n_windows]', 'VariableNames', {'id', 'n_windows'});
 for f = ["mean_conn", "sd_conn", "cv_conn", "mean_conn_surrogate", "sd_conn_surrogate", "cv_conn_surrogate"]
     P.(f) = [R.(f)]';
 end
+P.cv_conn = 100 * P.cv_conn;                          % percent, as cv_conn of state_free_features.csv
+P.cv_conn_surrogate = 100 * P.cv_conn_surrogate;      % (the cached values are fractions)
 P.sd_ratio = P.sd_conn ./ P.sd_conn_surrogate;
 out = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 if ~isfolder(out), mkdir(out); end

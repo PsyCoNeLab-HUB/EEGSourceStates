@@ -23,10 +23,13 @@ function [scouts_data, labels] = get_scouts_timeseries(src_data, atlas, Cx, scou
 %   per source (3 x 15,002 rows, x/y/z of each source) and Cx is the
 %   channel covariance of the recording (broadband, average reference). Each
 %   region is then the first principal component of its sources' three
-%   orientations (the weights w maximise w' F C F' w, F the region's
-%   filters), with the sign that makes the weights point along the cortical
-%   normals on average, so that the sign convention matches the normal
-%   orientation's; the operator is still one row per region.
+%   orientations (Brainstorm's 'pca2023' as scout and xyz function at once:
+%   the weights w, of norm 1/sqrt(number of sources), are along the
+%   leading eigenvector of F C F', F the region's filters; scaled as the
+%   normal orientation's 'pca' and 'mean', so that a region's power does not
+%   grow with its size), with the sign that makes the weights point along
+%   the cortical normals on average, so that the sign convention matches
+%   the normal orientation's; the operator is still one row per region.
 %
 %   scout_function (S.scout_function; default 'mean'), Brainstorm's scout
 %   functions (bst_scout_value, sign flip on), sources along the normal:
@@ -85,8 +88,13 @@ if size(src_data, 1) == 3 * size(VertNormals, 1)
         v = Scouts(i).Vertices(:)';
         rows = reshape(3 * v + (-2:0)', 1, []);      % x, y, z of each vertex
         F = src_data(rows, :);
-        M = F * Cx * F';
-        [w, ~] = eigs((M + M') / 2, 1);
+        % Brainstorm's PCA over the vertices and orientations at once
+        % (scout and xyz function 'pca2023'): the first eigenvector of the
+        % sources' covariance, scaled by 1/sqrt(vertices), so that the
+        % region's power does not grow with its size, as with normal
+        % orientation
+        Covar = F * Cx * F';
+        [~, ~, w] = evalc('bst_scout_value([], ''pca2023'', [], 3, ''pca2023'', 0, '''', Covar)');
         nrm = VertNormals(v, :)';
         if sum(w .* nrm(:)) < 0, w = -w; end      % along the normals on average
         scouts_data(i, :) = w' * F;

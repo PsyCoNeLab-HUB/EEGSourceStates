@@ -96,6 +96,8 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
   2016; specparam, Donoghue et al. 2020.
 - Data rank (`connectivity.signal_rank`): the rule of MNE-Python,
   Gramfort et al. 2013.
+- Discontinuous EDF+ and BDF+ files (EDF+D, BDF+D: stage 1 stops on
+  them): the header field of Kemp & Olivan 2003.
 
 **Stage 2, power spectra**
 - Aperiodic and periodic components (specparam): Donoghue et al. 2020.
@@ -122,7 +124,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
   2017; Bréchet et al. 2019; split-half stability by the adjusted Rand
   index, Hubert & Arabie 1985.
 - Clusters or a continuum (`continuum_test`): the logic of SigClust, Liu
-  et al. 2008.
+  et al. 2008; the covariance of its null, Huang et al. 2015.
 - Phase-randomised surrogates: Prichard & Theiler 1994 (implementation of
   ROInets, Colclough et al. 2015).
 - Sequence features of the states (`sequence_measures.m`): the
@@ -213,8 +215,10 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Hedges LV (1981). Distribution theory for Glass's estimator of effect size and related estimators. *J Educ Stat* 6:107–128. <https://doi.org/10.3102/10769986006002107>
 - Hipp JF, Hawellek DJ, Corbetta M, Siegel M, Engel AK (2012). Large-scale cortical correlation structure of spontaneous oscillatory activity. *Nat Neurosci* 15:884–890. <https://doi.org/10.1038/nn.3101>
 - Hodges JL, Lehmann EL (1963). Estimates of location based on rank tests. *Ann Math Stat* 34:598–611. <https://doi.org/10.1214/aoms/1177704172>
+- Huang H, Liu Y, Yuan M, Marron JS (2015). Statistical significance of clustering using soft thresholding. *J Comput Graph Stat* 24:975–993. <https://doi.org/10.1080/10618600.2014.948179>
 - Hubert L, Arabie P (1985). Comparing partitions. *J Classif* 2:193–218. <https://doi.org/10.1007/BF01908075>
 - José-García A, Gómez-Flores W (2023). CVIK: a Matlab-based cluster validity index toolbox for automatic data clustering. *SoftwareX* 22:101359. <https://doi.org/10.1016/j.softx.2023.101359>
+- Kemp B, Olivan J (2003). European data format 'plus' (EDF+), an EDF alike standard format for the exchange of physiological data. *Clin Neurophysiol* 114:1755–1761. <https://doi.org/10.1016/S1388-2457(03)00123-8>
 - Khambhati AN, Mattar MG, Wymbs NF, Grafton ST, Bassett DS (2018). Beyond modularity: fine-scale mechanisms and rules for brain network reconfiguration. *NeuroImage* 166:385–399. <https://doi.org/10.1016/j.neuroimage.2017.11.015>
 - Kullback S, Kupperman M, Ku HH (1962). Tests for contingency tables and Markov chains. *Technometrics* 4:573–608. <https://doi.org/10.1080/00401706.1962.10490041>
 - Kybic J, Clerc M, Abboud T, Faugeras O, Keriven R, Papadopoulo T (2005). A common formalism for the integral formulations of the forward EEG problem. *IEEE Trans Med Imaging* 24:12–28. <https://doi.org/10.1109/TMI.2004.837363>

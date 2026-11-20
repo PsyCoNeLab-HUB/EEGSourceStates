@@ -67,6 +67,7 @@ function eeg = get_eeg_data(file, S, montage_labels)
 if nargin < 3, montage_labels = {}; end
 if ~isfield(S, 'bad_events'), S.bad_events = {'bad*'}; end
 fmt = ft_filetype(file);
+discontinuous_edf(file);
 hdr = ft_read_header(file);
 fs0 = hdr.Fs;
 if ~isempty(S.srate) && abs(fs0 - S.srate) > 1e-6
@@ -318,5 +319,17 @@ for i = 1:numel(txt)
     if k >= 1 && k <= nc && numel(f) >= 4 && ~isempty(strtrim(f{4}))
         unit{k} = strtrim(f{4});
     end
+end
+end
+
+function discontinuous_edf(file)
+% EDF+D and BDF+D files (edf_discontinuous: data records with gaps between
+% them) are read by FieldTrip as one continuous signal, so filters and
+% windows would run across the gaps: the run stops
+kind = edf_discontinuous(file);
+if ~isempty(kind)
+    error('get_eeg_data:discontinuous', ['%s is %s (discontinuous: gaps between its data records), which is read ' ...
+        'as one continuous signal: export it as continuous data with each gap marked by a boundary event ' ...
+        '(EEGLAB .set), or as one file per continuous stretch'], file, kind);
 end
 end

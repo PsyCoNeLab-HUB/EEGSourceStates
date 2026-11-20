@@ -44,7 +44,7 @@ if strcmp(which_static, 'window_mean') && ~S.dynamic && ...
     error('load_static:which', ['A static-only run (S.dynamic = false) has windows only when ' ...
         'S.static_matrices includes ''window_mean'' (stage 1 computes them then)']);
 end
-[subs, ids, group, files] = stage1_outputs(S, inv, band, 'static');   % checked: same settings, code, inputs
+[subs, ids, group, files, keys] = stage1_outputs(S, inv, band, 'static');   % checked: same settings, code, inputs
 for i = 1:numel(files)
     [folder, name] = fileparts(files{i});
     if ~startsWith(name, 'static_'), name = ['static_' name]; end   % the static file of cmats_*.mat
@@ -53,6 +53,14 @@ end
 n = numel(files);
 for i = 1:n
     w = load(files{i});
+    % with the states, the static file is checked through its cmats_*.mat:
+    % both must come from the same run of stage 1 (an older static file
+    % next to newer windows would hold other matrices)
+    if ~isfield(w, 'info') || ~isfield(w.info, 'settings_key') || ~isfield(w.info, 'input_key') || ...
+            ~strcmp([w.info.settings_key ':' w.info.input_key], keys{i})
+        error('load_static:stale', ['%s was not made by the run of stage 1 that made the other outputs of ' ...
+            'this recording and band: run stage 1 again for it (S.replace_outputs = true)'], files{i});
+    end
     if strcmp(which_static, 'full')
         M = w.static_full_cmats;
         H = w.static_halves;

@@ -21,6 +21,10 @@ function P = state_network_contrast(S, inv, band, tag)
 %     BNS_network_blocks_<assignment>_<tag>.png  z of every block and state
 %     state_contrasts_<tag>.mat         the recordings' contrasts (reused while
 %                                       the stage 3 run and min_windows are the same)
+%   The states were made from these windows, so the edge t values are
+%   large by construction (k-means on noise alone gives large ones): only
+%   the comparison of the blocks with random and rotated labels is a test,
+%   of whether the edges that define a state gather in a network.
 %   node_strength_RSN asks a different question: whether a network is
 %   strongly connected in the state's mean connectivity, which is mostly
 %   the pattern common to all states. This function asks what changes
@@ -96,7 +100,10 @@ if ~spin, qcol = 'q_random'; zcol = 'z_random'; nul = 'random labels (no spin te
 fid = fopen(file, 'w');
 fprintf(fid, ['Networks and pairs of networks whose connectivity changes in each state, tested over ' ...
     'recordings against %s; q < %.2f.\nboot_top: share of resampled sets of recordings in which the block ' ...
-    'is the state''s strongest increase.\n'], nul, alpha);
+    'is the state''s strongest increase.\nThe states were made from these windows, so their edges differ ' ...
+    'between states by construction: the edge t values (state_contrast_*.mat) are large even without states. ' ...
+    'The test asks only whether the edges that define a state gather in a network more than labels ' ...
+    'that keep the networks'' sizes (and, rotated, their layout) give.\n'], nul, alpha);
 for a = unique(P.assignment)'
     fprintf(fid, '\n== %s\n', a);
     Pa = P(P.assignment == a, :);

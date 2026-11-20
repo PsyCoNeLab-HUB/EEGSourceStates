@@ -156,7 +156,8 @@ function test_defaults_and_workers(tc)
 S = tc.TestData.S;
 S = rmfield(S, intersect(fieldnames(S), {'seed', 'save_scouts', 'static_families'}));
 verifyEqual(tc, check_settings(S).seed, 20261015);
-verifyEqual(tc, check_settings(setfield(S, 'static_matrices', {})).static_matrices, {'window_mean'});   % the default
+verifyEqual(tc, check_settings(setfield(S, 'static_matrices', {})).static_matrices, {'full'});   % the default
+verifyEqual(tc, pipeline_settings().static_matrices, {'full'});   % the template's
 S.dynamic = false;
 C = check_settings(S);
 verifyFalse(tc, C.save_scouts);
@@ -246,6 +247,16 @@ T = S;  T.minTime = 3;                                  % set, but not used with
 verifyWarning(tc, @() check_settings(T), 'check_settings:not_used');
 T = S;  T.state_conn = 'wpli';  T.minTime_dwpli = 2;    % set, but the states are of wPLI
 verifyWarning(tc, @() check_settings(T), 'check_settings:not_used');
+% no smoothing of the other measures' states either: tested once, as 'raw'
+T = S;  T.state_conn = 'wpli';  T.minTime = 0;
+Q = verifyWarning(tc, @() check_settings(T), 'check_settings:smoothing');
+verifyEqual(tc, Q.label_sets, {'raw'});
+T = S;  T.state_conn = 'wpli';  T.minTime_s = 0;
+Q = verifyWarning(tc, @() check_settings(T), 'check_settings:smoothing');
+verifyEqual(tc, Q.label_sets, {'raw'});
+T = S;  T.state_conn = 'wpli';  T.minTime = 0;  T.minTime_s = 1;   % the seconds rule smooths
+w = warning('off', 'all');  Q = check_settings(T);  warning(w);
+verifyEqual(tc, Q.label_sets, {'raw', 'smoothed'});
 T = S;  T.minTime_dwpli = -1;
 verifyError(tc, @() check_settings(T), ?MException);
 T = S;  T.minTime_dwpli = 2;                            % smoothed: both label sets, another run folder

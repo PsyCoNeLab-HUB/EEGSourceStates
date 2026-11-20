@@ -1,5 +1,5 @@
 function [ftHeadmodel, ftLeadfield] = get_ftHeadmodel_and_ftLeadfield(montage, atlas, S, A)
-%GET_FTHEADMODEL_AND_FTLEADFIELD Head model and leadfield (FieldTrip format), cached in inputs/.
+%GET_FTHEADMODEL_AND_FTLEADFIELD Head model and leadfield (FieldTrip format), cached (inputs/; a cap file's with the results).
 %   [ftHeadmodel, ftLeadfield] = get_ftHeadmodel_and_ftLeadfield(montage, atlas, S)
 %   Loads the cached leadfield of the montage, or computes it (BEM of the
 %   ICBM152 head: scalp, outer and inner skull,
@@ -10,14 +10,16 @@ function [ftHeadmodel, ftLeadfield] = get_ftHeadmodel_and_ftLeadfield(montage, a
 %                      electrode positions, average-referenced
 %     'ASA_10-05_343'  ftLeadfield_ASA_10-05_343_normal.mat: 343 standard
 %                      positions, normal orientation only (single, 20 MB)
-%     a channel file   ftLeadfield_<file name>_normal.mat, computed the
-%                      first time (see below), and again when the file's
-%                      labels or positions change
+%     a channel file   ftLeadfield_<file name>_<content>_normal.mat in
+%                      <S.results>/Connectivity/leadfields/ (cap_leadfield_file:
+%                      named by the file's content, so another cap of the
+%                      same name or an edited cap gets its own file),
+%                      computed the first time (see below)
 %   ftLeadfield.leadfield{i} is nChannels x 3 (x, y, z) or, for the normal
 %   files, nChannels x 1 (dipole along the cortical normal, ftLeadfield.ori
 %   = 'normal'); get_inverse_solution handles both. With S.orientation =
 %   'free', a cap given as a file gets its three-orientation leadfield
-%   (G_free, computed with it; an older file without one is recomputed);
+%   (G_free) in a file of its own, ftLeadfield_<file name>_<content>_free.mat;
 %   the ASA_10-05_343 file has the normal orientation only. The average reference
 %   is applied in run_pipeline to the channels actually used.
 %   Computing a leadfield needs OpenMEEG: FieldTrip's 'openmeeg' method
@@ -56,33 +58,13 @@ switch montage
             error('get_ftHeadmodel_and_ftLeadfield:montage', 'No inputs defined for montage %s', montage);
         end
         file_channel = montage;
-        [~, name] = fileparts(montage);
-        file_leadfield = fullfile(in, ['ftLeadfield_' matlab.lang.makeValidName(name) '_normal.mat']);
+        file_leadfield = cap_leadfield_file(montage, free, S);    % never written again once complete
 end
 file_headmodel = fullfile(in, 'ftHeadmodel_EEGLab_61.mat');     % same BEM for every montage
 ftHeadmodel = [];                     % not needed: ft_sourceanalysis uses the precomputed leadfield
 
-if isfile(file_leadfield) && ~any(strcmp(montage, {'EEGLAB_61', 'ASA_10-05_343'}))
-    % a cap given as a file: recompute when its labels or positions changed
-    % since the leadfield was made (the file name alone would not tell)
-    w = whos('-file', file_leadfield);
-    elec = BS_to_ft_channels(file_channel, []);
-    stale = true;
-    if ismember('elec_pos', {w.name})
-        L = load(file_leadfield, 'labels', 'elec_pos');
-        stale = ~isequal(lower(cellstr(L.labels(:))), lower(elec.label(:))) || ...
-            ~isequal(size(L.elec_pos), size(elec.chanpos)) || max(abs(L.elec_pos(:) - elec.chanpos(:))) > 1e-6;
-    end
-    if free && ~stale && ~ismember('G_free', {w.name})
-        fprintf('%s: no three-orientation leadfield (S.orientation = ''free''): recomputed\n', file_leadfield);
-        stale = true;
-    end
-    if stale                                        % replaced when the new one is complete (compute_leadfield)
-        fprintf('%s: electrode labels or positions changed, leadfield recomputed\n', file_channel);
-        compute_leadfield(file_channel, file_leadfield, file_headmodel, A, S);
-    end
-end
 if ~isfile(file_leadfield)
+    if ~isfolder(fileparts(file_leadfield)), mkdir(fileparts(file_leadfield)); end
     compute_leadfield(file_channel, file_leadfield, file_headmodel, A, S);
 end
 ftLeadfield = load_leadfield(file_leadfield, free);

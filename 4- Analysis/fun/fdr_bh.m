@@ -4,7 +4,8 @@ function q = fdr_bh(p)
 %   sorted, m the number of p that are not NaN (Benjamini & Hochberg 1995).
 %   The same as MATLAB's mafdr(p, 'BHFDR', true) (Bioinformatics Toolbox,
 %   not needed here) and R's p.adjust(p, 'BH') on the p that are not NaN;
-%   The tests check it against mafdr when that toolbox is present.
+%   the tests check it against mafdr when that toolbox is present
+%   (tests/test_static_decisions.m).
 q = nan(size(p));
 ok = ~isnan(p);
 pv = p(ok);

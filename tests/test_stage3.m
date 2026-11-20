@@ -1,5 +1,5 @@
 function tests = test_stage3
-%TEST_STAGE2 Tests of stage 3 (brain network states and their features).
+%TEST_STAGE3 Tests of stage 3 (brain network states and their features).
 %   From the pipeline folder:  results = runtests('tests');  table(results)
 tests = functiontests(localfunctions);
 end
@@ -338,7 +338,9 @@ sm = MicroSmoothConn({W}, Mm, 'reject segments', struct('minTime', 0, 'method', 
 delete(f);
 verifyEqual(tc, ind{1}(:), L(:));
 verifyEqual(tc, sm{1}(:), L(:));                                      % no smoothing: the same labels
+rng(11, 'twister');  g = rng;
 Res = run_clustering_by_k(X, 3:4, M, opts, 2, false);
+verifyEqual(tc, rng, g);                                              % the caller's generator restored
 rng(2 + 3, 'twister');
 R3 = M.fit(X, 3, opts);
 verifyEqual(tc, Res.L_all{1}, R3.L_all{1});
@@ -686,4 +688,56 @@ S.continuum_test.n_null = 0;                                       % no continuu
 verifyEqual(tc, stage3_memory(S, W, E, subs, 'eloreta').need, M.surrogate);
 S.continuum_test.n_null = 19;  S.parallel = true;  S.max_workers = 3;   % 3 workers, 2 kinds each
 verifyEqual(tc, stage3_memory(S, W, E, subs, 'eloreta').continuum, 3 * 8 * E ^ 2 + 3 * 2 * 8 * E ^ 2);
+end
+
+function test_state_checks_in_one_row(tc)
+% stage 3's checks of the states in one row (state_checks): Cramer's V of
+% recording x state equal to its definition, the share of recordings
+% sitting in one state, the failed checks named, a warning for each new
+% one (surrogates, k at the largest of S.NCs, states that follow the
+% recordings), and checks that were not run left empty
+S = tc.TestData.S;
+S.k_fixed = [];
+r = struct();
+r.evalCrit = struct('optClu', 3, 'stability', table((3:5)', [0.9; 0.8; 0.7], 'VariableNames', {'K', 'stability'}));
+r.null_test = table(["mean_fit"; "CH"], ["test"; "descriptive"], [0.5; 10], [0.45; 9], [0.01; 1], ...
+    [5; 1], [0.05; NaN], [0.05; 1], [0.09; NaN], [19; 19], 'VariableNames', ...
+    {'criterion', 'role', 'real', 'surrogate_mean', 'surrogate_sd', 'z', 'p', 'excess', 'relative_excess', 'n_surrogates'});
+r.continuum_test = table([3; 3; 3], ["gain"; "gain"; "stability"], ["recording"; "pooled"; "recording"], ...
+    [0.2; 0.2; 0.9], [0.1; 0.15; 0.5], 'VariableNames', {'k', 'measure', 'null', 'real', 'null_max'});
+rng(4);
+r.sub_trials = [100; 100; 100; 100];
+r.labels = randi(3, 1, 400);                                  % no dependence on the recording
+r.anticorrelated_windows = 0.01;
+T = verifyWarningFree(tc, @() state_checks(S, r, 3:7, 'stability', 'x'));
+verifyEqual(tc, T.failed, "");
+rec = repelem((1:4)', 100);
+O = accumarray([rec, r.labels(:)], 1);
+E = sum(O, 2) * sum(O, 1) / 400;
+verifyEqual(tc, T.recording_V, sqrt(sum((O - E) .^ 2 ./ E, 'all') / (400 * 2)), 'AbsTol', 1e-12);
+verifyEqual(tc, [T.stable, T.above_surrogates, T.clusters], ["true", "true", "true"]);
+verifyEqual(tc, T.continuum_margin, 0.05, 'AbsTol', 1e-12);
+% surrogates not exceeded, k the largest tried, recordings in their own states
+r2 = r;
+r2.null_test.p(1) = 0.3;
+r2.evalCrit.optClu = 5;
+r2.labels = [ones(1, 95), 2 * ones(1, 5), 2 * ones(1, 100), 3 * ones(1, 100), randi(3, 1, 100)];
+w = warning('off', 'all');  c = onCleanup(@() warning(w));
+T2 = state_checks(S, r2, 3:5, 'stability', 'x');
+clear c
+verifyEqual(tc, T2.recordings_one_state, 0.75);
+verifyGreaterThan(tc, T2.recording_V, 0.5);
+verifyEqual(tc, T2.failed, "not above surrogates; k at the largest of S.NCs; states follow the recordings");
+verifyWarning(tc, @() state_checks(S, r2, 3:5, 'stability', 'x'), 'stage3:null');
+r3 = r;  r3.evalCrit.optClu = 5;
+verifyWarning(tc, @() state_checks(S, r3, 3:5, 'stability', 'x'), 'stage3:k_max');
+S3 = S;  S3.k_fixed = 5;                                      % fixed by the user: not the rule's choice
+verifyFalse(tc, state_checks(S3, r3, 3:5, 'S.k_fixed', 'x').k_at_grid_max);
+r4 = r;  r4.labels = r2.labels;
+verifyWarning(tc, @() state_checks(S, r4, 3:7, 'stability', 'x'), 'stage3:recordings');
+% checks not run: empty, not failed
+r5 = r;  r5.null_test = table();  r5.continuum_test = table();  r5.evalCrit = rmfield(r.evalCrit, 'stability');
+T5 = state_checks(S, r5, 3:7, 'median_vote', 'x');
+verifyTrue(tc, ismissing(T5.above_surrogates) && ismissing(T5.clusters) && ismissing(T5.stable) && isnan(T5.stability));
+verifyEqual(tc, T5.failed, "");
 end

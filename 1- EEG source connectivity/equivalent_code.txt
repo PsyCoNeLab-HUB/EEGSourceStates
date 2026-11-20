@@ -9,6 +9,11 @@
 % and after the change). Any later change of the stage 1 code changes
 % <current>, so the rows no longer apply: list the earlier codes again
 % for the new one when that change also leaves the outputs unchanged.
+% A row whose note says "when the cortex normals are of unit length" holds
+% for the shipped ICBM152 head only (S.anatomy empty); with another head the
+% outputs are computed again (settings_key). A row whose note says "with
+% normal orientation" holds for S.orientation = 'normal' only: outputs of
+% S.orientation = 'free' are computed again.
 18548faece5c4b386ac91251c23a2054 efa3c26e12d566ff6ac91251c23a2054 earlier code with the same outputs for the same settings (comments, and the text of one IAF flag)
 18548faece5c4b386ac91251c23a2054 db9863b6c11b4f606ac91251c23a2054 earlier code with the same outputs for the same settings
 18548faece5c4b386ac91251c23a2054 fe1b573d0b9b16206ac91251c23a2054 earlier code with the same outputs for the same settings
@@ -95,3 +100,27 @@ fd8b7d06ccd1cac69b23eee08f69d094 537770582e0b12f9fe30238733748cb0 earlier code w
 fd8b7d06ccd1cac69b23eee08f69d094 052ace853bfbba31fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length
 fd8b7d06ccd1cac69b23eee08f69d094 de06957a5633c2f3fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length
 fd8b7d06ccd1cac69b23eee08f69d094 d8462ee578626644fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length
+0a5362638192fb17257a425dad48ed62 fd8b7d06ccd1cac69b23eee08f69d094 earlier code with the same outputs for the same settings with normal orientation (free orientation: each region's three orientations combined with Brainstorm's scale; a recording whose labels are mostly of another cap system, or an EDF+D/BDF+D file, stops; a cap file's leadfield kept with the results; the wMNE helpers written here, the same to the bit)
+0a5362638192fb17257a425dad48ed62 bef561595817de149b23eee08f69d094 earlier code with the same outputs for the same settings (the stage-1 summary's group counts and the look-up of the shipped head once per recording), with normal orientation
+0a5362638192fb17257a425dad48ed62 9178d418da6b9bbf9b23eee08f69d094 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 18548faece5c4b386ac91251c23a2054 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 efa3c26e12d566ff6ac91251c23a2054 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 db9863b6c11b4f606ac91251c23a2054 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 fe1b573d0b9b16206ac91251c23a2054 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 363b6e9b5db7df2b6ac91251c23a2054 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 170f891402b4f8a368a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 c7c7f790e7799b6f68a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 526a3b218578506468a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 db35d9f5e8c27de868a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 b9201dc46f17cb3268a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 63deed457177b58268a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 8aeca20eb308a25068a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 70ccf6f047bd38d268a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 0b911ce07dacfb2868a68b1997cb81f5 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 dc2a8b1f4dc67856bd13d00d1bd1e858 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 d16e0983083fb0bcbd13d00d1bd1e858 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 1f6583f2a56ea63fbd13d00d1bd1e858 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 537770582e0b12f9fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 052ace853bfbba31fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 de06957a5633c2f3fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation
+0a5362638192fb17257a425dad48ed62 d8462ee578626644fe30238733748cb0 earlier code with the same outputs for the same settings when the cortex normals are of unit length, with normal orientation

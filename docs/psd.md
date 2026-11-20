@@ -216,10 +216,12 @@ alpha power for alpha power leaves nothing to interpret).
 always with the regions). A region's signal is the sign-flipped mean of
 its sources (stage 1's scout function `'mean'`): sources whose activity is
 out of phase cancel in it, and its power is at most the mean of its
-sources' power (Cauchy-Schwarz; equal when they act together). This
-bound holds for the scout function `'mean'` only: with another
-(`S.scout_function = 'pca'`, ...) the region's signal is not a mean of
-its sources, and the ratio below can exceed 1.
+sources' power (Cauchy-Schwarz; equal when they act together). The
+bound holds for the scout functions `'mean'` and `'pca'`, whose weights
+have a norm of at most 1/√n for n sources (Brainstorm's PCA is scaled by
+1/√n, with the free orientation too); with `'max'`, `'power'` or `'rms'`
+the region's signal is no weighted sum of its sources, and the ratio
+below can exceed 1.
 `region_power_check.csv` gives, per inverse, region and band, the ratio of
 the two band powers over the recordings (`ratio_median`, `ratio_q1`,
 `ratio_q3`), their correlation over the recordings for the absolute,
@@ -322,6 +324,20 @@ with a message, and steps 1 to 5 are unchanged.
 - `absolute` power depends on the 1/f background too: a change of the
   exponent or offset moves every band. `periodic` is the part above the
   background.
+- At the regions, `absolute` power and the aperiodic offset are on one
+  scale only when every recording has the same inverse operator: the
+  shipped head (or one head for all), the same channels, and eLORETA or
+  wMNE, whose filters depend on the leadfield alone. With individual
+  heads (`S.anatomy_individual`) each head's leadfield gain (head size,
+  skull and CSF thickness, electrode-to-cortex distance) rescales its
+  filters: a leadfield c times larger gives source power 1/c² times
+  smaller for the same scalp data. LCMV's filters follow each recording's
+  covariance, and a recording with fewer channels (flat channels left
+  out) has other filters and another average reference. A group
+  difference in absolute regional power or in the offset can then come
+  from the operators; the log warns (`psd:absolute_scale`). Relative and
+  periodic power, the exponent and the alpha frequency do not depend on
+  the scale.
 - `periodic` power in the first hertz or two of the fit range depends on
   where the fit starts: the aperiodic fit ('fixed', no knee) is least
   constrained at its edge, and the data are often high-pass filtered not

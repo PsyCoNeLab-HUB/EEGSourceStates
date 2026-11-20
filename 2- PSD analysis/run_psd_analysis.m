@@ -139,6 +139,7 @@ t0 = tic;
 failures = strings(0, 2);                           % what, message (failures.csv)
 stop = isfield(S, 'stop_on_error') && S.stop_on_error;
 [R, stems] = psd_spectra(S);
+absolute_scale_note(S, o, R);                       % absolute source power: one scale for everyone?
 L = assemble(S, R, stems);
 counts = write_values(S, L, R, stems, out);         % (recordings without an IAF per group)
 stats = struct('families', table(), 'summary', table(), 'clusters', table(), 'res', struct([]));
@@ -529,4 +530,38 @@ end
 function w = unit_word(level)
 w = 'channels';
 if strcmp(level, 'source'), w = 'regions'; end
+end
+
+function absolute_scale_note(S, o, R)
+% absolute source power and the aperiodic offset are on one scale only
+% when the recordings share one inverse operator: one head, the same
+% channels, and eLORETA or wMNE, whose filters depend on the leadfield
+% only. A leadfield c times larger gives source power 1/c^2 times smaller
+% for the same scalp data. Relative and periodic power, the exponent and
+% the alpha frequency are scale-free
+if ~ismember('source', o.levels) || ~any(ismember({'absolute', 'aperiodic'}, o.measures)), return; end
+why = strings(0, 1);
+if isfield(S, 'anatomy_individual') && S.anatomy_individual
+    why(end + 1) = "individual heads (S.anatomy_individual): each head's leadfield gain rescales its filters";
+end
+if any(strcmpi(S.inv, 'lcmv'))
+    why(end + 1) = "LCMV: its filters follow each recording's covariance";
+end
+sets = strings(0, 1);
+for s = 1:numel(R)
+    try
+        sets(end + 1) = strjoin(sort(lower(string(R(s).sensor.labels))), ","); %#ok<AGROW>
+    catch                                          % a recording without spectra: said elsewhere
+    end
+end
+[u, ~, k] = unique(sets);
+if numel(u) > 1
+    why(end + 1) = sprintf(['%d sets of channels (%d of %d recordings differ from the most common: flat channels ' ...
+        'left out): the filters and the average reference differ'], numel(u), numel(k) - max(accumarray(k, 1)), numel(k));
+end
+if isempty(why), return; end
+warning('psd:absolute_scale', ['Absolute source power and the aperiodic offset of the regions compare recordings ' ...
+    'whose inverse operators differ (%s). Their scale then differs between recordings for the same scalp data, ' ...
+    'and a group difference in them can come from the operators. Relative and periodic power, the exponent and ' ...
+    'the alpha frequency do not depend on the scale: read those first (docs/psd.md)'], strjoin(why, '; '));
 end

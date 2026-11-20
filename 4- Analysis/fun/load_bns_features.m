@@ -11,7 +11,9 @@ function F = load_bns_features(S, file, var, labelset, tag, params, rename)
 %   with the features (stage 3), so they are joined to the subject table by
 %   ID and never by row order. Every file must carry the run
 %   fingerprint of CAT_IC_dyn_<tag>.mat (stage 3), so no file of another run
-%   is mixed in. Matrices per subject (transition
+%   is mixed in, and the states must be those of the current settings and
+%   stage 1 outputs (check_state_outputs, as run_statistics checks them:
+%   also when a family script is called on its own). Matrices per subject (transition
 %   matrices) give one feature per cell, named <field>_<from>to<to>.
 if nargin < 7, rename = cell(0, 2); end
 switch labelset
@@ -19,6 +21,7 @@ switch labelset
     case 'smoothed', folder = fullfile(bns_run_dir(S), 'Results - smoothing'); prefix = 'poulsen_temporal_smoothed_';
     otherwise, error('load_bns_features:labelset', 'labelset is raw or smoothed');
 end
+check_state_outputs(S, tag);
 run_id = current_run(S, tag);
 rows = {};
 for g = 1:numel(S.group_files)

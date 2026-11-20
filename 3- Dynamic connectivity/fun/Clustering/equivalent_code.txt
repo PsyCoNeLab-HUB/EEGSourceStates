@@ -43,3 +43,13 @@
 3b2211575cc63fbdcb5421b193034b9a 38a2dc39733b1850cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
 3b2211575cc63fbdcb5421b193034b9a f39732a7d3ede783cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
 3b2211575cc63fbdcb5421b193034b9a 1d60bf80e862185f599b3e8c3c46a24c modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a 3b2211575cc63fbdcb5421b193034b9a earlier code with the same outputs for the same settings (the caller's random generator restored after each number of states; comments)
+43fa03ec36459e4dcb5421b193034b9a 8830f632b6cbf4b6cb5421b193034b9a earlier code with the same outputs for the same settings (comments)
+43fa03ec36459e4dcb5421b193034b9a 6cc7e139b0f26e5ecb5421b193034b9a earlier code with the same outputs for the same settings (comments)
+43fa03ec36459e4dcb5421b193034b9a 669f531ececbd92ecb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a a1da49ffe73c1900cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a a41f9cae6d98cfcecb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a 5f75510f13b022d7cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a 38a2dc39733b1850cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a f39732a7d3ede783cb5421b193034b9a modkmeans: earlier code with the same outputs for the same settings
+43fa03ec36459e4dcb5421b193034b9a 1d60bf80e862185f599b3e8c3c46a24c modkmeans: earlier code with the same outputs for the same settings

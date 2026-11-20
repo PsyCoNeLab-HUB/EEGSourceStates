@@ -87,9 +87,13 @@ if isfile(x)
     e = cumsum([0, res.sub_trials(:)']);
     for i = 1:numel(res.subjects)
         s = find(strcmp(subs, res.subjects{i}));
-        if isscalar(s) && e(i + 1) - e(i) == size(R(s).F, 1)
-            R(s).labels = double(res.labels(e(i) + 1:e(i + 1)));
+        if ~isscalar(s), continue; end
+        if e(i + 1) - e(i) ~= size(R(s).F, 1)            % other windows: other stage 1 outputs than the states'
+            error('window_measures:windows', ['%s: %d windows in its stage 1 outputs, %d in the states of %s: ' ...
+                'the states were made from other stage 1 outputs (run the states again, ' ...
+                'run_full_pipeline(S, ''from'', 3))'], res.subjects{i}, size(R(s).F, 1), e(i + 1) - e(i), tag);
         end
+        R(s).labels = double(res.labels(e(i) + 1:e(i + 1)));
     end
 end
 [P, BS, BR, min_rec] = window_measures_summary(R, K, S.network_tests.min_windows);
@@ -144,7 +148,7 @@ end
 f = setdiff(P.Properties.VariableNames, {'id'}, 'stable');
 F = table(repmat(P.id, numel(f), 1), repelem(string(f(:)), n, 1), zeros(n * numel(f), 1), ...
     reshape(P{:, f}, [], 1), 'VariableNames', {'id', 'feature', 'state', 'value'});
-[G, C] = permu_ttest_permu_corr_BNS(S, F, 'window_measures', out);
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'window_measures', out, struct('band', band));   % (power: not adjusted for itself)
 end
 
 function r = one_recording(cmats_file, scouts_file, data_file, S, co, back, front, ftElec)

@@ -1,20 +1,7 @@
 function tests = test_stage4
-%TEST_STAGE3 Tests of stage 4 (statistics).
+%TEST_STAGE4 Tests of stage 4 (statistics).
 %   From the pipeline folder:  results = runtests('tests');  table(results)
 tests = functiontests(localfunctions);
-end
-
-function test_fdr_bh_equals_mafdr(tc)
-% fdr_bh against MATLAB's Benjamini-Hochberg (mafdr, Bioinformatics Toolbox)
-assumeNotEmpty(tc, which('mafdr'), 'Bioinformatics Toolbox not installed');
-rs = RandStream('mrg32k3a', 'Seed', 5);
-p = [rand(rs, 200, 1) .^ 3; 0.01; 0.01; 1];            % small p, ties and a 1
-verifyEqual(tc, fdr_bh(p), mafdr(p, 'BHFDR', true), 'AbsTol', 1e-14);
-pn = p;  pn([3 50]) = NaN;
-q = fdr_bh(pn);
-verifyTrue(tc, all(isnan(q([3 50]))));
-ok = ~isnan(pn);
-verifyEqual(tc, q(ok), mafdr(pn(ok), 'BHFDR', true), 'AbsTol', 1e-14);
 end
 
 function setupOnce(tc)
@@ -386,6 +373,26 @@ compute_export_nodes_edges(S, 'f');
 E = readmatrix(fullfile(vis, 'Top 5percent edges', 'CAT_IC_states_01_deviation_f.edge'), 'FileType', 'text');
 verifyEqual(tc, nnz(triu(E, 1)), round(0.05 * n * (n - 1) / 2));
 verifyTrue(tc, any(E(:) < 0) && any(E(:) > 0));
+node = fullfile(vis, 'No thresholding', 'CAT_IC_states_01_strength_f.node');
+N = readtable(node, 'FileType', 'text', 'Delimiter', ' ', 'ReadVariableNames', false, 'TextType', 'string');
+verifyEqual(tc, N{:, 4}, T.rsn_yeo7_code);                % the Yeo-7 codes of the table
+verifyEqual(tc, N{:, 6}, T.short_label);
+% a table for another atlas, in the documented format (label, rsn_*, and
+% the coordinates): no short_label or codes; then without coordinates
+T2 = removevars(T, intersect(T.Properties.VariableNames, {'short_label', 'rsn_lab', 'rsn_lab_code', 'rsn_yeo7', ...
+    'rsn_yeo7_code', 'rsn_yeo7_fraction', 'rsn_yeo7_coverage'}, 'stable'));
+T2.rsn_other = T.rsn_yeo7;
+S.network_table = fullfile(tc.TestData.tmp, 'other_atlas.csv');
+writetable(T2, S.network_table);
+compute_export_nodes_edges(S, 'f');
+N = readtable(node, 'FileType', 'text', 'Delimiter', ' ', 'ReadVariableNames', false, 'TextType', 'string');
+[~, code] = ismember(T.rsn_yeo7, unique(T.rsn_yeo7, 'stable'));
+verifyEqual(tc, N{:, 4}, code);                            % the networks' order of appearance
+verifyEqual(tc, N{:, 6}, regexprep(T.label, '\s+', '_'));
+writetable(removevars(T2, {'x_mni', 'y_mni', 'z_mni'}), S.network_table);
+compute_export_nodes_edges(S, 'f');
+verifyFalse(tc, isfile(node));
+verifyTrue(tc, isfile(fullfile(vis, 'No thresholding', 'CAT_IC_states_01_f.edge')));
 end
 
 function test_top_edges_leaves_out_nan(tc)
@@ -779,6 +786,41 @@ verifyEqual(tc, G.StatisticalTest(G.Parameter == "IAF"), "ANCOVA (age), Welch-ty
 in = C.CorrelationSet == "Psychopathology";
 verifyEqual(tc, unique(C.Covariates(in & C.Parameter == "IAF")), "age");
 verifyEqual(tc, unique(C.Covariates(in & C.Parameter == "Coverage")), "age, IAF_cov");
+end
+
+function test_a_quantity_is_not_adjusted_for_itself_measured_otherwise(tc)
+% stage 4's power features of a band covering alpha (the family's band,
+% opts.band) are not adjusted for the spectral profile's alpha power, the
+% windows' muscle index not for the temporal high-frequency index, one
+% alpha power measure not for another; other features, and the power of a
+% band without alpha, keep every covariate
+[S, F, T] = simulated_study(tc, 20, 16);
+ids = unique(F.id, 'stable');
+m = numel(ids);
+rs = RandStream('mt19937ar', 'Seed', 1016);              % not 16: simulated_study's draws (age)
+[~, row] = ismember(ids, T.ID);
+T.alpha_pw_post = nan(height(T), 1);  T.alpha_pw_post(row) = randn(rs, m, 1);
+T.hf_temporal = nan(height(T), 1);  T.hf_temporal(row) = randn(rs, m, 1);
+writetable(T, S.subs_info);
+S.covariates = {'age', 'alpha_pw_post', 'hf_temporal'};
+S.correlations = S.correlations([]);
+S.bands = struct('name', {'alpha', 'beta'}, 'fmin', {8, 13}, 'fmax', {13, 30});
+one = @(name) table(ids, repmat(string(name), m, 1), zeros(m, 1), randn(rs, m, 1), ...
+    'VariableNames', F.Properties.VariableNames);
+Fp = [one('logpower_all'); one('mean_power'); one('mean_muscle'); one('log_alpha_post'); one('sd_power')];
+out = fullfile(tc.TestData.tmp, 'out_same');
+txt = evalc('G = permu_ttest_permu_corr_BNS(S, Fp, ''same'', out, struct(''band'', ''alpha''));');
+cov = @(G, p) extractBetween(G.StatisticalTest(find(G.Parameter == p, 1)), "ANCOVA (", ")");
+verifyEqual(tc, cov(G, "logpower_all"), "age, hf_temporal");
+verifyEqual(tc, cov(G, "mean_power"), "age, hf_temporal");
+verifyEqual(tc, cov(G, "mean_muscle"), "age, alpha_pw_post");
+verifyEqual(tc, cov(G, "log_alpha_post"), "age, hf_temporal");
+verifyEqual(tc, cov(G, "sd_power"), "age, alpha_pw_post, hf_temporal");
+verifySubstring(tc, txt, 'logpower_all (alpha_pw_post)');
+evalc('G = permu_ttest_permu_corr_BNS(S, Fp, ''same'', out, struct(''band'', ''beta''));');
+verifyEqual(tc, cov(G, "logpower_all"), "age, alpha_pw_post, hf_temporal");   % no alpha in 13-30 Hz
+evalc('G = permu_ttest_permu_corr_BNS(S, Fp, ''same'', out);');               % no band: as before
+verifyEqual(tc, cov(G, "mean_power"), "age, alpha_pw_post, hf_temporal");
 end
 
 function test_numeric_codes_as_categories(tc)

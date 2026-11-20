@@ -12,8 +12,10 @@ function X = window_matrix(cmat_all, sub_trials, subs, similarity)
 %   modkmeans ignores polarity (it was written for EEG topographies), and
 %   centred connectivity patterns put a pattern and its opposite in the same
 %   state (a large share of the windows); uncentred
-%   wPLI windows all point the same way, and the states equal those of a
-%   signed k-means.
+%   wPLI windows all point the same way, and the states are near those of
+%   a signed k-means (near-equal for non-negative measures: modkmeans'
+%   maps are the leading eigenvectors of each state's uncentred scatter,
+%   not the means of its windows).
 %   Stops, naming the recordings, when a window has a NaN or Inf value or is
 %   zero on every edge (it has no direction: every restart's fit would be NaN),
 %   and, with the similarity 'correlation', when a window has the same value

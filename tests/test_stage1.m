@@ -45,6 +45,33 @@ verifyEqual(tc, Ee.srate, fs);
 verifyGreaterThan(tc, corr(Ee.data(:), E.data(:)), 0.9999);             % 16-bit EDF
 end
 
+function test_discontinuous_edf_stops(tc)
+% an EDF+D file (gaps between its data records, which FieldTrip would read
+% as one signal) stops stage 1, and its input key is marked so that outputs
+% made from it by an earlier version are not up to date; EDF+C is read
+S = tc.TestData.S;  S.core_duration = 20;  fs = tc.TestData.fs;
+hdr = ft_read_header(tc.TestData.set);
+dat = ft_read_data(tc.TestData.set);
+for kind = {'EDF+C', 'EDF+D'}
+    edf = fullfile(tc.TestData.tmp, ['sub_' kind{1}(end) '.edf']);
+    ft_write_data(edf, dat(:, 1:fs * 30), 'header', hdr, 'dataformat', 'edf');
+    fid = fopen(edf, 'r+');
+    fseek(fid, 192, 'bof');                                          % the 'reserved' field, bytes 193-236
+    fwrite(fid, sprintf('%-44s', kind{1}), 'char');
+    fclose(fid);
+    [~, key] = settings_key(S, edf);
+    if strcmp(kind{1}, 'EDF+C')
+        verifyEmpty(tc, edf_discontinuous(edf));
+        verifyEqual(tc, key, file_fingerprint({edf}));
+        verifyEqual(tc, get_eeg_data(edf, S).srate, fs);
+    else
+        verifyEqual(tc, edf_discontinuous(edf), 'EDF+D');
+        verifyEqual(tc, key, hash_text([file_fingerprint({edf}) '|discontinuous']));
+        verifyError(tc, @() get_eeg_data(edf, S), 'get_eeg_data:discontinuous');
+    end
+end
+end
+
 function test_band_edges_and_individual_switch(tc)
 % fixed and IAF-anchored band edges; individual bands only when switched on
 % (S.individual_bands); the anchored set gives the classical bands at 10 Hz
@@ -545,9 +572,15 @@ for i = 1:6
     err_normal(i) = norm(C.Vertices(vn, :) - C.Vertices(v, :));
     s = randn(1, T);
     X = g * s + 0.02 * norm(g) / sqrt(61) * randn(61, T);  X = X - mean(X, 1);
-    P = get_scouts_timeseries(Ff, 'Desikan_Killiany_68', X * X' / T);
+    Cx = X * X' / T;
+    P = get_scouts_timeseries(Ff, 'Desikan_Killiany_68', Cx);
     r = find(arrayfun(@(sc) any(sc.Vertices == v), A.Scouts));
     verifyGreaterThan(tc, abs(corr((P(r, :) * X)', s')), 0.99);
+    % Brainstorm's scaling: the region's power is at most the mean over its
+    % sources of their power summed over the three orientations
+    rows = reshape(3 * A.Scouts(r).Vertices(:)' + (-2:0)', 1, []);
+    verifyLessThanOrEqual(tc, P(r, :) * Cx * P(r, :)', ...
+        (1 + 1e-9) * trace(Ff(rows, :) * Cx * Ff(rows, :)') / numel(A.Scouts(r).Vertices));
 end
 verifyEqual(tc, err_free, zeros(1, 6));
 verifyGreaterThan(tc, mean(err_normal), 0.005);
@@ -719,22 +752,55 @@ end
 
 function test_keys_follow_the_leadfield_and_the_scouts(tc)
 % the key follows the shipped head's leadfield of a cap given as a file
-% whose name makeValidName changes (a space, a leading digit); outputs are
-% not up to date without the region time series asked for (S.save_scouts:
+% (whose name makeValidName changes: a space, a leading digit): the file
+% the run reads, kept with the results and named by the cap's content and
+% orientation, so another cap of the same name, or the other orientation,
+% has a file of its own; an earlier file of the cap's name in inputs/ is
+% read while its labels and positions are the cap's. Outputs are not up
+% to date without the region time series asked for (S.save_scouts:
 % otherwise a run without them would make none, and later runs would skip
 % the recording)
 S = tc.TestData.S;
+S.results = fullfile(tc.TestData.tmp, 'results_leadfield');
+in = fullfile(S.root, '1- EEG source connectivity', 'inputs');
 cap = fullfile(tc.TestData.tmp, '1 cap.csv');
 writelines(["label,x,y,z"; "Cz,0,0,1"], cap);
-lf = fullfile(S.root, '1- EEG source connectivity', 'inputs', ...
-    ['ftLeadfield_' matlab.lang.makeValidName('1 cap') '_normal.mat']);
-verifyFalse(tc, isfile(lf));
-c = onCleanup(@() delete(lf));
+lf = cap_leadfield_file(cap, false, S);
+lf_free = cap_leadfield_file(cap, true, S);
+old = fullfile(in, ['ftLeadfield_' matlab.lang.makeValidName('1 cap') '_normal.mat']);
+folder = fullfile(S.results, 'Connectivity', 'leadfields');
+verifyTrue(tc, startsWith(lf, fullfile(folder, 'ftLeadfield_x1Cap_')) && endsWith(lf, '_normal.mat'));
+verifyEqual(tc, strrep(lf_free, '_free.mat', '_normal.mat'), lf);
+verifyFalse(tc, isfile(lf) || isfile(lf_free) || isfile(old));
+c = onCleanup(@() delete_existing({lf, lf_free, old}));
+mkdir(folder);
 x = 1;  save(lf, 'x');
 S1 = S;  S1.montages = {cap};
 k1 = settings_key(S1, '', S.inv{1}, S.bands(1).name);
 x = 2;  save(lf, 'x');
-verifyNotEqual(tc, settings_key(S1, '', S.inv{1}, S.bands(1).name), k1);
+k2 = settings_key(S1, '', S.inv{1}, S.bands(1).name);
+verifyNotEqual(tc, k2, k1);
+S2 = S1;  S2.orientation = 'free';                                 % its own file
+x = 3;  save(lf_free, 'x');
+kf = settings_key(S2, '', S.inv{1}, S.bands(1).name);
+x = 4;  save(lf, 'x');
+verifyEqual(tc, settings_key(S2, '', S.inv{1}, S.bands(1).name), kf);
+k4 = settings_key(S1, '', S.inv{1}, S.bands(1).name);
+% another cap of the same name, other positions: another file
+other = fullfile(tc.TestData.tmp, 'elsewhere', '1 cap.csv');
+mkdir(fileparts(other));
+writelines(["label,x,y,z"; "Cz,0,0,0.9"], other);
+verifyNotEqual(tc, cap_leadfield_file(other, false, S), lf);
+% an earlier file of the cap's name in inputs/: read while it fits the cap
+labels = {'Cz'};  elec_pos = [0 0 1];  G_normal = single(1);
+save(old, 'G_normal', 'labels', 'elec_pos');
+verifyEqual(tc, cap_leadfield_file(cap, false, S), old);
+verifyEqual(tc, cap_leadfield_file(cap, true, S), lf_free);        % without the three orientations
+verifyNotEqual(tc, cap_leadfield_file(other, false, S), old);      % other positions
+k_old = settings_key(S1, '', S.inv{1}, S.bands(1).name);
+verifyNotEqual(tc, k_old, k4);
+x = 5;  save(lf, 'x');                                             % not read: no effect
+verifyEqual(tc, settings_key(S1, '', S.inv{1}, S.bands(1).name), k_old);
 % the region time series
 S.results = fullfile(tc.TestData.tmp, 'results_scouts');
 S.dynamic = false;  S.conn = {'wpli'};  S.static_matrices = {'full'};  S.core_duration = 30;
@@ -752,6 +818,19 @@ verifyEqual(tc, qc.status, "ok", qc.message);                       % computed a
 verifyTrue(tc, isfile(scouts));
 evalc('qc = run_pipeline(tc.TestData.name, tc.TestData.data, conn, S);');
 verifyEqual(tc, qc.status, "skipped (up to date)");
+end
+
+function test_keys_do_not_depend_on_the_order_of_band_fields(tc)
+% a band written with its fields in another order has the same key; the
+% key of the order given (an earlier version's key) is accepted too
+S = tc.TestData.S;
+S.bands = struct('name', 'alpha', 'fmin', 8, 'fmax', 13);
+R = S;  R.bands = struct('fmax', 13, 'name', 'alpha', 'fmin', 8);
+[k, ~, acc] = settings_key(S, tc.TestData.set, S.inv{1}, 'alpha');
+[kr, ~, accr] = settings_key(R, tc.TestData.set, S.inv{1}, 'alpha');
+verifyEqual(tc, kr, k);
+verifyTrue(tc, all(ismember(acc, accr)));
+verifyGreaterThan(tc, numel(accr), numel(acc));                    % and those of the order given
 end
 
 function test_measures_and_halves_that_cannot_be_computed_are_nan(tc)
@@ -995,4 +1074,11 @@ end
 verifyEqual(tc, F.static_full_cmats, f, 'AbsTol', 1e-12);
 verifyTrue(tc, all(L.cmats{4}(:) >= 0 & L.cmats{4}(:) <= 1));      % ciPLV in [0, 1]
 verifyTrue(tc, all(L.cmats{5}(:) <= 1) && any(L.cmats{5}(:) < 0)); % dwPLI: at most 1, can be negative
+end
+
+function delete_existing(files)
+% the files of the list that exist
+for i = 1:numel(files)
+    if isfile(files{i}), delete(files{i}); end
+end
 end

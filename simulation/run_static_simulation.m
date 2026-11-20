@@ -5,13 +5,14 @@ function rep = run_static_simulation(name, over, S)
 %         participants.tsv, truth.mat, results/), or a full path
 %   over  struct of fields of sim.static_params to change (e.g.
 %         struct('n_per_group', [8 8], 'coupling', [0.3 0.3]) for a null)
-%   S     settings (default pipeline_settings() with S.static_matrices =
-%         {'full'}); run static only (S.dynamic = false) with the family
+%   S     settings (default pipeline_settings(), whose S.static_matrices
+%         is {'full'}); run static only (S.dynamic = false) with the family
 %         'networks' among S.static_families; the data, subject table,
 %         groups, comparison and correlation are set here for the dataset,
 %         and only the band of S.bands that holds the planted band is run.
 %         The report reads the whole-recording results: S.static_matrices
-%         must hold 'full' (an error before anything runs otherwise)
+%         must hold 'full', or be {} (the same; an error before anything
+%         runs otherwise)
 %   The recordings are simulated once (a second call reuses them and the
 %   stage 1 outputs). rep: what was planted and what the statistics found,
 %   for the first measure of S.conn (wPLI when it is there):
@@ -34,8 +35,8 @@ if nargin < 2 || isempty(over), over = struct(); end
 if nargin < 3 || isempty(S), S = pipeline_settings();  S.static_matrices = {'full'}; end
 % the report reads the results of the whole recording ('full'): stop here,
 % before the simulation and stage 1, when they will not be computed
-m = {};
-if isfield(S, 'static_matrices'), m = cellstr(S.static_matrices); end
+m = {'full'};                                     % {} = the default, the whole recording
+if isfield(S, 'static_matrices') && ~isempty(S.static_matrices), m = cellstr(S.static_matrices); end
 if ~ismember('full', m)
     error('run_static_simulation:full', ['The recovery report reads the results of the whole recording: ' ...
         'S.static_matrices must hold ''full'' ({''full''}, or {''full'', ''window_mean''} for both); ' ...

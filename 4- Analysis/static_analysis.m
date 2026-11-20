@@ -105,7 +105,7 @@ for st = 1:numel(S.static_matrices)
             if isempty(Ff), fprintf('%s: no features (no network table?)\n', name); continue; end
             t0 = tic;
             try
-                [G, C] = permu_ttest_permu_corr_BNS(S, Ff, name, tag_dir);
+                [G, C] = permu_ttest_permu_corr_BNS(S, Ff, name, tag_dir, struct('band', band));   % (power: not adjusted for itself)
                 res(end + 1) = struct('tag', string(tag), 'family', string(name), 'dir', tag_dir, 'G', G, 'C', C, ...
                     'seconds', toc(t0), 'failed', false); %#ok<AGROW>
             catch err                             % one family failing does not stop the others

@@ -2,6 +2,9 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %PERMU_TTEST_PERMU_CORR_BNS Group comparisons and clinical correlations of one feature family.
 %   [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir)
 %   [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts) with
+%           opts.band (the band of the features, a name of S.bands:
+%           stage 4's power features are then not adjusted for the
+%           spectral profile's power of that band, same_quantity),
 %           opts.adjacency (states x states, true for neighbours: channels
 %           or regions as states, the PSD analysis) and opts.cluster_alpha
 %           also tests clusters of neighbouring states (cluster_perm_test,
@@ -45,8 +48,12 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %     covariate is not used for its own measure (a feature named as the
 %     covariate, e.g. alpha_pw_post of the family 'spectral' when it is in
 %     S.covariates; IAF, IAF_cov and the IAF_PAF or IAF_CoG that the IAF
-%     is, S.iaf.measure, count as one measure), with a message: adjusted
-%     for itself, the model fits perfectly and the test means nothing;
+%     is, S.iaf.measure, count as one measure), nor for the same quantity
+%     measured otherwise (same_quantity: alpha power for the power of a
+%     band covering alpha, opts.band giving the band of stage 4's power
+%     features, the IAF for an alpha frequency, ...), with a message:
+%     adjusted for itself, the model fits perfectly and the test means
+%     nothing, and adjusted for the same quantity it tests a residual;
 %   - each group's mean and SD of the raw values (mean_A, sd_A, mean_B,
 %     sd_B, on the subjects of the test; diff = mean_A - mean_B without
 %     covariates, the adjusted difference with them);
@@ -154,7 +161,7 @@ for k = 1:numel(S.comparisons)
     first = numel(G) + 1;  fmax = -inf(S.n_perm, 1);   % the family's largest |z| in each permutation
     for f = feats'
         Y = Y_all(char(f));
-        own = own_covariates(f, names, S);           % not adjusted for itself
+        own = own_covariates(f, names, S, opts);     % not adjusted for itself
         [Zf, names_f] = deal(Z(:, ~own), names(~own));
         own_notes = [own_notes, f + " (" + string(names(own)) + ")"]; %#ok<AGROW>
         if isKey(Zf_all, char(f))                   % the feature's own covariate
@@ -233,7 +240,7 @@ for k = 1:numel(sets)
     for f = feats'
         Y = Y_all(char(f));
         Y = Y(insub, :);
-        own = own_covariates(f, zc_names, S);        % not adjusted for itself
+        own = own_covariates(f, zc_names, S, opts);  % not adjusted for itself
         [Zf, names_f] = deal(Zc(:, ~own), zc_names(~own));
         own_notes = [own_notes, f + " (" + string(zc_names(own)) + ")"]; %#ok<AGROW>
         if isKey(Zf_all, char(f))                   % the feature's own covariate
@@ -519,14 +526,15 @@ st = unique(F.state(F.feature == f));
 st = st(1:min(n, end));
 end
 
-function own = own_covariates(f, names, S)
+function own = own_covariates(f, names, S, opts)
 % the covariate columns that are the feature F itself (a text covariate's
 % indicators 'col=level' by their column): the same name, or both among the
 % names of the IAF (IAF; IAF_cov, the IAF or the CoG without a peak; the
-% IAF_PAF or IAF_CoG that the IAF is, S.iaf.measure); and, for a measure of
-% the PSD analysis, the spectral-profile covariates that measure the same
-% quantity (same_quantity): adjusting alpha power for alpha power, or the
-% alpha peak frequency for the IAF, leaves nothing to interpret
+% IAF_PAF or IAF_CoG that the IAF is, S.iaf.measure); and the
+% spectral-profile covariates that measure the same quantity
+% (same_quantity; opts.band: the band of the family's features):
+% adjusting alpha power for alpha power, or the alpha peak frequency for
+% the IAF, leaves nothing to interpret
 base = regexprep(string(names), '=.*$', '');
 own = base == string(f);
 iaf = ["IAF", "IAF_cov"];
@@ -534,35 +542,57 @@ if isfield(S, 'iaf') && isfield(S.iaf, 'measure')
     if strcmpi(S.iaf.measure, 'paf'), iaf(end + 1) = "IAF_PAF"; else, iaf(end + 1) = "IAF_CoG"; end
 end
 if ismember(string(f), iaf), own = own | ismember(base, iaf); end
-own = own | ismember(base, same_quantity(f, S));
+band = '';
+if nargin > 3 && isfield(opts, 'band'), band = opts.band; end
+own = own | ismember(base, same_quantity(f, S, band));
 end
 
-function same = same_quantity(f, S)
+function same = same_quantity(f, S, band)
 % spectral-profile covariates (spectral_profile_measures) that measure what
-% the PSD feature F (<measure>_<band>, exponent, offset, alpha_frequency)
-% measures: the IAF measures for alpha_frequency; the alpha power measures
-% for the power of a band covering most of 8-12 Hz (at an IAF of 10 Hz);
-% the temporal high-frequency index for a band above 30 Hz; the aperiodic
-% fit for exponent and offset
+% the feature F measures:
+% - the IAF measures: for the PSD's alpha_frequency, for an IAF measure of
+%   the spectral profile, and for the windows' frequency (mean_freq of the
+%   family 'window_measures') of a band covering most of 8-12 Hz;
+% - the alpha power measures: for one of them, and for the power of a band
+%   covering most of 8-12 Hz (at an IAF of 10 Hz): the PSD's
+%   <measure>_<band>, and, with the family's band (band, a name of
+%   S.bands), the static power family's logpower_<all or network> and the
+%   window measures' mean_power, mean_power_back and mean_power_front;
+% - the temporal high-frequency index: for the power of a band above
+%   30 Hz, and for the windows' muscle index (mean_muscle); the frontopolar
+%   index for the windows' eye index (mean_eye);
+% - the aperiodic fit: for the PSD's exponent and offset, and for one of
+%   its measures
+iaf_set = ["IAF", "IAF_PAF", "IAF_CoG", "IAF_cov", "IAF_IRASA", "IAF_specparam", "alpha_cf_post"];
+alpha_set = ["alpha_pw_post", "log_alpha_post", "rel_alpha_post", "alpha_peak_share", ...
+    "alpha_front_post", "theta_alpha_post"];
+aperiodic_set = ["exponent_all", "offset_all", "exponent_post", "fit_r2"];
 f = string(f);
 same = strings(1, 0);
-if f == "alpha_frequency"
-    same = ["IAF", "IAF_PAF", "IAF_CoG", "IAF_cov", "IAF_IRASA", "IAF_specparam", "alpha_cf_post"];
-    return
-end
-if ismember(f, ["exponent", "offset"])
-    same = ["exponent_all", "offset_all", "exponent_post", "fit_r2"];
-    return
-end
+if f == "alpha_frequency" || ismember(f, iaf_set), same = iaf_set; return; end
+if ismember(f, ["exponent", "offset"]) || ismember(f, aperiodic_set), same = aperiodic_set; return; end
+if ismember(f, alpha_set), same = alpha_set; return; end
+if f == "mean_muscle", same = "hf_temporal"; return; end
+if f == "mean_eye", same = "eye_frontopolar"; return; end
+if ~isfield(S, 'iaf'), return; end
+b = [];
 tok = regexp(char(f), '^(absolute|relative|periodic)_(.+)$', 'tokens', 'once');
-if isempty(tok) || ~isfield(S, 'psd') || ~isfield(S.psd, 'bands') || ~isfield(S, 'iaf'), return; end
-b = S.psd.bands(strcmp(cellfun(@char, {S.psd.bands.name}, 'UniformOutput', false), tok{2}));
+if ~isempty(tok)                                   % a measure of the PSD analysis, by its band's name
+    if isfield(S, 'psd') && isfield(S.psd, 'bands')
+        b = S.psd.bands(strcmp(cellfun(@char, {S.psd.bands.name}, 'UniformOutput', false), tok{2}));
+    end
+elseif ~isempty(regexp(char(f), '^(logpower_.+|mean_power|mean_power_back|mean_power_front|mean_freq)$', 'once')) ...
+        && nargin > 2 && ~isempty(band) && isfield(S, 'bands')   % stage 4: the family's band
+    b = S.bands(strcmp(cellfun(@char, {S.bands.name}, 'UniformOutput', false), char(band)));
+end
 if isempty(b), return; end
 [lo, hi] = band_edges(b(1), 10, S.iaf);
-if min(hi, 12) - max(lo, 8) >= 2
-    same = [same, "alpha_pw_post", "log_alpha_post", "rel_alpha_post", "alpha_peak_share", ...
-        "alpha_front_post", "theta_alpha_post"];
+alpha = min(hi, 12) - max(lo, 8) >= 2;
+if f == "mean_freq"
+    if alpha, same = iaf_set; end
+    return
 end
+if alpha, same = [same, alpha_set]; end
 if hi > 30, same = [same, "hf_temporal"]; end
 end
 

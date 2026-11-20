@@ -1,4 +1,4 @@
-function [subs, ids, group, files] = stage1_outputs(S, inv, band, use)
+function [subs, ids, group, files, keys] = stage1_outputs(S, inv, band, use)
 %STAGE1_OUTPUTS The stage 1 outputs that the states and the statistics use, checked.
 %   [subs, ids, group, files] = stage1_outputs(S, inv, band)
 %   [...] = stage1_outputs(S, inv, band, 'static'): for the static analyses
@@ -6,6 +6,8 @@ function [subs, ids, group, files] = stage1_outputs(S, inv, band, use)
 %   ids    subject IDs; group: index into S.groups
 %   files  cmats_<inv>_<montage>_<atlas>_<band>.mat of each recording
 %          (static_cmats_*.mat in a static-only run, S.dynamic = false)
+%   keys   '<settings key>:<input key>' of each output (info), as stage 3
+%          stores them with the states it made from these outputs
 %   Recordings are those of S.data (S.file_pattern), not every folder of
 %   results/Connectivity/cmats: a folder left by a recording that failed, or
 %   by a file since removed, is not used. Recordings without outputs (stage
@@ -51,6 +53,7 @@ S1 = setfield(setfield(S, 'montages', S.montages(1)), 'atlases', S.atlases(1)); 
 n_windows = inf(size(files));
 not_done = false(size(files));
 partial = false(size(files));
+keys = repmat({''}, size(files));
 for i = 1:numel(files)
     w = load(files{i}, 'info');
     if ~isfield(w.info, 'qc')                            % stage 1 failed after this band was saved
@@ -66,6 +69,7 @@ for i = 1:numel(files)
     if ~isfield(w.info, 'input_key') || ~strcmp(w.info.input_key, input_key)
         error('stage1_outputs:input', '%s changed after its stage 1 outputs were made: run stage 1 again', file);
     end
+    keys{i} = [w.info.settings_key ':' w.info.input_key];
     if numel(w.info.conn) < S.co || ~strcmpi(w.info.conn{S.co}, S.state_conn)
         error('stage1_outputs:conn', '%s: cmats{%d} is %s, not %s', files{i}, S.co, w.info.conn{min(S.co, end)}, S.state_conn);
     end
@@ -81,7 +85,7 @@ if any(partial)
     warning('stage1_outputs:partial', ['Stage 1 failed for %d recording(s) after some of their bands were ' ...
         'saved (status "failed" in stage1_summary.csv), left out: %s'], nnz(partial), strjoin(subs(partial), ', '));
     subs = subs(~partial);  ids = ids(~partial);  group = group(~partial);  files = files(~partial);
-    n_windows = n_windows(~partial);  not_done = not_done(~partial);
+    n_windows = n_windows(~partial);  not_done = not_done(~partial);  keys = keys(~partial);
     if isempty(subs)
         error('stage1_outputs:none', 'No recording whose stage 1 finished in the groups %s', strjoin(S.groups, ', '));
     end
@@ -91,7 +95,7 @@ if any(not_done)
         'their info.not_computed and stage1_summary.csv), left out of the states and their statistics: %s'], S.state_conn, ...
         nnz(not_done), strjoin(subs(not_done), ', '));
     subs = subs(~not_done);  ids = ids(~not_done);  group = group(~not_done);  files = files(~not_done);
-    n_windows = n_windows(~not_done);
+    n_windows = n_windows(~not_done);  keys = keys(~not_done);
     if isempty(subs)
         error('stage1_outputs:none', 'No recording for which %s could be computed', S.state_conn);
     end
@@ -105,7 +109,7 @@ if any(few)
     warning('stage1_outputs:few_windows', ['%d recording(s) with fewer than %d windows of %s (the largest ' ...
         'number of states), left out of the states and their statistics: %s'], nnz(few), max(S.NCs), S.state_conn, ...
         strjoin(compose('%s (%d)', string(subs(few)), n_windows(few)), ', '));
-    subs = subs(~few);  ids = ids(~few);  group = group(~few);  files = files(~few);
+    subs = subs(~few);  ids = ids(~few);  group = group(~few);  files = files(~few);  keys = keys(~few);
     if isempty(subs)
         error('stage1_outputs:none', 'No recording with at least %d windows of %s', max(S.NCs), S.state_conn);
     end

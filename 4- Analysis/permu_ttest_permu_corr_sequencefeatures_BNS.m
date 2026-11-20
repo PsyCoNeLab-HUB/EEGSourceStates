@@ -6,16 +6,20 @@ function [G, C] = permu_ttest_permu_corr_sequencefeatures_BNS(S, tag, labelset)
 %   The family 'sequence_<labelset>' (S.sequence_features): the features
 %   stage 3 computed from each recording's state sequence
 %   (extract_sequence_features, sequence_measures): Memory,
-%   Irreversibility, ReturnEnrichment, SwitchEntropy, NonStationarity,
-%   CoverageEntropy, SyntaxZ (one value per recording, state 0) and
-%   DwellCoVRatio (one per state). A feature that could not be computed for
-%   anyone (SyntaxZ with too few switches, and NonStationarity, as with
-%   smoothed labels) is left out; one missing for some recordings is a
-%   missing value. Every group
+%   Irreversibility, ReturnEnrichment, SwitchEntropy, CoverageEntropy,
+%   SyntaxZ (one value per recording, state 0) and DwellCoVRatio (one per
+%   state). NonStationarity is not tested (stage 3 computes it for raw
+%   labels, descriptive): its null, first-order Markov surrogates, does not
+%   centre it for state runs whose durations are not geometric (the
+%   overlap of the windows makes one-window runs rare), so its excess
+%   follows the regularity of the dwell times, which DwellCoVRatio already
+%   measures; for smoothed labels it is not computed at all. A feature that
+%   could not be computed for anyone (SyntaxZ with too few switches) is
+%   left out; one missing for some recordings is a missing value. Every group
 %   comparison and correlation set, as the other families
 %   (permu_ttest_permu_corr_BNS). Writes sequence_<labelset>_group_comparison.csv
 %   and sequence_<labelset>_correlations.csv (Analysis/Statistical analysis/<tag>).
-params = {'Memory', 'Irreversibility', 'ReturnEnrichment', 'SwitchEntropy', 'NonStationarity', ...
+params = {'Memory', 'Irreversibility', 'ReturnEnrichment', 'SwitchEntropy', ...
           'CoverageEntropy', 'SyntaxZ', 'DwellCoVRatio'};
 out_dir = fullfile(analysis_dir(S), 'Statistical analysis', tag);
 folder = fullfile(bns_run_dir(S), 'Results');

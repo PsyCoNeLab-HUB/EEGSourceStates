@@ -222,8 +222,8 @@ if ~isempty(bad)
         strjoin(bad, ', '));
 end
 S.static_matrices = cellstr(S.static_matrices);
-if isempty(S.static_matrices)                     % the default: the mean of the windows,
-    S.static_matrices = {'window_mean'};           % with or without the states
+if isempty(S.static_matrices)                     % the default: each measure over the whole
+    S.static_matrices = {'full'};                  % recording (the window mean only when asked for)
 end
 if ~all(ismember(S.static_matrices, {'full', 'window_mean'})) || numel(unique(S.static_matrices)) < numel(S.static_matrices)
     error('check_settings:static_matrices', ['S.static_matrices: ''full'' (each measure over the whole recording) ' ...
@@ -305,7 +305,7 @@ if ~(is_num(S.dwpli_epoch_cycles) && S.dwpli_epoch_cycles > 0) || ...
         'S.dwpli_epoch_length: [] (cycles) or seconds (> 0)']);
 end
 if ismember('dwpli', S.conn)
-    windows = S.dynamic || isempty(S.static_matrices) || any(strcmp(cellstr(S.static_matrices), 'window_mean'));
+    windows = S.dynamic || any(strcmp(cellstr(S.static_matrices), 'window_mean'));
     % bands anchored on the IAF: epochs and windows in cycles of the band's
     % centre at IAF 10 Hz, the same in every recording (cycles_centre)
     for b = 1:numel(S.bands)
@@ -505,6 +505,17 @@ end
 if S.anatomy_fallback && ~S.anatomy_individual
     warning('check_settings:not_used', 'S.anatomy_fallback is used only with S.anatomy_individual = true');
 end
+% the subject table of another folder while the recordings' folder has one:
+% the template sets S.subs_info from its own S.data, so a settings file
+% that changes S.data alone keeps the table of the template's folder (whose
+% BIDS IDs, sub-01, ..., may match the new recordings)
+if (ischar(S.subs_info) || (isstring(S.subs_info) && isscalar(S.subs_info))) && strlength(S.subs_info) > 0 && ...
+        (ischar(S.data) || isstring(S.data)) && isfile(fullfile(char(S.data), 'participants.tsv')) && ...
+        ~inside_folder(char(S.subs_info), char(S.data))
+    warning('check_settings:subs_info', ['S.subs_info (%s) is not in S.data (%s), which has a ' ...
+        'participants.tsv: set S.subs_info after S.data if that table is the one of these recordings'], ...
+        char(S.subs_info), char(S.data));
+end
 % numbers in their ranges: name, test, what is expected
 rules = {
     'core_start',     @(v) is_num(v) && v >= 0,                          '>= 0 (s)'
@@ -609,8 +620,19 @@ if S.dynamic && strcmpi(S.state_conn, 'dwpli')
         warning('check_settings:smoothing', ['dwPLI states are not smoothed (S.minTime_dwpli = 0): their ' ...
             'smoothed labels are the raw ones, so the statistics test them once, as ''raw''']);
     end
-elseif S.dynamic && ~isequal(S.minTime_dwpli, def.minTime_dwpli)
-    warning('check_settings:not_used', 'S.minTime_dwpli is not used: the states are of %s, not dwPLI', S.state_conn);
+elseif S.dynamic
+    if ~isequal(S.minTime_dwpli, def.minTime_dwpli)
+        warning('check_settings:not_used', 'S.minTime_dwpli is not used: the states are of %s, not dwPLI', S.state_conn);
+    end
+    % no smoothing for the other measures either (S.minTime = 0 without
+    % S.minTime_s, or S.minTime_s = 0): the same rule
+    unsmoothed = (isempty(S.minTime_s) && S.minTime == 0) || (~isempty(S.minTime_s) && S.minTime_s == 0);
+    if unsmoothed && all(ismember({'raw', 'smoothed'}, S.label_sets))
+        derived.label_sets = struct('absent', false, 'given', {S.label_sets}, 'set', {{'raw'}});
+        S.label_sets = {'raw'};
+        warning('check_settings:smoothing', ['The states are not smoothed (S.minTime = 0 or S.minTime_s = 0): ' ...
+            'their smoothed labels are the raw ones, so the statistics test them once, as ''raw''']);
+    end
 end
 names = {S.bands.name};                            % band names are parts of file names
 if ~all(cellfun(@(n) (ischar(n) || isstring(n)) && ~isempty(regexp(char(n), '^[A-Za-z][A-Za-z0-9_]*$', 'once')), names)) ...
@@ -884,6 +906,19 @@ if isempty(which('connectivity.dwpli_epoch'))       % stage 1's folder, not yet 
     addpath(fullfile(S.root, '1- EEG source connectivity'));
 end
 e = connectivity.dwpli_epoch(1000, fmin, fmax, S);
+end
+
+function tf = inside_folder(file, folder)
+% file is in folder or one of its subfolders (paths resolved: relative
+% parts, links)
+tf = startsWith(full_path(file), [full_path(folder) filesep]);
+end
+
+function p = full_path(p)
+try
+    p = char(java.io.File(p).getCanonicalPath());
+catch
+end
 end
 
 function d = edit_distance(a, b)

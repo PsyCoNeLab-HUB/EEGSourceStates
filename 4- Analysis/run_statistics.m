@@ -52,7 +52,9 @@ function failures = run_statistics(S)
 %   strengthens or weakens, tested over recordings with a spin test),
 %   plot_state_networks (connectograms and brain views of the states),
 %   compute_language_network_strength; the split-half reliability of the
-%   recording-level measures (state_reliability, S.reliability); and checks
+%   recording-level measures (state_reliability, S.reliability); how cut
+%   the recordings of the states are, with a warning when the groups differ
+%   (state_pieces: durations count whole segments only); and checks
 %   of the duration differences by ranks, without outliers and beyond
 %   coverage (duration_checks, S.duration_checks; not a test family);
 %   with individual bands (S.individual_bands), also the individual alpha
@@ -234,6 +236,7 @@ if S.iaf_used && isfile(iaf_file)
         summary(end + 1, :) = {"IAF", "IAF", NaN, NaN, NaN, NaN};
     end
 end
+checks = containers.Map();                      % the checks of each tag's states (stage 3, state_checks)
 for b = 1:numel(S.bands)
     for iv = 1:numel(S.inv)
         band = S.bands(b).name;
@@ -241,7 +244,14 @@ for b = 1:numel(S.bands)
         tag = sprintf('%s_%s_%s', inv, band, S.conn{S.co});
         if S.dynamic, fprintf('\n=== %s ===\n', tag); else, fprintf('\n=== %s %s ===\n', inv, band); end
         runs = cell(0, 2);
-        if S.dynamic, runs = family_runs(S, inv, band, tag, do_language); end   % the states and the windows
+        if S.dynamic
+            runs = family_runs(S, inv, band, tag, do_language);   % the states and the windows
+            try
+                checks(tag) = states_checks(S, tag);
+            catch err
+                failures = note_failure(failures, sprintf('%s: checks of the states', tag), err, stop);
+            end
+        end
         for k = 1:size(runs, 1)
             t0 = tic;
             try
@@ -285,6 +295,11 @@ for b = 1:numel(S.bands)
         end
         fprintf('static analyses: %.0f s\n', toc(t0));
         if ~S.dynamic, continue; end
+        try                                         % how cut the recordings are (durations count whole segments)
+            state_pieces(S, tag);
+        catch err
+            failures = note_failure(failures, sprintf('%s: pieces of the recordings', tag), err, stop);
+        end
         if S.duration_checks                        % robustness of the duration differences (not a family)
             for ls = S.label_sets
                 try
@@ -325,6 +340,7 @@ catch err
 end
 summary.status(isnan(summary.group_tests)) = "failed";   % a family that failed: no tests, no adjustment
 [summary, families] = adjust_over_families(done, summary, S.alpha, S.figures, S.n_perm);
+[summary, families] = with_states_checks(summary, families, checks);
 summary.code_fingerprint = repmat(string(code), height(summary), 1);
 summary.subject_table_fingerprint = repmat(string(table_fp), height(summary), 1);
 writetable(summary, fullfile(out, 'summary.csv'));
@@ -450,13 +466,11 @@ end
 
 function check_states(S)
 % the states of every band and inverse were made with the current settings
-% of the states (states_settings, stored with them by stage 3; outputs of
-% an earlier version: the settings of provenance_stage3.mat), and from
-% recordings that the current subject table and ID settings give the same
-% IDs and groups; else they are not the states these settings describe,
-% and the run stops
+% of the states, from recordings that the current subject table and ID
+% settings give the same IDs and groups, and from the stage 1 outputs there
+% now (check_state_outputs); else they are not the states these settings
+% describe, and the run stops
 run = bns_run_dir(S);
-prov = [];
 if isfile(fullfile(run, 'provenance_stage3.mat'))
     prov = getfield(load(fullfile(run, 'provenance_stage3.mat'), 'provenance'), 'provenance');
     if isfield(prov, 'complete') && ~prov.complete    % written when stage 3 starts, complete at its end
@@ -466,64 +480,9 @@ if isfile(fullfile(run, 'provenance_stage3.mat'))
 end
 for b = 1:numel(S.bands)
     for iv = 1:numel(S.inv)
-        tag = sprintf('%s_%s_%s', S.inv{iv}, S.bands(b).name, S.conn{S.co});
-        f = fullfile(run, 'Results', ['CAT_IC_dyn_' tag '.mat']);
-        if ~isfile(f), continue; end              % none: its families say so
-        w = whos('-file', f);
-        if ismember('states', {w.name})
-            old = getfield(load(f, 'states'), 'states');
-        else
-            if isempty(prov)
-                pf = fullfile(run, 'provenance_stage3.mat');
-                if ~isfile(pf), return; end       % nothing to compare with
-                prov = getfield(load(pf, 'provenance'), 'provenance');
-            end
-            old = states_settings(prov.settings);
-        end
-        d = settings_changes(old, states_settings(S));
-        if ~isempty(d)
-            error('run_statistics:states', ['The states of %s in %s were made with other settings of the ' ...
-                'states (%s): run the states again with these settings (run_full_pipeline(S, ''from'', 3)), ' ...
-                'or give S.run_name of the run that has them'], tag, run, strjoin(d, ', '));
-        end
-        % the recordings of the states, with the subject IDs and groups
-        % stage 3 gave them (provenance_stage3.mat, tags): the same under
-        % the current subject table and ID settings (S.subs_info,
-        % S.id_column, S.id_regexp, S.group_column), else the states would
-        % be tested with other subjects' covariates or groups
-        if isempty(prov) && isfile(fullfile(run, 'provenance_stage3.mat'))
-            prov = getfield(load(fullfile(run, 'provenance_stage3.mat'), 'provenance'), 'provenance');
-        end
-        if isempty(prov) || ~isfield(prov, 'tags'), continue; end   % (states of an earlier version)
-        r = prov.tags(strcmp({prov.tags.tag}, tag));
-        if isempty(r), continue; end
-        same_recordings(S, r(end), tag, run);
+        check_state_outputs(S, sprintf('%s_%s_%s', S.inv{iv}, S.bands(b).name, S.conn{S.co}));
     end
 end
-end
-
-function same_recordings(S, r, tag, run)
-% the IDs and groups that the current settings give the recordings r.subjects
-% against those the states stored (r.ids, r.groups)
-ws = warning('off', 'all');                          % (recordings in no group: said below)
-c = onCleanup(@() warning(ws));
-[ids, g] = get_subject_groups(S, r.subjects);
-clear c
-g_now = strings(numel(g), 1);
-g_now(g > 0) = string(S.groups(g(g > 0)));
-was = lower(strtrim(string(r.groups(:))));
-bad = find(string(ids(:)) ~= string(r.ids(:)) | lower(strtrim(g_now)) ~= was, 1);
-if isempty(bad), return; end
-error('run_statistics:states_recordings', ['The states of %s in %s were made with other subject IDs or groups ' ...
-    'than the current subject table and ID settings give (S.subs_info, S.id_column, S.id_regexp, ' ...
-    'S.group_column): %s was %s in %s, now %s in %s. Run the states again (run_full_pipeline(S, ''from'', 3)), ' ...
-    'or use the table and settings they were made with'], tag, run, string(r.subjects{bad}), string(r.ids(bad)), ...
-    string(r.groups(bad)), ids(bad), group_or_none(g_now(bad)));
-end
-
-function t = group_or_none(g)
-t = g;
-if ismissing(g) || g == "", t = "no group"; end
 end
 
 function clear_outputs(adir)
@@ -540,8 +499,9 @@ for k = 1:numel(x), delete(fullfile(x(k).folder, x(k).name)); end
 end
 
 function window_mean_note(S)
-% the window mean of a phase measure (S.static_matrices with 'window_mean',
-% the default): one warning per run, which the log (diary) keeps
+% the window mean of a phase measure (S.static_matrices with 'window_mean';
+% the default is the whole recording): one warning per run, which the log
+% (diary) keeps
 phase = intersect(cellstr(S.static_measures), {'wpli', 'ciplv', 'plv', 'pli', 'plv_symorth'}, 'stable');
 if isempty(phase) || ~any(strcmp(cellstr(S.static_matrices), 'window_mean')), return; end
 if isempty(S.window_length)
@@ -551,11 +511,11 @@ else
 end
 if isstruct(S.measure_windows) && ~isempty(fieldnames(S.measure_windows)), w = [w '; or S.measure_windows']; end
 warning('run_statistics:window_mean', ['Static analyses of the window mean of %s (S.static_matrices with ' ...
-    '''window_mean'', the default): the mean of short windows (%s) is biased upwards, the more so the ' ...
+    '''window_mean''): the mean of short windows (%s) is biased upwards, the more so the ' ...
     'shorter the window and the narrower the band, and follows band power more than the whole-recording ' ...
     'value; a weak coupling can be missed. For wPLI, the window mean correlated 0.25-0.55 across recordings ' ...
     'with the whole-recording value in one dataset and was 3-8 times it in another. For phase measures ' ...
-    '''full'' is recommended (S.static_matrices = {''full''}, or both); with the window mean, add band power ' ...
+    'the whole recording (''full'', the default) is recommended; with the window mean, add band power ' ...
     '(the PSD analysis, stage 2) as a covariate. docs/static_mode.md'], strjoin(phase, ', '), w);
 % bands anchored on the IAF whose width changes with it (one fixed edge):
 % their windows are those of the band at IAF 10 Hz, but window length x
@@ -573,6 +533,53 @@ if ~isempty(vary)
         'length x bandwidth, and so the window mean''s bias, still follows the IAF (in delta 1 Hz to IAF - 6, ' ...
         'higher at a lower IAF). For these bands use the whole-recording matrices (''full'') or fixed bands. ' ...
         'docs/individual_alpha_frequency.md'], strjoin(phase, ', '), strjoin(vary, ', '));
+end
+end
+
+function t = states_checks(S, tag)
+% the checks of the states of tag (stage 3: results.checks; states made
+% before them: computed here from the same results), as a text for the
+% tables: "passed", "failed: <checks>", or "" without states; a warning
+% when some failed, since their families are tested and adjusted anyway
+t = "";
+f = fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']);
+if ~isfile(f), return; end
+r = getfield(load(f, 'results'), 'results');
+if isfield(r, 'checks')
+    C = r.checks;
+else
+    rule = S.k_selection;
+    if ~isempty(S.k_fixed), rule = 'S.k_fixed'; end
+    ws = warning('off', 'all');                      % (stage 3's warnings: in its log)
+    c = onCleanup(@() warning(ws));
+    C = state_checks(S, r, S.NCs, rule, tag);
+    clear c
+end
+if C.failed == ""
+    t = "passed";
+    return
+end
+t = "failed: " + C.failed;
+warning('run_statistics:states_checks', ['%s: checks of the states failed (%s; stage 3, states_checks_%s.csv). ' ...
+    'The families of the states (microfeatures, GT, sequence, language) are tested and adjusted anyway: ' ...
+    'read them with the column states_checks of summary.csv and families.csv'], tag, C.failed, tag);
+end
+
+function [summary, families] = with_states_checks(summary, families, checks)
+% the column states_checks: the checks of the states (states_checks) on the
+% rows of their families, "" on the others (state-free, windows, static)
+state_family = @(f) ~cellfun(@isempty, regexp(cellstr(f), '^(microfeatures|GT|sequence|language)_', 'once'));
+summary.states_checks = strings(height(summary), 1);
+for i = find(state_family(summary.family))'
+    if isKey(checks, char(summary.tag(i))), summary.states_checks(i) = checks(char(summary.tag(i))); end
+end
+if ~height(families), return; end
+families.states_checks = strings(height(families), 1);
+key = string(families.family);                     % tag | family | comparison or correlation set
+tags = extractBefore(key, " | ");
+fam = extractBefore(extractAfter(key, " | "), " | ");
+for i = find(~ismissing(fam) & state_family(fillmissing(fam, 'constant', "")))'
+    if isKey(checks, char(tags(i))), families.states_checks(i) = checks(char(tags(i))); end
 end
 end
 

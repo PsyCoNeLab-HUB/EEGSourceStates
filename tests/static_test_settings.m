@@ -6,8 +6,8 @@ function S = static_test_settings()
 %   a static-only one: eLORETA on the 68 Desikan-Killiany regions of
 %   the 10-05 template cap, the alpha band, wPLI and orthogonalised AEC, the
 %   four feature families, split halves of 10-s blocks, Brainstorm's filter
-%   widths, the whole-recording matrices (S.static_matrices = {'full'}; the
-%   default is the window mean) with the template's windows and pieces of
+%   widths, the whole-recording matrices (S.static_matrices = {'full'}, the
+%   default) with the template's windows and pieces of
 %   at least 4 s. The tests change the data, results and statistics fields.
 S = pipeline_settings();
 S.dynamic = false;
@@ -30,7 +30,7 @@ S.save_scouts = false;
 S.reliability = true;
 S.reliability_block = 10;
 S.static_measures = {};
-S.static_matrices = {'full'};                      % the whole recording (the default: the window mean)
+S.static_matrices = {'full'};                      % the whole recording (the default)
 S.min_segment = 4;
 S.window_cycles = 6;
 S.window_length = [];

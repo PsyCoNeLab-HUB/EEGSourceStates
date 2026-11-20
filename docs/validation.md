@@ -176,7 +176,7 @@ toolbox of Poulsen et al., PALM, Python with statsmodels or the other
 modules they name);
 `test_psd/test_cluster_test_equals_fieldtrip` without FieldTrip;
 `test_static_statistics/test_graph_metrics_equal_bct` without BCT;
-`test_stage4/test_fdr_bh_equals_mafdr` without the Bioinformatics
+`test_static_decisions/test_fdr_bh_equals_mafdr` without the Bioinformatics
 Toolbox; `test_anatomy/test_make_anatomy_template` without Brainstorm's
 ICBM152 template, and `test_anatomy/test_leadfield_of_a_changed_head` when
 OpenMEEG's programs are installed (the other route is then taken);
@@ -687,8 +687,8 @@ them:
 | Family max-statistic | PERMUTOOLS `permuttest2` max correction (Crosse et al. 2024; lines 208–221), FieldTrip `correctm = 'max'` (Westfall & Young 1993) | adapted to tests of different N, covariates and missing values on shared permutations (`permu_ttest_permu_corr_BNS.m`) | against `permuttest2` (above) |
 | t to z before the maximum | PALM `palm_gtoz` (Winkler et al. 2014), as for maxima over contrasts (Alberton et al. 2020) | its formula (`t_to_z.m`) | equal to `palm_gtoz` (`test_reference_statistics`) |
 | Group test statistic and its df, z per permutation | PALM's v statistic with variance groups (`fastv`, `-vg`, `-twotail`; Winkler et al. 2014) | adapted (`welch_G.m`, `perm_ancova_maxT.m`): the same statistic, df and z, on the pipeline's shared permutations | against PALM itself (below) |
-| Benjamini–Hochberg | Benjamini & Hochberg 1995; MATLAB `mafdr(p, 'BHFDR', true)` | `fdr_bh.m` | equal to `mafdr` (`test_stage4`) |
-| Selection over families | Benjamini & Bogomolov 2014 | `family_adjust.m` | by hand (`test_stage4`); null runs above |
+| Benjamini–Hochberg | Benjamini & Hochberg 1995; MATLAB `mafdr(p, 'BHFDR', true)` | `fdr_bh.m` | equal to `mafdr` (`test_static_decisions`) |
+| Selection over families | Benjamini & Bogomolov 2014 | `family_adjust.m` | by hand (`test_stage4`, `test_static_decisions`); null runs above |
 | Scalp maps | FieldTrip `ft_prepare_layout`, `ft_plot_topo` | called (`psd_figures.m`) | |
 
 The cluster test with FieldTrip's rules (cluster masses are sums of z),
@@ -736,6 +736,14 @@ SD, 5 columns, 2 with missing values, 2,000 datasets, 499 permutations):
 | raw G, age as covariate | 0.115 (0.101–0.129) | 0.059–0.071 |
 | z, age as covariate (the pipeline) | 0.070 (0.059–0.081) | 0.045–0.054 |
 
+Each column's p holds its level; the family-wise error of the
+max-statistic, on which `p_maxT`, `family_p` and the selection of
+families rest, does not quite (0.07). One permutation of the subjects
+is shared by every column, so the permuted columns keep the pooled
+covariance of the two groups, not the covariance the smaller, more
+variable group gives the real statistics: when the groups differ in
+both variance and the correlation of their columns, the max-statistic
+can be liberal, and more so in larger families (not simulated here).
 On the same data PALM and the pipeline agree: G and df equal, p_maxT of
 the strongest column 0.040 and 0.042 (20,000 permutations each). Scripts:
 `tools/validation/palm_comparison.m` (PALM's folder as its second
@@ -827,7 +835,11 @@ plug-in estimates fell with fewer switches:
   surrogates have runs of one window, which the smoothed labels cannot
   have, so the surrogates' G is no null for them (on stationary sequences
   with runs of at least 6 windows the effect size was −0.011 to −0.005 and
-  moved with the mean run).
+  moved with the mean run). For raw labels it is computed but not tested,
+  for the same reason in a weaker form: the runs of overlapping windows
+  are not geometric (one-window runs are rare), so the first-order
+  surrogates do not centre it, and its excess follows the regularity of
+  the dwell times (`DwellCoVRatio`).
 - **No test without degrees of freedom.** `Irreversibility` is NaN when
   the pairs of states seen form no cycle, and `Memory` when no state is
   entered from two states and left to two (both always with 2 states),

@@ -10,7 +10,7 @@ compares groups, or correlates with clinical scores, on:
 - the static connectivity;
 - band power.
 
-![From EEG recordings and a head model to sources in atlas regions, connectivity in sliding windows, brain network states with their leading network, the labelled and smoothed states of each recording and their features (time, graph metrics, sequence), the static connectivity with its network measures, and power spectra, then group differences and correlations](docs/pipeline.svg)
+![From EEG recordings and a head model to sources in atlas regions, connectivity in sliding windows, brain network states (their networks descriptive), the labelled and smoothed states of each recording and their features (time, graph metrics, sequence), the static connectivity with its network measures, and power spectra, then group differences and correlations](docs/pipeline.svg)
 
 | Stage | What it does | Main function |
 |---|---|---|
@@ -153,9 +153,9 @@ Put the cleaned files in one folder (subfolders are fine, e.g. a BIDS
 
 | | |
 |---|---|
-| Files | EEGLAB, EDF, BDF, BrainVision and FIF (all tested); EGI `.mff` folders. Data are converted to µV. Boundary events (EEGLAB `boundary`, BrainVision `New Segment`) and stretches of NaN cut a recording into pieces, which are filtered and windowed separately. Events marking bad data (`S.bad_events`, e.g. MNE's `BAD_` annotations) are removed. A band in which a recording keeps no piece long enough after the filter's edges are removed is left out of that recording (`bands_skipped`), not the recording (`docs/settings.md`, Files). |
+| Files | EEGLAB, EDF, BDF and BrainVision (tested); FIF (read in a usability run, not in the tests); EGI `.mff` folders (found and keyed in the tests, not read from a recording). Data are converted to µV. Boundary events (EEGLAB `boundary`, BrainVision `New Segment`) and stretches of NaN cut a recording into pieces, which are filtered and windowed separately. Events marking bad data (`S.bad_events`, e.g. MNE's `BAD_` annotations) are removed. A band in which a recording keeps no piece long enough after the filter's edges are removed is left out of that recording (`bands_skipped`), not the recording (`docs/settings.md`, Files). EDF+D and BDF+D files (gaps between their data records) stop the run: export them as continuous data with each gap marked by a boundary event. |
 | Channels | Matched by label (case, `EEG ` prefixes, `-REF` suffixes and T3/T4/T5/T6 = T7/T8/P7/P8 are handled). EOG, ECG, other and flat channels are left out. At least 16 channels (below 32: a warning). Re-reference recordings with mixed reference suffixes (C3-A2, C4-A1) first. |
-| Caps | `'ASA_10-05_343'` takes any 10-20, 10-10 or 10-05 labels. Otherwise give a Brainstorm `channel_*.mat` or a CSV `label,x,y,z` in metres on the ICBM152 head (e.g. from `brainstorm3/defaults/eeg/ICBM152/`). On a cap without 10-20 names, the channel sets named in 10-20 terms (posterior for the IAF, frontal, temporal) take the nearest electrodes. |
+| Caps | `'ASA_10-05_343'` takes any 10-20, 10-10 or 10-05 labels. Otherwise give a Brainstorm `channel_*.mat` or a CSV `label,x,y,z` in metres on the ICBM152 head (e.g. from `brainstorm3/defaults/eeg/ICBM152/`). On a cap without 10-20 names, the channel sets named in 10-20 terms (posterior for the IAF, frontal, temporal) take the nearest electrodes. A recording whose labels are mostly of another system (BioSemi A1–H32, EGI E1…, numbers) stops with `'ASA_10-05_343'` rather than place its few 10-20 namesakes there: give its own channel file. |
 | Head model | The ICBM152 template (default), another template, or one head per subject from T1 MRIs (`S.anatomy`, `tools/make_anatomy.m`, `docs/anatomy.md`). The cortex normals are taken as directions: normals not of unit length are normalised, with a warning, for the inverse and for the regions' sign flip. |
 | Atlases | `'Desikan_Killiany_68'` (default), a Brainstorm scout file on the ICBM152 cortex, or an atlas by name (`'Destrieux'`, `'DKT'`, `'Schaefer_100_17net'`, ...). Network results need a region table such as `4- Analysis/DK68_networks.csv` (`S.network_table`). |
 | Rates, lengths | Any. `S.core_start` and `S.core_duration` set the stretch of each file analysed; bad segments, flat or missing stretches and the trimmed edges of pieces are then removed from it, so the seconds analysed still differ between recordings (`analysed_s` in `stage1_summary.csv`). Connectivity estimates depend on the amount of data: compare it between groups. |
@@ -296,6 +296,11 @@ row per recording, with:
    `docs/psd.md`, "Reading the measures").
 2. `Statistical analysis/summary.csv` and `clusters.csv`.
 3. The scalp and cortex maps in `figures/`.
+   Absolute regional power and the 1/f offset share one scale only when
+   every recording has the same inverse operator (one head, the same
+   channels, eLORETA or wMNE): otherwise a warning (`psd:absolute_scale`),
+   and relative and periodic power, the exponent and the alpha frequency
+   are the measures to read.
 4. `region_power_check.csv`: how much of its sources' power each region's
    signal keeps; `region_point_spread.csv`: how much of each region's
    signal comes from its own sources (leakage from the rest of the cortex,
@@ -318,7 +323,15 @@ reading any state result:
   `state_region_power_<tag>.png`; with leakage, not necessarily the
   regions where the activity is: `region_point_spread.csv` of stage 2);
 - `continuum_test_*.csv`: are the states clusters, or a partition of a
-  continuum? If a continuum, read the state-free features first.
+  continuum? If a continuum, read the state-free features first;
+- `states_checks_*.csv`: these checks in one row, with two more: whether
+  k is the largest of `S.NCs` (a larger k may be as stable), and whether
+  the states follow the recordings rather than time (Cramér's V of
+  recording × state, and the share of recordings with 90% or more of
+  their windows in one state: coverage then measures a static
+  difference). Column `failed` names the checks that failed, each with
+  a warning. Stage 4 tests the families of the states anyway, and copies
+  the verdict into `summary.csv` and `families.csv` (`states_checks`).
 
 **Stage 4.** In `.../<run>/Analysis/Statistical analysis/`:
 1. The log lists the recordings in each comparison and correlation set,
@@ -391,12 +404,12 @@ defaults, are in `docs/settings.md`.
 | `S.NCs`, `S.k_selection`, `S.k_fixed` | 3:7, `'stability'`, none | numbers of states tested, how one is chosen, or a fixed one (named as the rule in the stage-3 log) |
 | `S.clustering`, `S.clustering_engine` | `'modkmeans'`, `'fast'` | how windows become states: modified k-means (polarity ignored) or `'kmeans_correlation'` (k-means with correlation distance, sign kept, k-means++ starts; stage 3 stops on a window with the same value on every edge); `'fast'` gives the toolboxes' labels from the same starts, `'toolbox'` runs them (`docs/settings.md`) |
 | `S.null_test`, `S.continuum_test` | 19 surrogates, 19 nulls | the tests of the states (0 = no test) |
-| `S.sequence_features`, `S.sequence_windows`, `S.sequence_surrogates` | on, `'shortest'`, 200 | Markov and information features of each recording's state sequence, raw and smoothed labels, tested as the families `sequence_raw` and `sequence_smoothed`; every recording cut to the shortest one's number of windows; first-order Markov surrogates of each recording for the syntax test, the null G and the bias correction of the entropy, returns and dwell ratio (`docs/settings.md`) |
+| `S.sequence_features`, `S.sequence_windows`, `S.sequence_surrogates` | on, `'shortest'`, 200 | Markov and information features of each recording's state sequence, raw and smoothed labels, tested as the families `sequence_raw` and `sequence_smoothed`; every recording cut to the shortest one's number of windows; first-order Markov surrogates of each recording for the syntax test, the null G and the bias correction of the entropy, returns and dwell ratio; `NonStationarity` is computed, not tested (`docs/settings.md`) |
 | `S.subs_info`, `S.id_column`, `S.group_column`, `S.groups` | `participants.tsv`, `participant_id`, `group`, control/patient | the subject table |
 | `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns), covariates, correlation sets |
 | `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'permutation'` | or `'spearman'` (ranks: for skewed scores); or `'wild_bootstrap'` (with fewer than about 100 recordings, or a spread that changes with the score) |
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
-| `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `window_mean`; `global` | static connectivity: measures, matrices (`'window_mean'`: the mean of each measure's windows, also in a static-only run; `'full'`: each measure over the whole recording, recommended for phase measures (stage 4 warns once per run about their window mean); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
+| `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `full`; `global` | static connectivity: measures, matrices (`'full'`: each measure over the whole recording; `'window_mean'`: the mean of each measure's windows, also in a static-only run, biased upwards for phase measures and following band power (stage 4 warns once per run); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
 | `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive) |
 | `S.run_name`, `S.analysis_name`, `S.replace_outputs` | none, none, `false` | name of the run folder of stages 3 and 4 and of the PSD folder; a variant of the statistics next to the existing ones (`Analysis_<name>`); outputs made with other settings are kept and the run stops, unless `S.replace_outputs = true` (one `S.results` folder per configuration of stage 1) |
 | `S.parallel`, `S.max_workers` | on, 8 | parallel computing (at most the computer's workers) |
@@ -474,12 +487,32 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   statistics warn; `docs/individual_alpha_frequency.md`).
 - **States are always found.** A number of states is chosen even when
   there are no clusters, so read the stability, surrogate and continuum
-  tests first. Reproducible states can still be a partition of a
+  tests first (`states_checks_*.csv`; column `states_checks` of the
+  stage 4 tables). Reproducible states can still be a partition of a
   continuum. Only `S.state_conn` is clustered: the states of another
   measure need their own run of stages 3 and 4. Coverage sums to 1 over
   the states, so its group effects are not independent across states.
+  A state a recording never visits has no duration (NaN): the recording
+  is left out of that state's duration tests (`N_A`, `N_B` in each row),
+  so when the groups differ in coverage, those tests compare the
+  recordings that visit the state. Durations and occurrences count the
+  segments that start and end inside a continuous piece, so a recording
+  cut into more or shorter pieces (boundaries, removed stretches) has
+  shorter durations with the same dynamics: `state_pieces.csv` gives the
+  pieces per recording, with a warning when the groups differ.
+- **State maps are not validated.** The simulations recover which state
+  each window is in (84–92% of the windows), not what the states look
+  like: the recovered maps resembled the planted networks weakly, no
+  better than with the channels shuffled (`docs/validation.md`,
+  Simulations). Read a state's strongest network (the figures,
+  `state_network_contrast`) as a description; its network-label tests
+  (random and spin nulls) ask only whether the edges that define the
+  state gather in a network.
 - **Signed measures.** AEC and dwPLI can be negative. The graph and
-  language features use the positive part of each matrix; the laterality
+  language features of the states use the positive part of each matrix;
+  the static families use it for AEC but dwPLI's signed weights (its
+  strength only: centred on 0 without coupling, its positive part is
+  biased upwards by the noise; `docs/static_mode.md`). The laterality
   of a near-empty network swings between −1 and 1. The coefficients of
   variation of the state-free features use the absolute mean, those of
   stage 3 the signed mean (the same for its non-negative measures); those
@@ -491,14 +524,18 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   the brain. The smoothed labels have few switches, usually too few for
   the syntax test.
 - **Designs.** Two-group contrasts with linear covariates, and
-  correlations. There are no models for more than two groups at once,
-  interactions or repeated measures.
+  correlations. There are no models for more than two groups at once
+  (no omnibus F: each pair of groups is its own comparison, its
+  covariates estimated from those two groups), multi-df contrasts,
+  interactions (group × age), one-sided tests, or paired and repeated
+  measures; the permutations assume one recording per participant.
 - **Statistics.**
   - Unequal groups: each statistic is turned into z on its own degrees of
     freedom before counting, so a small group much more variable than the
     other (8 vs 30, 3 × the SD) gives about nominal rates per test (0.041
     at 0.05, 0.007 at 0.01). The family-wise error of a few columns was
-    0.07 at 0.05 (10 vs 25), and Freedman–Lane permutations with
+    0.07 at 0.05 (10 vs 25), possibly more in larger families when the
+    groups' columns also differ in correlation; Freedman–Lane permutations with
     covariates are slightly liberal at strong imbalance (about 0.055 at
     0.05) (`docs/validation.md`, Unequal groups).
   - A family can be selected only when 1/(`S.n_perm` + 1) ≤ `S.alpha` /

@@ -16,8 +16,8 @@ verifyFalse(tc, S.dynamic);
 verifyEqual(tc, S.static_measures, {'wpli', 'aec_orth'});      % every measure of S.conn
 verifyEqual(tc, S.static_matrices, {'full'});                  % as static_test_settings sets it
 S = static_test_settings();
-S.static_matrices = {};                                        % the default: the window mean
-verifyEqual(tc, check_settings_quietly(S).static_matrices, {'window_mean'});
+S.static_matrices = {};                                        % the default: the whole recording
+verifyEqual(tc, check_settings_quietly(S).static_matrices, {'full'});
 verifyEqual(tc, S.static_families, {'global', 'networks', 'regions', 'power'});
 S = static_test_settings();
 S.state_conn = 'plv';                                          % not in S.conn: no states anyway
@@ -178,15 +178,12 @@ end
 
 function test_simulation_needs_the_whole_recording(tc)
 % run_static_simulation (and run_static_demo) report on the whole-recording
-% results: with the window mean only (the default) it stops at once,
-% before simulating, instead of after stage 1 and the statistics on a
-% missing file
+% results: with the window mean only it stops at once, before simulating,
+% instead of after stage 1 and the statistics on a missing file
 addpath(fullfile(tc.TestData.root, 'simulation'));
 S = static_test_settings();
-for m = {{'window_mean'}, {}}
-    S.static_matrices = m{1};
-    verifyError(tc, @() run_static_simulation(tempname, struct(), S), 'run_static_simulation:full');
-end
+S.static_matrices = {'window_mean'};
+verifyError(tc, @() run_static_simulation(tempname, struct(), S), 'run_static_simulation:full');
 verifyNotEmpty(tc, regexp(fileread(fullfile(tc.TestData.root, 'run_static_demo.m')), ...
     'S\.static_matrices = \{''full''\};', 'once'));          % the demo asks for the whole recording
 end

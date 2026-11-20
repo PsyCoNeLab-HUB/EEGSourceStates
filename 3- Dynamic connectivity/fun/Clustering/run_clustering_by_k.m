@@ -49,6 +49,7 @@ Res.seeds = seed + NCs;
 end
 
 function R = one_k(fit, X, K, opts, seed)
-rng(seed + K, 'twister');
+old = rng(seed + K, 'twister');                      % the caller's generator is restored after
+c = onCleanup(@() rng(old));
 R = fit(X, K, opts);
 end

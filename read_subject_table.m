@@ -71,6 +71,7 @@ switch lower(ext)
 end
 T = numeric_text_columns(T, S.id_column);
 text_covariates(T, S, opts);
+lost_numbers(T, S, opts);
 missing_codes(T, S);
 if ~ismember(S.id_column, T.Properties.VariableNames)
     error('read_subject_table:id', 'Column %s (S.id_column) not in %s; columns: %s%s', S.id_column, ...
@@ -229,7 +230,7 @@ function d = decimal_separator(file, delimiter)
 % comma (European Excel export): readtable then reads "286,5" correctly;
 % with '.', a column holding "400" and "286,5" gets NaN for "286,5", silently
 d = '.';
-delimiter = cellstr(delimiter);
+delimiter = strrep(cellstr(delimiter), '\t', char(9));   % '\t' as written for readtable: the tab itself
 if any(strcmp(delimiter, ',')), return; end
 txt = fileread(file);
 sep = regexptranslate('escape', strjoin(delimiter, ''));
@@ -255,6 +256,38 @@ for v = string(T.Properties.VariableNames)
         T.(v) = y;
     end
 end
+end
+
+function lost_numbers(T, S, opts)
+% a numeric column with values that are not empty, not a missing-value code
+% and hold digits, but were read as missing ("286,5" in a column of
+% numbers with a decimal point, "12 years"): a warning naming them, once
+% per file and MATLAB session, since every test then leaves those subjects
+% out of that column silently (covariates: text_covariates stops before)
+persistent said
+if isempty(said), said = {}; end
+cols = T.Properties.VariableNames(varfun(@(v) isnumeric(v) && ~islogical(v), T, 'OutputFormat', 'uniform'));
+cols = intersect(setdiff(cols, {S.id_column}), opts.VariableNames, 'stable');
+if isempty(cols), return; end
+o = setvartype(opts, cols, 'string');
+o.SelectedVariableNames = cols;
+R = readtable(S.subs_info, o);
+msg = strings(0, 1);
+for i = 1:numel(cols)
+    x = strtrim(string(R.(cols{i})));
+    v = double(T.(cols{i}));
+    lost = isnan(v(:)) & ~ismissing(x(:)) & x(:) ~= "" & ~ismember(lower(x(:)), ["n/a", "na", "nan"]) & ...
+        contains(x(:), digitsPattern);
+    if any(lost)
+        bad = unique(x(lost), 'stable');
+        msg(end + 1) = sprintf('%s: %d (%s)', cols{i}, nnz(lost), strjoin('"' + bad(1:min(3, end)) + '"', ', ')); %#ok<AGROW>
+    end
+end
+key = [S.subs_info '|' char(strjoin(msg, ';'))];
+if isempty(msg) || ismember(key, said), return; end
+said{end + 1} = key;
+warning('read_subject_table:lost_values', ['%s: values read as missing in numeric columns (%s): write ' ...
+    'them as plain numbers with one decimal mark, or leave them empty'], S.subs_info, strjoin(msg, '; '));
 end
 
 function text_covariates(T, S, opts)

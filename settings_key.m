@@ -70,7 +70,18 @@ switch part
         variants = {part_struct(S, part)};
         legacy = {};
     case ''
+        % the fields of the bands in one order (name, fmin, fmax, then the
+        % others alphabetically): the key does not depend on the order they
+        % were written in; keys of the order given are accepted too (outputs
+        % made by an earlier version)
+        given = S;
+        if isfield(S, 'bands'), S.bands = band_fields_ordered(S.bands); end
         [variants, legacy] = output_structs(S);
+        if isfield(S, 'bands') && ~isequal(fieldnames(given.bands), fieldnames(S.bands))
+            [v_given, l_given] = output_structs(given);
+            variants = [variants, v_given];
+            legacy = [legacy, l_given];
+        end
     otherwise
         error('settings_key:part', 'Unknown part %s', part);
 end
@@ -96,6 +107,9 @@ if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
         files = [files, sort(fullfile({c.folder}, {c.name}))];
     end
     input_key = file_fingerprint(files);
+    if isfile(file) && ~isempty(edf_discontinuous(file))   % EDF+D / BDF+D: stage 1 stops on them since 1.4.0,
+        input_key = hash_text([input_key '|discontinuous']);   % so outputs made earlier are not up to date
+    end
     if isfield(S, 'anatomy') && ~isempty(S.anatomy)
         A = get_anatomy(S, file);
         if ~isempty(A.key), input_key = hash_text([input_key '|anatomy:' A.key]); end
@@ -114,6 +128,14 @@ for iv = 1:numel(variants)
         accepted{end + 1} = hash_text(jsonencode(Vk)); %#ok<AGROW>
     end
 end
+end
+
+function B = band_fields_ordered(B)
+% name, fmin and fmax first, then any other field alphabetically
+if ~isstruct(B), return; end
+f = fieldnames(B);
+first = intersect({'name'; 'fmin'; 'fmax'}, f, 'stable');
+B = orderfields(B, [first; sort(setdiff(f, first))]);
 end
 
 function [variants, legacy] = output_structs(S)
@@ -146,8 +168,7 @@ if ~dynamic
     Vw = V;  Vw.window_mean = true;
     Lw = L;  Lw.window_mean = true;
     if ~isempty(mw), Vw.measure_windows = mw;  Lw.measure_windows = mw; end
-    if ~isfield(S, 'static_matrices') || isempty(S.static_matrices) || ...   % the default, or asked for
-            any(strcmp(cellstr(S.static_matrices), 'window_mean'))
+    if isfield(S, 'static_matrices') && any(strcmp(cellstr(S.static_matrices), 'window_mean'))   % asked for
         variants = {Vw};
         legacy = {Lw};
     else                                           % whole recording only: no windows, whose settings
@@ -286,28 +307,48 @@ function h = builtin_inputs(S, legacy)
 % the files of inputs/ that stage 1 reads, by content: the cortex, the
 % scouts and the files of each cap and atlas named by the settings:
 % channel_<cap>*.mat, ftLeadfield_<cap>*.mat and scout_<atlas>*.mat (the
-% name followed by _ or .), and the leadfield of a cap given as a file on
-% the shipped head. Not the head model that FieldTrip's route caches there
+% name followed by _ or .), and, for a cap given as a file, the leadfield
+% the run reads on the shipped head (cap_leadfield_file: named by the cap's
+% content and orientation, with the results, or the earlier file of the
+% cap's name in inputs/ while it fits). Not the head model that FieldTrip's route caches there
 % (ftHeadmodel_*.mat, not shipped: computed when OpenMEEG's programs make
 % a leadfield). legacy: the files whose name contains the cap's or atlas's
-% name, as before 1.4.0 (the head model too)
+% name, as before 1.4.0 (the head model too), without the content-named
+% leadfields of caps (made since)
 in = fullfile(S.root, '1- EEG source connectivity', 'inputs');
 d = dir(fullfile(in, '*.mat'));
 names = {d.name};
 use = ismember(names, {'tess_cortex_pial_low.mat', 'scout_Desikan-Killiany_68.mat'});
+read = cell(1, 0);                                 % the leadfields of caps given as files, kept with the results
 for c = [cellstr(S.montages), cellstr(S.atlases)]
-    t = file_tag(c{1});
+    t = regexptranslate('escape', file_tag(c{1}));
+    cap_file = isfile(c{1}) && any(strcmp(c{1}, cellstr(S.montages)));
+    [~, stem] = fileparts(c{1});
     if legacy
-        use = use | contains(names, t, 'IgnoreCase', true);
+        use = use | contains(names, file_tag(c{1}), 'IgnoreCase', true);
+        if isfile(c{1})                            % its leadfield, named with makeValidName (so a name
+            use = use | contains(names, ['ftLeadfield_' matlab.lang.makeValidName(stem) '_'], 'IgnoreCase', true);
+        end                                        % with a space or a leading digit is found too)
+    elseif cap_file                                % the cap's leadfield: the one file the run reads
+        use = use | ~cellfun(@isempty, regexpi(names, ['^(channel|scout)_' t '[_.]'], 'once'));
+        if isempty(which('cap_leadfield_file'))    % stage 1's folder, not yet on the path
+            addpath(fullfile(S.root, '1- EEG source connectivity'));
+        end
+        f = cap_leadfield_file(c{1}, strcmp(field_or(S, 'orientation', 'normal'), 'free'), S);
+        [~, n, e] = fileparts(f);
+        if isempty(regexp(n, '_[0-9a-f]{10}_(normal|free)$', 'once'))   % an earlier file of inputs/:
+            use = use | strcmpi(names, [n e]);     % in its place, as before
+        elseif isfile(f)
+            read{end + 1} = f; %#ok<AGROW>
+        end
     else
-        use = use | ~cellfun(@isempty, regexpi(names, ['^(channel|ftLeadfield|scout)_' regexptranslate('escape', t) '[_.]'], 'once'));
+        use = use | ~cellfun(@isempty, regexpi(names, ['^(channel|ftLeadfield|scout)_' t '[_.]'], 'once'));
     end
-    if isfile(c{1})                                % a cap given as a file: its leadfield on the shipped
-        [~, stem] = fileparts(c{1});               % head is named with makeValidName (so a name
-        use = use | contains(names, ['ftLeadfield_' matlab.lang.makeValidName(stem) '_'], 'IgnoreCase', true);
-    end                                            % with a space or a leading digit is found too)
 end
-h = file_fingerprint(fullfile(in, sort(names(use))));
+if legacy
+    use = use & cellfun(@isempty, regexp(names, '^ftLeadfield_.+_[0-9a-f]{10}_(normal|free)\.mat$', 'once'));
+end
+h = file_fingerprint([fullfile(in, sort(names(use))), unique(read)]);
 end
 
 function V = settings_only(V)
@@ -327,14 +368,25 @@ end
 
 function earlier = equivalent_code(S, code)
 % the earlier stage 1 codes that equivalent_code.txt lists for the current
-% one: rows '<current> <earlier> <note>', lines starting with % are comments
+% one: rows '<current> <earlier> <note>', lines starting with % are comments.
+% A row whose note says 'when the cortex normals are of unit length' holds
+% for the shipped ICBM152 head only (S.anatomy empty: Brainstorm's normals,
+% of unit length): with another head (S.anatomy) its outputs are computed
+% again, since that code differed for normals of other lengths. A row whose
+% note says 'with normal orientation' holds for S.orientation = 'normal'
+% only: the outputs of free orientation are computed again
 earlier = {};
 f = fullfile(S.root, '1- EEG source connectivity', 'equivalent_code.txt');
 if ~isfile(f), return; end
+own_head = isfield(S, 'anatomy') && ~isempty(S.anatomy);
+free = isfield(S, 'orientation') && strcmp(S.orientation, 'free');
 rows = strtrim(splitlines(fileread(f)));
 rows = rows(~startsWith(rows, '%') & strlength(rows) > 0);
 for i = 1:numel(rows)
     w = split(rows{i});
-    if numel(w) >= 2 && strcmp(w{1}, code), earlier{end + 1} = w{2}; end %#ok<AGROW>
+    if numel(w) < 2 || ~strcmp(w{1}, code), continue; end
+    if own_head && contains(rows{i}, 'when the cortex normals are of unit length'), continue; end
+    if free && contains(rows{i}, 'with normal orientation'), continue; end
+    earlier{end + 1} = w{2}; %#ok<AGROW>
 end
 end

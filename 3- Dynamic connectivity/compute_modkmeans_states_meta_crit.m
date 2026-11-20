@@ -61,7 +61,9 @@ end
 
 method = clustering_method(S);
 states = states_settings(S);                        % stored with the states (checked by stage 4)
-ran = struct('tag', {}, 'subjects', {}, 'ids', {}, 'groups', {});   % the recordings of every band and inverse
+ran = struct('tag', {}, 'subjects', {}, 'ids', {}, 'groups', {}, 'stage1', {});   % the recordings of every
+% band and inverse, and the keys of the stage 1 outputs the states were made
+% from ('<settings key>:<input key>' of each recording; stage 4 checks them)
 % the settings from the start (complete = false until the end; the tags as
 % they finish), so that the outputs of a run that stops early are guarded
 % too (guard_states)
@@ -103,9 +105,9 @@ for b = 1:numel(bands)
         cfg.n_parcels = nb_rois;
         [cmat_all, index, sub_trials, cmat_time, pieces, deltat] = load_and_concatenate(cfg);
         [~, ~, anchored] = band_edges(S.bands(b), 10, S.iaf);
-        if max(deltat) - min(deltat) > 0.01 * min(deltat) && ~anchored   % anchored bands: by design
+        if max(deltat) - min(deltat) > 0.01 * min(deltat)   % anchored bands too: their windows use the
             warning('Window steps differ between recordings (%.4f-%.4f s): sampling rates differ', min(deltat), max(deltat));
-        end
+        end                                                 % same reference band (band_ref) for everyone
         % each recording's band edges and individual alpha frequency (anchored bands)
         band_hz = nan(nb_subs, 2);  iaf_hz = nan(nb_subs, 1);  stage1_keys = cell(1, nb_subs);
         for s = 1:nb_subs
@@ -152,7 +154,7 @@ for b = 1:numel(bands)
             Res = run_clustering_by_k(X, cfg.NCs, method, cfg, S.seed, S.parallel, S.max_workers);
             fprintf('%s: %d windows, k = %s, %d restarts each (%.0f s)\n', method.name, size(X, 2), ...
                 mat2str(cfg.NCs), cfg.reps, toc(t0));
-            save(cache, 'Res', 'key', '-v7.3');
+            save_vars(cache, {'Res', 'key'}, {Res, key});
         end
         % the criteria compare windows and maps as the method does
         Xcrit = X;
@@ -185,7 +187,7 @@ for b = 1:numel(bands)
                     S.parallel, S.max_workers, true);
                 fprintf('Stability of the states: %d split-halves x %d numbers of states, %d restarts (%.0f s)\n', ...
                     S.stability.splits, numel(cfg.NCs), S.stability.reps, toc(t1));
-                save(stab_cache, 'St', 'stab_key');
+                save_vars(stab_cache, {'St', 'stab_key'}, {St, stab_key});
             end
             % the largest k as reproducible as the best (within 0.02), the most
             % stable k when none is stable (below 0.6: in the validation grid
@@ -285,9 +287,11 @@ for b = 1:numel(bands)
                 fprintf('Surrogate test: %d phase-randomised datasets, %d states, %d restarts\n', ...
                     S.null_test.n_surrogates, K, S.null_test.reps);
                 t0 = tic;
+                rng_before = rng;                    % it seeds each clustering: the generator restored after
                 null_test = state_null_test(S, method, cfg, K, X, subs, inv{iv}, bands{b});
+                rng(rng_before);
                 fprintf('Surrogate test: %.0f s\n', toc(t0));
-                save(null_cache, 'null_test', 'null_key');
+                save_vars(null_cache, {'null_test', 'null_key'}, {null_test, null_key});
             end
             writetable(null_test, fullfile(path_to_save, ['null_test_' tag '.csv']));
             disp(null_test(:, {'criterion', 'role', 'real', 'surrogate_mean', 'surrogate_sd', 'z', 'p', 'excess', 'relative_excess'}));
@@ -303,7 +307,7 @@ for b = 1:numel(bands)
             if ~isempty(continuum), fprintf('Continuum test: cached result reused\n'); end
             if isempty(continuum)
                 continuum = continuum_test(S, method, cfg, cmat_all, sub_trials, subs_group, K);
-                save(cont_cache, 'continuum', 'cont_key');
+                save_vars(cont_cache, {'continuum', 'cont_key'}, {continuum, cont_key});
             end
             writetable(continuum, fullfile(path_to_save, ['continuum_test_' tag '.csv']));
             disp(continuum(continuum.k == K, :));
@@ -366,8 +370,18 @@ for b = 1:numel(bands)
         % the field name 'stage2' is fixed, so that run IDs stay the same
         run_id = hash_text(jsonencode(struct('key', key, 'k', cfg.NCs(indNbClu), 'stage2', states_settings(S))));
         results.run_id = run_id;
-        save(fullfile(path_to_save, ['CAT_IC_dyn_' tag '.mat']), 'results', 'run_id', 'states', '-v7.3');
+        stage1 = struct('subjects', {subs}, 'keys', {stage1_keys});   % the stage 1 outputs of the states (stage 4 checks them)
+        % the checks in one row (stability, surrogates, continuum, k at the
+        % largest of S.NCs, states that follow the recordings), copied by
+        % stage 4 into its tables for the families of the states
+        results.checks = state_checks(S, results, cfg.NCs, rule, tag);
+        save_vars(fullfile(path_to_save, ['CAT_IC_dyn_' tag '.mat']), {'results', 'run_id', 'states', 'stage1'}, ...
+            {results, run_id, states, stage1});
         writetable(evalCrit.table, fullfile(path_to_save, ['k_criteria_' tag '.csv']));
+        writetable(results.checks, fullfile(path_to_save, ['states_checks_' tag '.csv']));
+        if results.checks.failed ~= ""
+            fprintf('Checks of the states failed: %s (states_checks_%s.csv)\n', results.checks.failed, tag);
+        end
 
         %% 4. Thresholded state networks for plotting (strongest 0.5% of edges)
         NCs = size(results.kept_maps, 3);
@@ -537,7 +551,8 @@ for b = 1:numel(bands)
             end
         end
         clear G cmat_all X Res results
-        ran(end + 1) = struct('tag', tag, 'subjects', {subs}, 'ids', {subs_id}, 'groups', {S.groups(subs_group)}); %#ok<AGROW>
+        ran(end + 1) = struct('tag', tag, 'subjects', {subs}, 'ids', {subs_id}, 'groups', {S.groups(subs_group)}, ...
+            'stage1', {stage1_keys}); %#ok<AGROW>
         provenance.tags = ran;                       % the tags finished so far
         save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
         fprintf('Stage 3 %s finished: %s\n', tag, bns_run_dir(S));
@@ -619,7 +634,9 @@ function [V, key] = load_cached(file, var, key_var, keys)
 % the keys accepted, as clustering_cache_keys gives them); otherwise of a
 % cache of the same name in another run folder of the same BNS analysis
 % folder with such a key (the key names everything the result depends on);
-% [] if none. key: the key of the cache read (KEYS{1} if none)
+% [] if none. key: the key of the cache read (KEYS{1} if none). A cache
+% that cannot be read (truncated by a crash of an earlier version, which
+% saved in place) is skipped with a warning and computed again
 if ~iscell(keys), keys = {keys}; end
 key = keys{1};
 [results_dir, name, ext] = fileparts(file);
@@ -628,21 +645,36 @@ candidates = [{file}, setdiff(fullfile({others.folder}, {others.name}), {file}, 
 V = [];
 for c = candidates
     if ~isfile(c{1}), continue, end
-    K = load(c{1}, key_var);
-    if isfield(K, key_var) && any(cellfun(@(k) isequal(K.(key_var), k), keys))
-        key = K.(key_var);
-        C = load(c{1}, var);
-        V = C.(var);
-        if ~strcmp(c{1}, file), fprintf('(from %s)\n', fileparts(fileparts(c{1}))); end
-        return
+    try
+        K = load(c{1}, key_var);
+        if isfield(K, key_var) && any(cellfun(@(k) isequal(K.(key_var), k), keys))
+            C = load(c{1}, var);
+            V = C.(var);
+            key = K.(key_var);
+            if ~strcmp(c{1}, file), fprintf('(from %s)\n', fileparts(fileparts(c{1}))); end
+            return
+        end
+    catch err
+        V = [];
+        warning('stage3:cache', 'Cache %s cannot be read (%s): not used', c{1}, err.message);
     end
 end
 end
 
 function save_vars(file, names, values)
-% save VALUES under the fixed variable NAMES
+% save VALUES under the fixed variable NAMES, to a temporary file of the
+% same folder renamed when complete: an interrupted save (Ctrl-C, a crash,
+% a full disk) leaves no truncated file under the name read later
 for i = 1:numel(names), V.(names{i}) = values{i}; end
-save(file, '-struct', 'V', '-v7.3');
+[folder, name] = fileparts(file);
+tmp = fullfile(folder, ['.' name '.partial.mat']);
+c = onCleanup(@() delete_partial(tmp));
+save(tmp, '-struct', 'V', '-v7.3');
+movefile(tmp, file, 'f');
+end
+
+function delete_partial(tmp)
+if isfile(tmp), delete(tmp); end
 end
 
 function s = where_run(S, method)

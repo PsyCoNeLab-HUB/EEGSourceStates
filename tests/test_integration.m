@@ -91,7 +91,7 @@ S.file_pattern = {'sub-*/eeg/*.vhdr', 'sub-*/eeg/*.edf', 'sub-*/eeg/*.set'};
 S.id_regexp = '^(sub-\d+)';
 S.srate = [];  S.resample = 256;
 S.core_duration = [];  S.min_segment = 4;
-S.static_matrices = {'full', 'window_mean'};          % both (the default: the window mean only)
+S.static_matrices = {'full', 'window_mean'};          % both (the default: the whole recording only)
 S.montages = {'ASA_10-05_343'};
 S.conn = {'plv', 'wpli', 'aec'};
 S.bands = struct('name', {'beta1'}, 'fmin', {13}, 'fmax', {20});   % the band of the file names below
@@ -171,6 +171,12 @@ verifyTrue(tc, ismember("all", Wr.group) && numel(unique(Wr.region)) > 1);
 verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', 'eloreta_beta1_wpli', ...
     'state_region_power_eloreta_beta1_wpli.png')));
 verifyTrue(tc, all(ismember("sequence_" + string(S.label_sets), M.family)));   % Markov and information features
+Gs = readtable(fullfile(out, 'eloreta_beta1_wpli', 'sequence_raw_group_comparison.csv'), 'TextType', 'string');
+verifyFalse(tc, any(Gs.Parameter == "NonStationarity"));             % computed, not tested
+st = startsWith(M.family, ["microfeatures_", "GT_", "sequence_", "language_"]);   % the families of the states:
+verifyTrue(tc, any(st) && all(startsWith(M.states_checks(st), ["passed", "failed: "])));   % stage 3's checks
+verifyTrue(tc, all(ismissing(M.states_checks(~st)) | M.states_checks(~st) == ""));
+verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results', 'states_checks_eloreta_beta1_wpli.csv')));
 gf = default_group_files(S.groups);                                   % S.group_files is filled in by check_settings
 Q = load(fullfile(bns_run_dir(S), 'Results', ['sequence_features_' gf{1} '_eloreta_beta1_wpli.mat']));
 Q = Q.(['sequencefeatures_' gf{1}]);

@@ -26,7 +26,7 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   and the same on the odd and on the even blocks of
   `S.reliability_block` seconds (`static_halves`, `static_power_halves`;
   `split_halves.m`). With the window mean (`S.static_matrices` with
-  `'window_mean'`, the default, below) stage 1 also
+  `'window_mean'`, below) stage 1 also
   computes the windows, saves their mean as `static_cmats` and the mean
   of the windows inside each half as `static_halves_window`
   (`window_mean_halves.m`): each measure in blocks of
@@ -38,7 +38,7 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   measures' short windows in 10 s
   blocks. With 10 s blocks for every measure, AEC would keep under
   a quarter of its windows in each half and dwPLI none. With
-  `S.static_matrices = {'full'}` it computes no windows and
+  `S.static_matrices = {'full'}` (the default) it computes no windows and
   `static_cmats` is empty. Stage 3 refuses to run.
 - **Statistics** (`run_statistics` → `static_analysis.m`), for every
   band, inverse method and measure of `S.static_measures` (every measure
@@ -121,8 +121,8 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   not over measures and bands.
 - **Toolboxes**: FieldTrip and Brainstorm (restingIAF for individual bands
   or the spectral profile): not modkmeans, CVIK or BCT.
-- **Settings** of the windows (when the window mean is not asked for,
-  `S.static_matrices = {'full'}`) and the states (`window_cycles`, `aec_window`, `state_conn`, the stage 3
+- **Settings** of the windows (when the window mean is not asked for:
+  the default, `S.static_matrices = {'full'}`) and the states (`window_cycles`, `aec_window`, `state_conn`, the stage 3
   fields, `label_sets`,
   `state_free`, `window_measures`, `surrogate_variability`, `sequence_features`,
   `duration_checks`, `network_tests`) are not used, and a warning
@@ -154,8 +154,9 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
 
 Each measure can be estimated in two ways:
 
-- `'window_mean'` (the default, `S.static_matrices = {}`, in both modes):
-  in windows, then averaged. Phase measures
+- `'full'` (the default, `S.static_matrices = {'full'}` or `{}`, in both
+  modes): over all the samples of the recording at once (below).
+- `'window_mean'`: in windows, then averaged. Phase measures
   (PLV, wPLI, PLI, ciPLV): windows of `S.window_cycles` cycles of
   the band centre (6: 0.6 s in alpha) or of `S.window_length` seconds in
   every band, overlapping by `S.window_overlap` (0.5); AEC: windows of
@@ -163,7 +164,7 @@ Each measure can be estimated in two ways:
   O'Neill et al. (2017); dwPLI: windows of 60 cycles of the band centre
   every 30 cycles, each cut into 10 epochs of 6 cycles, the trials of its
   debiased estimate (`docs/settings.md`, `conn`).
-- `'full'`: over all the samples of the recording at once
+- `'full'` in detail: over all the samples of the recording at once
   (`static_connectivity.m`), as Brainstorm (time resolution "none"),
   FieldTrip and MNE estimate static connectivity of continuous data.
   The windows do not enter it: `S.window_overlap`, `S.aec_window`,
@@ -180,13 +181,21 @@ Each measure can be estimated in two ways:
   folders per matrix).
 
 **Which matrix for phase measures.** For wPLI, ciPLV, PLV and PLI the
-whole recording (`'full'`) is recommended: `S.static_matrices =
-{'full'}`, or both. The mean of short windows is biased upwards (in a
+whole recording (`'full'`) is the default and is recommended. The mean of
+short windows is biased upwards (in a
 window of 0.6 s even independent signals give a clearly positive wPLI)
 and follows band power more than coupling (below, "What to expect"), so
 it can be several times the whole-recording value and rank the
-recordings differently. The window mean stays the default (it is made of
-the windows the states use); stage 4 warns once per run
+recordings differently. On real resting-state recordings of two
+studies, the window mean of alpha wPLI (median 0.55, against 0.49 expected
+without coupling, below) followed log alpha power across recordings
+(Spearman ρ 0.67 and 0.71) more than the whole-recording wPLI did (0.48
+and 0.47), and a group difference in its window mean (g −0.32 in both)
+almost vanished in the whole-recording value (g −0.03 and −0.04), the
+groups also differing in alpha power. The window mean (made of the
+windows the states use) is kept as an option,
+`S.static_matrices = {'window_mean'}` or `{'full', 'window_mean'}`;
+stage 4 warns once per run
 when it analyses the window mean of a phase measure
 (`run_statistics:window_mean`, kept in `analysis_log.txt`). With it, give band power (stage 2, `docs/psd.md`) as a
 covariate. AEC (6 s windows) and dwPLI (debiased, windows of 60 cycles) are not

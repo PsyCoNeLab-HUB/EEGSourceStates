@@ -8,9 +8,14 @@ function C = psd_region_check(S, L, out)
 %   S.scout_function 'mean'), and 'vertex_mean', the mean of its sources'
 %   PSDs. In the signal, sources of opposite or shifted phase cancel; in
 %   the mean of the sources' power they do not, so the ratio of the two
-%   band powers is at most 1 with the 'mean' scout function (Cauchy-Schwarz)
-%   and is 1 when the region's sources are coherent; with another scout
-%   function (S.scout_function 'pca': unequal weights) it can exceed 1,
+%   band powers is at most 1 and is 1 when the region's sources are
+%   coherent. The bound holds for the linear scout functions, whose weights
+%   have a norm of at most 1/sqrt(n) for n sources: 'mean' (signs of 1/n:
+%   Cauchy-Schwarz) and 'pca' (Brainstorm's leading eigenvector scaled by
+%   1/sqrt(n), with either orientation: its power is at most the largest
+%   eigenvalue of the sources' cross-spectrum over n, the mean power at
+%   most their trace over n). With 'max', 'power' or 'rms' the region's
+%   signal is no weighted sum of its sources and the ratio can exceed 1,
 %   which the log line says. A region whose
 %   group difference or correlation depends on which of the two is used
 %   holds sources that do not act together.
@@ -112,8 +117,8 @@ for k = k_src
     reg = median(median(ratio, 1, 'omitnan'), 3, 'omitnan');
     [~, lo] = sort(reg(:));
     lo = lo(1:min(5, K));
-    bound = '';                                   % the bound ratio <= 1 holds for the mean only
-    if ~strcmpi(S.scout_function, 'mean')
+    bound = '';                                   % the bound ratio <= 1 holds for 'mean' and 'pca' only
+    if ~any(strcmpi(S.scout_function, {'mean', 'pca'}))
         bound = sprintf(' (scout function ''%s'': the ratio is not bounded by 1)', S.scout_function);
     end
     fprintf(['Region power check (%s): band power of the region signal / mean of its sources'' power, ' ...
