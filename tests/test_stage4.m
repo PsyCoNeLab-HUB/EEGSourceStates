@@ -157,10 +157,11 @@ end
 
 function test_correlation_type_spearman(tc)
 % S.correlation_type 'spearman': the partial Spearman r of partialcorr,
-% named in StatisticalTest; Pearson by default
+% named in StatisticalTest; Pearson and the wild bootstrap by default
 [S, F, T] = simulated_study(tc, 20, 12);
 [~, C] = permu_ttest_permu_corr_BNS(S, F, 'pearson', fullfile(tc.TestData.tmp, 'out_pearson'));
-verifyTrue(tc, all(startsWith(C.StatisticalTest, "partial Pearson r, slope / HC3 SE, Smith permutations")));
+verifyTrue(tc, all(startsWith(C.StatisticalTest, "partial Pearson r, slope / HC3 SE, wild bootstrap (Rademacher, null imposed)")));
+S.correlation_test = 'permutation';
 S.correlation_type = 'spearman';
 [~, C] = permu_ttest_permu_corr_BNS(S, F, 'spearman', fullfile(tc.TestData.tmp, 'out_spearman'));
 verifyTrue(tc, all(startsWith(C.StatisticalTest, "partial Spearman r, slope / HC3 SE, Smith permutations")));

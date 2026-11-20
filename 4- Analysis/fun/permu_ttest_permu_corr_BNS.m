@@ -66,9 +66,10 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %     regular expression, subjects by condition, e.g. patients only):
 %     Pearson or Spearman correlation (S.correlation_type), or partial
 %     correlation (covariates removed from feature and score), tested with
-%     the slope over its HC3 standard error and permutations (with
-%     covariates, of the score residualised on them: Smith;
-%     perm_partial_corr_maxT), or a wild bootstrap (S.correlation_test),
+%     the slope over its HC3 standard error and a restricted wild
+%     bootstrap (S.correlation_test 'wild_bootstrap', the default) or
+%     permutations ('permutation'; with covariates, of the score
+%     residualised on them: Smith; perm_partial_corr_maxT),
 %     StatisticalTest naming the type and the test; zeros treated as
 %     missing only where asked; S.covariate_sets re-run a correlation set
 %     with more covariates;

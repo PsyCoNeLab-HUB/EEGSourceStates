@@ -237,6 +237,7 @@ function test_leverage_and_skipped_bands(tc)
 % a score with a recording of high leverage warns (the HC3
 % permutation test can reject too often with an extreme score and a
 % spread that changes with it), not with the wild bootstrap or Spearman;
+% the wild bootstrap warns when its distinct draws are fewer than S.n_perm;
 % recordings left out of an anchored band are counted per group
 d = tempname;  mkdir(fullfile(d, 'Connectivity'));  c = onCleanup(@() rmdir(d, 's'));
 ids = "s" + (1:30)';
@@ -266,6 +267,16 @@ for o = {{'correlation_test', 'wild_bootstrap'}, {'correlation_type', 'spearman'
     lastwarn('');  evalc('check_sample_sizes(So)');  [~, id] = lastwarn();
     verifyNotEqual(tc, id, 'run_statistics:leverage');
 end
+S.correlation_test = 'wild_bootstrap';  S.n_perm = 20000;   % 30 recordings: 2^29 distinct draws
+lastwarn('');  evalc('check_sample_sizes(S)');  [~, id] = lastwarn();
+verifyNotEqual(tc, id, 'run_statistics:wild_bootstrap_draws');
+S.correlations.subjects = {'grp', '==', 'SZ'};             % 15 recordings: 2^14 = 16384 < 20000 draws
+verifyWarning(tc, @() check_sample_sizes(S), 'run_statistics:wild_bootstrap_draws');
+lastwarn('');  evalc('check_sample_sizes(S)');  msg = lastwarn();
+verifySubstring(tc, msg, '2^(n - 1) = 16384');
+S.correlation_test = 'permutation';
+lastwarn('');  evalc('check_sample_sizes(S)');  [~, id] = lastwarn();
+verifyNotEqual(tc, id, 'run_statistics:wild_bootstrap_draws');
 S.correlations = S.correlations([]);
 verifyWarning(tc, @() check_sample_sizes(S), 'run_statistics:bands_skipped');
 lastwarn('');  evalc('check_sample_sizes(S)');  msg = lastwarn();       % the last band named: theta_iaf

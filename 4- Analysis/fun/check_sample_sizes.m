@@ -34,6 +34,12 @@ function report = check_sample_sizes(S, ids)
 %   - a warning naming the numeric covariates not in
 %     S.categorical_covariates with 3 to 5 distinct whole values (a site
 %     coded 1, 2, 3 enters as one straight line, not as categories);
+%   - with S.correlation_test 'permutation' and Pearson, a warning
+%     (run_statistics:leverage) for a score with a recording of high
+%     leverage; with 'wild_bootstrap' (the default), a warning
+%     (run_statistics:wild_bootstrap_draws) when a correlation set has so
+%     few recordings n that its 2^(n - 1) distinct draws are fewer than
+%     S.n_perm (p values no finer than about 1 / 2^(n - 1));
 %   - the IDs of the table matched to recordings ignoring case or leading
 %     zeros (read_subject_table);
 %   - a warning (run_statistics:bands_skipped) for each band anchored on
@@ -155,6 +161,14 @@ for k = 1:numel(sets)
             cs.name, strjoin(lev, ', '));
     end
     needc = size(Zc, 2) + 4;
+    m = min(n(n >= needc));                          % the fewest recordings of a tested score
+    if strcmp(S.correlation_test, 'wild_bootstrap') && ~isempty(m) && 2 ^ (m - 1) < S.n_perm
+        warning('run_statistics:wild_bootstrap_draws', ['Correlation set %s: %d recordings at the fewest, so the ' ...
+            'wild bootstrap has only 2^(n - 1) = %d distinct draws (sign patterns, up to their sign) for %d ' ...
+            'draws asked: its p values are no finer than about 1 / %d. S.correlation_test = ''permutation'' ' ...
+            '(n! orderings) is finer, exact when feature and score are independent, but rejects too often when ' ...
+            'the spread of a feature changes with the score'], cs.name, m, 2 ^ (m - 1), S.n_perm, 2 ^ (m - 1));
+    end
     ok = max(n) >= needc;
     fprintf('  correlations %s: %d score(s), %d to %d recordings, %d covariate column(s) (%s)%s\n', cs.name, numel(sc), ...
         min(n), max(n), size(Zc, 2), list_or_none(zc_names), verdict(ok));

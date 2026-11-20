@@ -10,8 +10,9 @@ function [R, D] = perm_partial_corr_maxT(Y, x, Z, opts)
 %   x     n x 1 clinical or cognitive score
 %   Z     n x q covariates for a partial correlation ([] for none)
 %   opts  .n_perm (permutations, or bootstrap draws), .seed, .type
-%         ('Pearson' or 'Spearman', case ignored), .method ('permutation',
-%         the default, or 'wild_bootstrap'; S.correlation_test), .se ('HC3',
+%         ('Pearson' or 'Spearman', case ignored), .method ('permutation'
+%         when not given, or 'wild_bootstrap'; the pipeline passes
+%         S.correlation_test, 'wild_bootstrap' by default), .se ('HC3',
 %         the default; 'HC0' only to compare with references)
 %
 %   The statistic is the slope b of the feature on the score, in the model
@@ -52,7 +53,10 @@ function [R, D] = perm_partial_corr_maxT(Y, x, Z, opts)
 %   the joint distribution. It keeps the link between the score and the
 %   spread of the feature, which a permutation breaks: with 20 to 60
 %   subjects and a strongly heteroscedastic feature it is closer to alpha
-%   than the permutations (docs/validation.md). Its p equals that of
+%   than the permutations (docs/validation.md). A draw and its opposite
+%   signs give the same |t|, so n subjects give 2^(n - 1) distinct draws:
+%   with few subjects its p is coarser than that of permutations
+%   (check_sample_sizes warns when they are fewer than .n_perm). Its p equals that of
 %   wildboottest's WildboottestHC (Python port of fwildclusterboot and
 %   boottest; Rademacher, null imposed, type 11) within Monte Carlo error
 %   (tests/test_reference_statistics, with .se 'HC0', whose p is that of

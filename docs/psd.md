@@ -104,8 +104,8 @@ tests are the channels or regions:
   its CI (Hedges' g, adjusted with covariates) and `g_unadjusted`;
 - every correlation set of `S.correlations` and `S.covariate_sets`:
   (partial) Pearson or Spearman r (`S.correlation_type`), tested with the
-  slope over its HC3 standard error and permutations or a wild bootstrap
-  (`S.correlation_test`);
+  slope over its HC3 standard error and a restricted wild bootstrap
+  (`S.correlation_test`, the default) or permutations;
 - `S.psd.n_perm` permutations (`S.n_perm` when empty); `p_unc`, `p_maxT`
   (max-T over the channels or regions of the measure), `p_maxT_family`
   and `family_p` (max-statistic over the family: the comparison, or the
@@ -116,7 +116,7 @@ tests are the channels or regions:
   families only (`family_adjust.m`; the PSD is its own question, not
   adjusted with the connectivity families of the statistics);
 - with `S.psd.cluster.run` (default), a **cluster test** on the same
-  permutations: FieldTrip's (`ft_statistics_montecarlo` with `correctm =
+  permutations (wild bootstrap draws for the correlations by default): FieldTrip's (`ft_statistics_montecarlo` with `correctm =
   'cluster'`, `clusterstatistic = 'maxsum'`, a parametric threshold, two
   tails with `correcttail = 'prob'`; Maris & Oostenveld 2007), adapted in
   `cluster_perm_test.m` from FieldTrip's `clusterstat` to take every

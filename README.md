@@ -365,12 +365,15 @@ reading any state result:
    `diff` is the adjusted difference and `g` its effect size (over the
    pooled SD of the raw values); `g_unadjusted` is the raw values' g. A
    correlation is tested with the slope over its HC3 standard error
-   (`t_hc3`), more robust than r to a spread that changes with the score
-   but not fully: with fewer than about 100 recordings and a few extreme
-   scores it can still reject too often (`docs/validation.md`; stage 4
-   warns, `run_statistics:leverage`, and `S.correlation_test =
-   'wild_bootstrap'` or `S.correlation_type = 'spearman'` are then safer);
-   `r` is the (partial) correlation.
+   (`t_hc3`), more robust than r to a spread that changes with the score,
+   and by default a restricted wild bootstrap (`S.correlation_test =
+   'wild_bootstrap'`), which stays near `S.alpha` from 20 recordings when
+   that spread changes; permutations (`'permutation'`) can then reject too
+   often below about 100 recordings (`docs/validation.md`; stage 4 warns
+   about extreme scores, `run_statistics:leverage`). With very few
+   recordings the wild bootstrap's p values are coarse (2^(n − 1) distinct
+   draws; warned, `run_statistics:wild_bootstrap_draws`); `r` is the
+   (partial) correlation.
 4. `reliability.csv`: features too noisy within a recording to compare
    groups. The static features have `static_reliability.csv` (window
    means: each measure's halves in blocks of at least 3 of its windows);
@@ -407,7 +410,7 @@ defaults, are in `docs/settings.md`.
 | `S.sequence_features`, `S.sequence_windows`, `S.sequence_surrogates` | on, `'shortest'`, 200 | Markov and information features of each recording's state sequence, raw and smoothed labels, tested as the families `sequence_raw` and `sequence_smoothed`; every recording cut to the shortest one's number of windows; first-order Markov surrogates of each recording for the syntax test, the null G and the bias correction of the entropy, returns and dwell ratio; `NonStationarity` is computed, not tested (`docs/settings.md`) |
 | `S.subs_info`, `S.id_column`, `S.group_column`, `S.groups` | `participants.tsv`, `participant_id`, `group`, control/patient | the subject table |
 | `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns), covariates, correlation sets |
-| `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'permutation'` | or `'spearman'` (ranks: for skewed scores); or `'wild_bootstrap'` (with fewer than about 100 recordings, or a spread that changes with the score) |
+| `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'wild_bootstrap'` | or `'spearman'` (ranks: for skewed scores); or `'permutation'` (exact when feature and score are independent, but above alpha below about 100 recordings when the spread of a feature changes with the score) |
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
 | `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `full`; `global` | static connectivity: measures, matrices (`'full'`: each measure over the whole recording; `'window_mean'`: the mean of each measure's windows, also in a static-only run, biased upwards for phase measures and following band power (stage 4 warns once per run); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
 | `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive) |

@@ -218,10 +218,12 @@ for bad = {'kendall', 1, {'pearson'}}
     S.correlation_type = bad{1};
     verifyError(tc, @() check_settings(S), 'check_settings:correlation_type');
 end
-S = tc.TestData.S;                                      % S.correlation_test: 'permutation' by default
-verifyEqual(tc, check_settings(S).correlation_test, 'permutation');
-S.correlation_test = 'Wild_Bootstrap';
+S = tc.TestData.S;                                      % S.correlation_test: 'wild_bootstrap' by default
 verifyEqual(tc, check_settings(S).correlation_test, 'wild_bootstrap');
+S = rmfield(S, 'correlation_test');
+verifyEqual(tc, check_settings(S).correlation_test, 'wild_bootstrap');
+S.correlation_test = 'Permutation';
+verifyEqual(tc, check_settings(S).correlation_test, 'permutation');
 S.correlation_test = 'bootstrap';
 verifyError(tc, @() check_settings(S), 'check_settings:correlation_test');
 end
