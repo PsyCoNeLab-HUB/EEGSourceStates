@@ -592,8 +592,9 @@ verifyError(tc, @() get_inverse_solution(randn(343, 10), 256, eye(343), [], lfn,
 end
 
 function test_windowed_plv_wpli_equal_direct_formulas(tc)
-% plv_wpli_sliding_window equals the definitions of compute_plv and
-% calc_wpli applied to each window of the recording's analytic signal
+% plv_wpli_sliding_window equals the definitions of PLV (Lachaux et al.
+% 1999) and wPLI (Vinck et al. 2011) applied to each window of the
+% recording's analytic signal
 rng(1);
 fs = 256;
 x = randn(4, fs * 20);
@@ -602,7 +603,9 @@ Z = hilbert(x.').';
 [plv, ~, wpli, ~, full_plv, full_wpli, win] = connectivity.plv_wpli_sliding_window(Z, fs, 1, 0.5);
 for w = [1, 7, numel(win.first_sample)]
     idx = win.first_sample(w):win.first_sample(w) + win.samples - 1;
-    P = connectivity.compute_plv(angle(Z(:, idx)));
+    E = exp(1i * angle(Z(:, idx)));                 % PLV: |mean of exp(1i (phase_i - phase_j))|
+    P = abs(E * E') / numel(idx);
+    P(1:5:end) = 0;
     verifyEqual(tc, double(squeeze(plv(w, :, :))), P, 'AbsTol', 1e-5);
     for i = 1:4
         for j = i + 1:4

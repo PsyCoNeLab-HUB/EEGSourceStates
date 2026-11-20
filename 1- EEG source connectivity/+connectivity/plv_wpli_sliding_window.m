@@ -12,13 +12,13 @@ function [plv, static_plv, wpli, static_wpli, full_plv, full_wpli, win] = plv_wp
 %   full_plv, full_wpli: over all the samples (whole recording)
 %   win: window length, step, first samples and centre samples
 %   PLV = |mean(exp(1i*(phi_x - phi_y)))|; wPLI = |sum Im(Sxy)| / sum |Im(Sxy)|
-%   (Vinck et al. 2011), as connectivity.compute_plv and calc_wpli, but:
+%   (Vinck et al. 2011), but:
 %   the analytic signal of the whole recording is used in every window
 %   instead of a Hilbert transform of each window; the sums of
 %   cross-products (PLV, wPLI numerator) of each window are one matrix
 %   product of its signals (multithreaded), the sums of |Im(Sxy)| (wPLI
 %   denominator) cumulative sums (one pass over the data). Checked against
-%   compute_plv and calc_wpli in the stage 1 tests of EEGSourceStates
+%   these formulas in the stage 1 tests of EEGSourceStates
 %   (tests/test_stage1.m); its whole-recording and windowed values in
 %   tests/test_static_estimators.m (EEGSourceStates and EEGSourceFC).
 [nb_signals, nb_samples] = size(data);
