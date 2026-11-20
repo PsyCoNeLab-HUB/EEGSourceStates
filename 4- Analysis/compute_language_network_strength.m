@@ -7,6 +7,7 @@ function L = compute_language_network_strength(S, tag)
 %   Writes language_strength_<tag>.csv; skipped without S.language_file.
 L = table();
 if isempty(S.language_file) || ~isfile(S.language_file), return; end
+check_state_outputs(S, tag);                         % the states of these settings and stage 1 outputs
 R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'results');
 opt = struct('cCAT', size(R.results.kept_maps, 3), 'language_file', S.language_file);
 rows = {};

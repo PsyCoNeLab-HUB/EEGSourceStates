@@ -29,6 +29,7 @@ function P = state_network_contrast(S, inv, band, tag)
 %   strongly connected in the state's mean connectivity, which is mostly
 %   the pattern common to all states. This function asks what changes
 %   when the brain is in the state, with the recordings as the units.
+check_state_outputs(S, tag);                         % the states of these settings and stage 1 outputs
 R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'results', 'run_id');
 results = R.results;
 P = table();

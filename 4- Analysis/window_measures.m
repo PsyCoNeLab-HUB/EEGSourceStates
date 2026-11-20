@@ -81,6 +81,7 @@ for s = 1:n, R(s).group = string(S.groups(group(s))); end
 K = [];
 x = fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']);
 if isfile(x)
+    check_state_outputs(S, tag);                     % the states of these settings and stage 1 outputs
     res = load(x, 'results');
     res = res.results;
     K = size(res.maps, 3);

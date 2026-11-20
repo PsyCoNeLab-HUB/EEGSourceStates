@@ -19,7 +19,9 @@ function check_state_outputs(S, tag)
 %     MATLAB session while the files stay the same (cached by their
 %     names, sizes and dates).
 %   Called by run_statistics for every band and inverse before any test,
-%   and by load_bns_features, so that a family script called on its own
+%   and by the scripts that read the states (load_bns_features, used by
+%   the family scripts; window_measures, state_network_contrast,
+%   compute_language_network_strength), so that one called on its own
 %   checks the states it reads too.
 run = bns_run_dir(S);
 f = fullfile(run, 'Results', ['CAT_IC_dyn_' tag '.mat']);
