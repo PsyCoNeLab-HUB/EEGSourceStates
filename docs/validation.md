@@ -14,13 +14,19 @@ connectivity measures, leakage correction, smoothing, temporal features,
 criteria, the clustering methods and `modkmeans_fast` against
 `modkmeans`, graph metrics, network profiles, statistics). wMNE equals
 Brainstorm's minimum norm (`bst_inverse_linear_2018`, the same depth
-weighting, SNR and noise covariance) to 1e-12 with free orientations, and
-with the normals when it is given each source's three orientations; as
-stage 1 runs it, with the leadfield along the normals, its depth weights
-come from the gain along the normal (Brainstorm's from the three
-orientations): on the 61-channel cap they correlate 0.88 with
-Brainstorm's, and the filters of each source 0.99 or more
-(`test_reference_connectivity/test_wmne_equals_brainstorm_minnorm`).
+weighting, SNR and noise covariance) to 1e-12, with free orientations and
+with the normals as stage 1 runs it, on the 61-channel cap and on 61
+channels of the 343-electrode cap
+(`test_reference_connectivity/test_wmne_equals_brainstorm_minnorm`). With
+the normals, each source's depth weight comes from its gain in three
+orientations, as in Brainstorm and MNE-Python: the 343-electrode cap's
+leadfield is shipped along the normals, so its gain along two tangents of
+each source is shipped too (`ftLeadfield_ASA_10-05_343_tangential.mat`,
+single precision; with the normal gain it gives the three orientations of
+a new BEM computation to 3e-8). Before 1.4.0 the depth weights came from
+the gain along the normal alone (on the 61-channel cap they correlated
+0.88 with Brainstorm's, and each source's scale was 0.44 to 1.34 times
+Brainstorm's).
 `test_simulation` checks the simulator and the surrogates.
 `test_integration` runs the three stages (`run_full_pipeline`) on a
 "foreign" dataset built from the tests' eight recordings (a BIDS layout of `sub-XX/eeg/`

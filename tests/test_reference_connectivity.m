@@ -37,7 +37,8 @@ function tests = test_reference_connectivity
 %     is tested (test_brainstorm_oenv_relation).
 %   - Brainstorm's minimum norm (bst_inverse_linear_2018, its functions
 %     only, Brainstorm not started) against the wMNE kernel of stage 1
-%     (+wmne) on the 61-channel cap (test_wmne_equals_brainstorm_minnorm).
+%     (+wmne) on the 61-channel cap and on the 343-electrode cap
+%     (test_wmne_equals_brainstorm_minnorm).
 %   Tolerances: 1e-12 in double precision (the whole recording); the
 %   windows are stored in single precision (cmats): 6e-8, one unit in
 %   the last place of a single in [0.5, 1).
@@ -363,15 +364,18 @@ function test_wmne_equals_brainstorm_minnorm(tc)
 % wMNE (+wmne, S.wmne) against Brainstorm's minimum norm
 % (bst_inverse_linear_2018: 'minnorm', 'amplitude', depth weighting with the
 % same exponent and limit, the diagonal of the identity noise covariance
-% after the average reference, a fixed SNR) on the 61-channel cap's
-% leadfield of three orientations: with free orientation as
-% get_inverse_solution computes it, and with the normals when ComputeWMNE
-% is given the three orientations (Brainstorm weights depth by each
-% source's gain over its three orientations), equal to 1e-12.
-% get_inverse_solution with normal orientation (the leadfield projected on
-% the normals, as stage 1 runs it) weights depth by the gain along the
-% normal: other filters (rows r > 0.99, each source's scale up to about
-% half or 1.3 times Brainstorm's)
+% after the average reference, a fixed SNR), equal to 1e-12:
+% - on the 61-channel cap's leadfield of three orientations, with free
+%   orientation and with the normals, as get_inverse_solution computes
+%   them (Brainstorm weights a fixed-orientation source's depth by its
+%   gain over its three orientations; so does wMNE since 1.4.0);
+% - on the 343-electrode cap, whose leadfield is stored along the normals:
+%   with wMNE in S.inv, get_ftHeadmodel_and_ftLeadfield adds each source's
+%   gain in three orientations (leadfield_free, from the gain along two
+%   tangents), whose projection on the normals is the stored gain (single
+%   precision); on the cap's channels of the 61-channel cap, average-
+%   referenced as run_pipeline does, wMNE along the normals equals
+%   Brainstorm's on that gain. Without it, wMNE stops with a message.
 S = tc.TestData.S;
 bst = fullfile(S.toolboxes, 'brainstorm3', 'toolbox');
 assumeTrue(tc, isfile(fullfile(bst, 'inverse', 'bst_inverse_linear_2018.m')), 'Brainstorm not found');
@@ -385,29 +389,54 @@ N = C.VertNormals ./ vecnorm(C.VertNormals, 2, 2);
 n = numel(el.label);
 G = cell2mat(lf.leadfield);
 verifySize(tc, G, [n, 3 * size(N, 1)]);
-M = eye(n) - ones(n) / n;
 w = S.wmne;
+rel = @(K, F) max(abs(K - F), [], 'all') / max(abs(F), [], 'all');
+X = randn(n, 100);
+K = brainstorm_minnorm(G, lf.pos, N, w, 'free');
+F = squeeze(get_inverse_solution(X, 256, eye(n), [], lf, el, C.VertNormals, {'wmne'}, setfield(S, 'orientation', 'free'))); %#ok<SFLD>
+verifyLessThan(tc, rel(K, F), 1e-12, 'free orientation');
+K = brainstorm_minnorm(G, lf.pos, N, w, 'fixed');
+F = squeeze(get_inverse_solution(X, 256, eye(n), [], lf, el, C.VertNormals, {'wmne'}, setfield(S, 'orientation', 'normal'))); %#ok<SFLD>
+verifyLessThan(tc, rel(K, F), 1e-12, 'normals, 61-channel cap');
+% the 343-electrode cap
+Sw = S;  Sw.inv = {'eloreta', 'wmne'};  Sw.orientation = 'normal';
+[~, la] = get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', S.atlases{1}, Sw);
+verifyTrue(tc, isfield(la, 'leadfield_free'));
+Gn = cell2mat(la.leadfield);
+G3 = reshape(cell2mat(la.leadfield_free), size(Gn, 1), 3, []);
+P = reshape(sum(G3 .* reshape(N', 1, 3, []), 2), size(Gn, 1), []);
+verifyLessThan(tc, norm(P - Gn, 'fro') / norm(Gn, 'fro'), 1e-6, 'projection on the normals = the stored gain');
+[~, idx] = ismember(lower(el.label), lower(la.label));
+verifyTrue(tc, all(idx > 0));
+ea = get_ftElec('ASA_10-05_343');
+ea.label = ea.label(idx);  ea.chanpos = ea.chanpos(idx, :);  ea.elecpos = ea.elecpos(idx, :);  ea.tra = eye(numel(idx));
+la.label = la.label(idx);
+for f = {'leadfield', 'leadfield_free'}
+    la.(f{1}) = cellfun(@(g) g(idx, :) - mean(g(idx, :), 1), la.(f{1}), 'UniformOutput', false);
+end
+K = brainstorm_minnorm(cell2mat(la.leadfield_free), la.pos, N, w, 'fixed');
+F = squeeze(get_inverse_solution(X, 256, eye(n), [], la, ea, C.VertNormals, {'wmne'}, Sw));
+verifyLessThan(tc, rel(K, F), 1e-12, 'normals, 343-electrode cap (61 of its channels)');
+verifyError(tc, @() get_inverse_solution(X, 256, eye(n), [], rmfield(la, 'leadfield_free'), ea, C.VertNormals, ...
+    {'wmne'}, Sw), 'get_inverse_solution:wmne_gain');
+end
+
+function K = brainstorm_minnorm(G, pos, N, w, orientation)
+% Brainstorm's minimum norm kernel (bst_inverse_linear_2018) of the gain G
+% (channels x 3 sources: x, y, z), average-referenced, identity noise
+% covariance after the average reference, wMNE's depth weighting and SNR
+n = size(G, 1);
+M = eye(n) - ones(n) / n;
 O = bst_inverse_linear_2018();
 O.NoiseCovMat = struct('NoiseCov', M * M', 'FourthMoment', [], 'nSamples', []);
 O.ChannelTypes = repmat({'EEG'}, 1, n);
 O.InverseMethod = 'minnorm';  O.InverseMeasure = 'amplitude';  O.UseDepth = 1;
 O.WeightExp = w.weightExp;  O.WeightLimit = w.weightLimit;
 O.NoiseMethod = 'diag';  O.SnrMethod = 'fixed';  O.SnrFixed = w.SNR;
-HM = struct('Gain', M * G, 'GridLoc', lf.pos, 'GridOrient', N, 'HeadModelType', 'surface');
-rel = @(K, F) max(abs(K - F), [], 'all') / max(abs(F), [], 'all');
-X = randn(n, 100);
-O.SourceOrient = {'free'};
+O.SourceOrient = {orientation};
+HM = struct('Gain', M * G, 'GridLoc', pos, 'GridOrient', N, 'HeadModelType', 'surface');
 [~, R] = evalc('bst_inverse_linear_2018(HM, O)');
-F = squeeze(get_inverse_solution(X, 256, eye(n), [], lf, el, C.VertNormals, {'wmne'}, setfield(S, 'orientation', 'free'))); %#ok<SFLD>
-verifyLessThan(tc, rel(R.ImagingKernel, F), 1e-12, 'free orientation');
-O.SourceOrient = {'fixed'};
-[~, R] = evalc('bst_inverse_linear_2018(HM, O)');
-F3 = wmne.ComputeWMNE(eye(n), G, lf.pos, N, w.weightExp, w.weightLimit, w.SNR);
-verifyLessThan(tc, rel(R.ImagingKernel, F3), 1e-12, 'normals, depth from the three orientations');
-Fn = squeeze(get_inverse_solution(X, 256, eye(n), [], lf, el, C.VertNormals, {'wmne'}, setfield(S, 'orientation', 'normal'))); %#ok<SFLD>
 K = R.ImagingKernel;
-verifyGreaterThan(tc, min(sum(K .* Fn, 2) ./ sqrt(sum(K .^ 2, 2) .* sum(Fn .^ 2, 2))), 0.99);
-verifyGreaterThan(tc, rel(K, Fn), 0.1, 'normals as stage 1 runs it: depth from the gain along the normal');
 end
 
 function [X, fs, labels] = simulate()

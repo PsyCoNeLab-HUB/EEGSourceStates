@@ -9,7 +9,9 @@ function [ftHeadmodel, ftLeadfield] = get_ftHeadmodel_and_ftLeadfield(montage, a
 %     'EEGLAB_61'      ftLeadfield_EEGLab_61_corrected.mat: the corrected
 %                      electrode positions, average-referenced
 %     'ASA_10-05_343'  ftLeadfield_ASA_10-05_343_normal.mat: 343 standard
-%                      positions, normal orientation only (single, 20 MB)
+%                      positions, normal orientation only (single, 20 MB);
+%                      ftLeadfield_ASA_10-05_343_tangential.mat: the gain
+%                      along two tangents (single, 39 MB), read for wMNE
 %     a channel file   ftLeadfield_<file name>_<content>_normal.mat in
 %                      <S.results>/Connectivity/leadfields/ (cap_leadfield_file:
 %                      named by the file's content, so another cap of the
@@ -17,7 +19,17 @@ function [ftHeadmodel, ftLeadfield] = get_ftHeadmodel_and_ftLeadfield(montage, a
 %                      computed the first time (see below)
 %   ftLeadfield.leadfield{i} is nChannels x 3 (x, y, z) or, for the normal
 %   files, nChannels x 1 (dipole along the cortical normal, ftLeadfield.ori
-%   = 'normal'); get_inverse_solution handles both. With S.orientation =
+%   = 'normal'); get_inverse_solution handles both. With wMNE in S.inv and
+%   the normal orientation, a normal file's leadfield also gets
+%   ftLeadfield.leadfield_free{i}, nChannels x 3, each source's gain in
+%   three orientations, from which wMNE weights depth (as Brainstorm's
+%   minimum norm): for 'ASA_10-05_343' from the shipped normal gain and
+%   ftLeadfield_ASA_10-05_343_tangential.mat (the gain along two tangents of
+%   each source, single precision: x, y, z = normal n, tangents t1, t2 as
+%   G_n n + G_t1 t1 + G_t2 t2), for a cap given as a file from its
+%   three-orientation file (computed the first time, below), on another
+%   head from its leadfield file (computed again with G_free when it has
+%   none). With S.orientation =
 %   'free', a cap given as a file gets its three-orientation leadfield
 %   (G_free) in a file of its own, ftLeadfield_<file name>_<content>_free.mat;
 %   the ASA_10-05_343 file has the normal orientation only. The average reference
@@ -72,12 +84,61 @@ elec = get_ftElec(montage);
 if ~isequal(lower(elec.label(:)), lower(ftLeadfield.label(:)))
     error('get_ftHeadmodel_and_ftLeadfield:labels', '%s: the leadfield channels differ from the montage''s', file_leadfield);
 end
+if wmne_depth(S, ftLeadfield)                       % wMNE's depth weights: each source's gain in three orientations
+    switch montage
+        case 'ASA_10-05_343'
+            ftLeadfield.leadfield_free = asa_free_gain(in, ftLeadfield, cortex_file);
+        otherwise                                   % a cap given as a file: its three-orientation file
+            file_free = cap_leadfield_file(montage, true, S);
+            if ~isfile(file_free)
+                S_free = S;  S_free.orientation = 'free';
+                compute_leadfield(file_channel, file_free, file_headmodel, A, S_free);
+            end
+            L3 = load_leadfield(file_free, true);
+            if ~isequal(lower(L3.label(:)), lower(ftLeadfield.label(:)))
+                error('get_ftHeadmodel_and_ftLeadfield:labels', '%s: its channels differ from %s''s', file_free, file_leadfield);
+            end
+            ftLeadfield.leadfield_free = L3.leadfield;
+    end
+end
+end
+
+function tf = wmne_depth(S, L)
+% wMNE with the normal orientation, on a leadfield of the normal orientation only
+tf = isfield(S, 'inv') && any(strcmp(cellstr(S.inv), 'wmne')) && ...
+    ~(isfield(S, 'orientation') && strcmp(S.orientation, 'free')) && size(L.leadfield{1}, 2) == 1;
+end
+
+function G3 = asa_free_gain(in, L, cortex_file)
+% the ASA cap's gain in three orientations (x, y, z) of each source, from
+% its gain along the normal (L, the shipped file) and along two tangents
+% (ftLeadfield_ASA_10-05_343_tangential.mat): G_n n + G_t1 t1 + G_t2 t2,
+% n, t1, t2 orthonormal (the file's normals: those of the cortex)
+T = load(fullfile(in, 'ftLeadfield_ASA_10-05_343_tangential.mat'), 'G_t1', 'G_t2', 'normals', 't1', 't2', 'labels');
+if ~isequal(lower(cellstr(T.labels(:))), lower(L.label(:)))
+    error('get_ftHeadmodel_and_ftLeadfield:labels', 'ftLeadfield_ASA_10-05_343_tangential.mat: its channels differ from the cap''s');
+end
+C = load(cortex_file, 'VertNormals');
+if max(abs(C.VertNormals ./ vecnorm(C.VertNormals, 2, 2) - T.normals), [], 'all') > 1e-9
+    error('get_ftHeadmodel_and_ftLeadfield:normals', ...
+        'ftLeadfield_ASA_10-05_343_tangential.mat was not made on the normals of %s', cortex_file);
+end
+Gn = cell2mat(L.leadfield(:)');
+G1 = double(T.G_t1);  G2 = double(T.G_t2);
+G3 = zeros(size(Gn, 1), 3, size(Gn, 2));
+for k = 1:3
+    G3(:, k, :) = reshape(Gn .* T.normals(:, k)' + G1 .* T.t1(:, k)' + G2 .* T.t2(:, k)', size(Gn, 1), 1, []);
+end
+G3 = reshape(num2cell(G3, [1, 2]), 1, []);
 end
 
 
 function [ftHeadmodel, ftLeadfield] = other_head(montage, A, S, free)
-% another head (S.anatomy): its cap and leadfield, in its folder
+% another head (S.anatomy): its cap and leadfield, in its folder (with
+% G_free also when wMNE needs it: wmne_depth)
 ftHeadmodel = [];
+need_free = free || wmne_depth(S, struct('leadfield', {{0}}));
+if need_free, S.orientation = 'free'; end            % compute_leadfield then keeps G_free
 file_channel = fullfile(A.dir, ['channel_' file_tag(montage) '.mat']);
 file_leadfield = fullfile(A.dir, ['ftLeadfield_' file_tag(montage) '_normal.mat']);
 if ~isfile(file_channel)
@@ -100,8 +161,9 @@ if isfile(file_leadfield)
     end
     if stale
         fprintf('%s: the head''s surfaces or cap changed, leadfield recomputed\n', file_leadfield);
-    elseif free && ~ismember('G_free', {w.name})
-        fprintf('%s: no three-orientation leadfield (S.orientation = ''free''): recomputed\n', file_leadfield);
+    elseif need_free && ~ismember('G_free', {w.name})
+        fprintf('%s: no three-orientation leadfield (S.orientation = ''free'', or wMNE''s depth weights): recomputed\n', ...
+            file_leadfield);
         stale = true;
     end
     if stale
@@ -116,6 +178,10 @@ end
 ftLeadfield = load_leadfield(file_leadfield, free);
 if ~isequal(lower(elec.label(:)), lower(ftLeadfield.label(:)))
     error('get_ftHeadmodel_and_ftLeadfield:labels', '%s: the leadfield channels differ from the montage''s', file_leadfield);
+end
+if need_free && ~free
+    L3 = load_leadfield(file_leadfield, true);
+    ftLeadfield.leadfield_free = L3.leadfield;
 end
 end
 

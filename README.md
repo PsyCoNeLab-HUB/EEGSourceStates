@@ -466,19 +466,6 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   electrode positions; this is not suitable for children. Individual heads
   from T1 MRIs are possible, with template electrode positions carried to
   each head.
-- **wMNE's depth weighting with fixed orientations.** eLORETA (the
-  default) and LCMV are FieldTrip's. The wMNE kernel
-  (`+wmne/ComputeWMNE.m`, var-EEG-FC's port of a Brainstorm minimum norm)
-  equals Brainstorm's current minimum norm (`bst_inverse_linear_2018`,
-  same depth weighting, SNR and noise covariance) to 1e-12 with free
-  orientations, and with fixed orientations when it is given the three
-  orientations of each source. Stage 1 gives it the leadfield along the
-  normals (the default cap ships only that one): its depth weights then
-  come from the gain along the normal, not from the gain over the three
-  orientations as in Brainstorm and MNE-Python. On the 61-channel cap the
-  depth weights correlate 0.88 with Brainstorm's, the filters of each
-  source 0.99 or more, and each source's scale is 0.44 to 1.34 times
-  Brainstorm's (`test_reference_connectivity/test_wmne_equals_brainstorm_minnorm`).
 - **Source leakage and data rank.**
   - With about 60 channels, a region's estimate mixes in its neighbours.
     wPLI ignores the zero-lag part, but neighbours of truly coupled regions
@@ -695,6 +682,11 @@ seeds and sizes (`tools/validation/README.md`).
   surrogates of `surrogate_variability` take their substream from the
   recording's name. With the same seed, these two give other values than
   in version 1.3.0.
+- Version 1.4.0 changed wMNE with the normal orientation (the default):
+  each source's depth weight now comes from its gain in three
+  orientations, as in Brainstorm's minimum norm and MNE-Python, not from
+  its gain along the normal (`docs/validation.md`), so wMNE's outputs
+  differ from version 1.3.0's; eLORETA's and LCMV's do not.
 
 ## More detail
 

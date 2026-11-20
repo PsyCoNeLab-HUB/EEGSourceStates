@@ -97,14 +97,17 @@ end
 
 function [ftElec, ftLeadfield] = keep_channels(ftElec, ftLeadfield, idx)
 % electrodes and leadfield rows of the channels used, leadfield average-
-% referenced over these channels: the same as in run_pipeline
+% referenced over these channels (also the gain in three orientations
+% that wMNE weights depth with, leadfield_free): the same as in run_pipeline
 ftElec.label = ftElec.label(idx);
 ftElec.chanpos = ftElec.chanpos(idx, :);
 ftElec.elecpos = ftElec.elecpos(idx, :);
 ftElec.tra = eye(numel(idx));
 ftLeadfield.label = ftLeadfield.label(idx);
-for i = 1:numel(ftLeadfield.leadfield)
-    g = ftLeadfield.leadfield{i}(idx, :);
-    ftLeadfield.leadfield{i} = g - mean(g, 1);
+for f = intersect({'leadfield', 'leadfield_free'}, fieldnames(ftLeadfield)')
+    for i = 1:numel(ftLeadfield.(f{1}))
+        g = ftLeadfield.(f{1}){i}(idx, :);
+        ftLeadfield.(f{1}){i} = g - mean(g, 1);
+    end
 end
 end

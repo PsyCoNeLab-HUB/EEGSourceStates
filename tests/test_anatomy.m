@@ -5,7 +5,8 @@ function tests = test_anatomy
 %   static stage 1. A head folder holding the shipped ICBM152's files
 %   (surfaces, cap, and its leadfield) must give exactly the shipped
 %   results; individual heads, the fallback, atlases by name, the
-%   settings and the stale leadfield are checked on it. make_anatomy with
+%   settings, the stale leadfield and wMNE's gain in three orientations
+%   are checked on it. make_anatomy with
 %   Brainstorm's own ICBM152 template (no download; skipped without
 %   Brainstorm's full tree) must give the shipped head. A cap given as a
 %   file of positions must get the shipped cap's leadfield (computed with
@@ -259,6 +260,37 @@ save(fullfile(folder, 'channel_ASA_10-05_343.mat'), '-struct', 'ch');
 A = get_anatomy(S);
 verifyError(tc, @() get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S, A), ...
     'get_ftHeadmodel_and_ftLeadfield:labels');
+end
+
+%% wMNE on another head: each source's gain in three orientations
+function test_wmne_gain_on_another_head(tc)
+% wMNE along the normals weights each source's depth by its gain in three
+% orientations: on another head, the G_free of its leadfield file, read
+% when there (the shipped head's, made from its tangential gain, placed in
+% a copy's file); not read without wMNE; without G_free the leadfield is
+% computed again (here it cannot be: an error, the file kept)
+S = tc.TestData.S;
+S.inv = {'eloreta', 'wmne'};
+S0 = S;  S0.anatomy = '';
+[~, L0] = get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S0, get_anatomy(S0));
+G_free = single(cell2mat(L0.leadfield_free));
+S.anatomy = shipped_copy(fullfile(tc.TestData.tmp, 'heads', 'wmne'));
+save(fullfile(S.anatomy, 'ftLeadfield_ASA_10-05_343_normal.mat'), 'G_free', '-append');
+A = get_anatomy(S);
+[~, L] = get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S, A);
+verifyEqual(tc, cell2mat(L.leadfield_free), double(G_free));
+verifyEqual(tc, cell2mat(L.leadfield), cell2mat(L0.leadfield));
+[~, L] = get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', setfield(S, 'inv', {'eloreta'}), A); %#ok<SFLD>
+verifyFalse(tc, isfield(L, 'leadfield_free'));
+S.anatomy = shipped_copy(fullfile(tc.TestData.tmp, 'heads', 'wmne_no_free'));
+A = get_anatomy(S);
+[st, ~] = system('which om_assemble');
+assumeTrue(tc, st ~= 0, 'OpenMEEG programs installed: the FieldTrip route would compute the leadfield');
+S.openmeeg_python = fullfile(tc.TestData.tmp, 'no_python');
+verifyError(tc, @() quiet(@() get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S, A)), ...
+    'get_ftHeadmodel_and_ftLeadfield:openmeeg');
+verifyTrue(tc, isfile(fullfile(S.anatomy, 'ftLeadfield_ASA_10-05_343_normal.mat')));
+verifyEmpty(tc, dir(fullfile(S.anatomy, '*_partial_*')));
 end
 
 %% The leadfield of a new cap

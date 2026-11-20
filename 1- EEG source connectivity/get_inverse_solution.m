@@ -24,7 +24,14 @@ function [filters, conv] = get_inverse_solution(eeg, srate, noiseCov, ftHeadmode
 %   - data and leadfield are average-referenced (by the caller);
 %   - LCMV and wMNE are computed only when listed in INV (S.inv). LCMV uses
 %     the covariance of this recording (broadband); eLORETA and wMNE do not
-%     depend on the data (noiseCov = identity).
+%     depend on the data (noiseCov = identity);
+%   - wMNE along the normals weights each source's depth by its gain in
+%     three orientations, as Brainstorm's minimum norm
+%     (bst_inverse_linear_2018) and MNE-Python do for fixed orientations:
+%     the leadfield itself when it has three orientations, else
+%     ftLeadfield.leadfield_free (get_ftHeadmodel_and_ftLeadfield adds it
+%     when S.inv includes 'wmne'; average-referenced as the leadfield).
+%     Before 1.4.0 the depth weights came from the gain along the normal.
 %   LCMV inverts the covariance C regularised by lcmv_lambda (FieldTrip's
 %   ft_inv, 'lavrentiev': the first kappa components of C, each 1 / (s +
 %   lambda)). With lcmv_kappa = [] (default) kappa is FieldTrip's:
@@ -88,7 +95,7 @@ if size(ftLeadfield.leadfield{1}, 2) == 3 && ~free
         lf.leadfield{i} = ftLeadfield.leadfield{i} * VertNormals(i, :)';
     end
 end
-for f = intersect(fieldnames(lf)', {'mom', 'ori', 'cfg'}), lf = rmfield(lf, f{1}); end
+for f = intersect(fieldnames(lf)', {'mom', 'ori', 'cfg', 'leadfield_free'}), lf = rmfield(lf, f{1}); end
 lf.label = ftElec.label(:);
 
 ftData.trial = {eeg};
@@ -139,14 +146,36 @@ for iv = 1:numel(inv)
             [~, src] = evalc('ft_sourceanalysis(cfg, timelock)');
             filters(iv, :, :) = reshape(cell2mat(src.avg.filter(:)), [1, n_ori * nb_sources, nb_chan]);
         case 'wmne'
-            Gain = cell2mat(lf.leadfield);                       % nChan x nSources (fixed) or 3 nSources (free)
-            orient = ones(nb_sources, 1);
-            if free, orient = []; end                            % every orientation kept
+            if free
+                Gain = cell2mat(lf.leadfield(:)');               % nChan x 3 nSources, every orientation kept
+                orient = [];
+            else                                                 % along the normals, depth weighted by each
+                Gain = cell2mat(three_orientations(ftLeadfield, nb_chan)');   % source's gain in three orientations
+                orient = VertNormals;
+            end
             filters(iv, :, :) = reshape(wmne.ComputeWMNE(noiseCov, Gain, lf.pos, orient, ...
                 opts.wmne.weightExp, opts.wmne.weightLimit, opts.wmne.SNR), [1, n_ori * nb_sources, nb_chan]);
         otherwise
             error('get_inverse_solution:method', 'Unknown inverse method %s', inv{iv});
     end
+end
+end
+
+function G3 = three_orientations(ftLeadfield, nb_chan)
+% each source's gain in three orientations (x, y, z): the leadfield itself,
+% or, for one of the normal orientation only, ftLeadfield.leadfield_free
+% (get_ftHeadmodel_and_ftLeadfield adds it when S.inv includes 'wmne')
+if size(ftLeadfield.leadfield{1}, 2) == 3
+    G3 = ftLeadfield.leadfield(:);
+elseif isfield(ftLeadfield, 'leadfield_free')
+    G3 = ftLeadfield.leadfield_free(:);
+else
+    error('get_inverse_solution:wmne_gain', ['wMNE weights each source''s depth by its gain in three ' ...
+        'orientations (as Brainstorm''s minimum norm), which this leadfield of the normal orientation lacks: ' ...
+        'get_ftHeadmodel_and_ftLeadfield adds it (leadfield_free) when S.inv includes ''wmne''']);
+end
+if numel(G3) ~= numel(ftLeadfield.leadfield) || size(G3{1}, 1) ~= nb_chan || size(G3{1}, 2) ~= 3
+    error('get_inverse_solution:wmne_gain', 'The gain in three orientations does not match the leadfield');
 end
 end
 

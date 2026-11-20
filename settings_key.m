@@ -341,10 +341,12 @@ function h = builtin_inputs(S, legacy)
 % the files of inputs/ that stage 1 reads, by content: the cortex, the
 % scouts and the files of each cap and atlas named by the settings:
 % channel_<cap>*.mat, ftLeadfield_<cap>*.mat and scout_<atlas>*.mat (the
-% name followed by _ or .), and, for a cap given as a file, the leadfield
+% name followed by _ or .; for ASA_10-05_343 also its tangential gain, which
+% wMNE's depth weights read), and, for a cap given as a file, the leadfield
 % the run reads on the shipped head (cap_leadfield_file: named by the cap's
 % content and orientation, with the results, or the earlier file of the
-% cap's name in inputs/ while it fits). Not the head model that FieldTrip's route caches there
+% cap's name in inputs/ while it fits; with wMNE along the normals also its
+% three-orientation file). Not the head model that FieldTrip's route caches there
 % (ftHeadmodel_*.mat, not shipped: computed when OpenMEEG's programs make
 % a leadfield). legacy: the files whose name contains the cap's or atlas's
 % name, as before 1.4.0 (the head model too), without the content-named
@@ -375,12 +377,22 @@ for c = [cellstr(S.montages), cellstr(S.atlases)]
         elseif isfile(f)
             read{end + 1} = f; %#ok<AGROW>
         end
+        if any(strcmp(cellstr(field_or(S, 'inv', {})), 'wmne')) && ~strcmp(field_or(S, 'orientation', 'normal'), 'free')
+            f3 = cap_leadfield_file(c{1}, true, S);    % wMNE's depth weights: the cap's three orientations
+            [~, n3, e3] = fileparts(f3);
+            if isempty(regexp(n3, '_[0-9a-f]{10}_free$', 'once'))
+                use = use | strcmpi(names, [n3 e3]);
+            elseif isfile(f3)
+                read{end + 1} = f3; %#ok<AGROW>
+            end
+        end
     else
         use = use | ~cellfun(@isempty, regexpi(names, ['^(channel|ftLeadfield|scout)_' t '[_.]'], 'once'));
     end
 end
-if legacy
-    use = use & cellfun(@isempty, regexp(names, '^ftLeadfield_.+_[0-9a-f]{10}_(normal|free)\.mat$', 'once'));
+if legacy                                          % nor the files added since
+    use = use & cellfun(@isempty, regexp(names, '^ftLeadfield_.+_[0-9a-f]{10}_(normal|free)\.mat$', 'once')) & ...
+        ~strcmpi(names, 'ftLeadfield_ASA_10-05_343_tangential.mat');
 end
 h = file_fingerprint([fullfile(in, sort(names(use))), unique(read)]);
 end

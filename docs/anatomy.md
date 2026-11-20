@@ -13,6 +13,10 @@ Waveguard (65)" cap, the cap family named in that channel file. Its leadfield
 other cap, with the average reference applied, computed with OpenMEEG 2.6 in
 Python (`tools/build_leadfield_openmeeg.py`), which gives FieldTrip's
 leadfield column by column when given the same electrodes (median r 1.000000).
+The 343-electrode cap's leadfield (`ftLeadfield_ASA_10-05_343_normal.mat`)
+is along the cortical normals; its gain along two tangents of each source
+(`ftLeadfield_ASA_10-05_343_tangential.mat`, read only for wMNE's depth
+weights) completes it to three orientations.
 
 Three settings choose another head:
 
@@ -132,7 +136,7 @@ reused.
 | `channel_<cap>.mat` | each cap of `S.montages` on this head (`<cap>` = `ASA_10-05_343`, `EEGLAB_61`, or the name of a cap file) |
 | `subjectimage_T1.mat` | the MRI and its MNI normalization (for `make_anatomy(S, 'caps', ...)`) |
 | `anatomy_info.txt` | what was done (source, Brainstorm version, MNI normalization, surfaces, atlases), and what to look at: scalp vertices standing out from their neighbours by more than 8 mm (a spike or fold of the surface; also a warning), how far the projection on the scalp moved the electrodes, naming those moved by more than 10 mm |
-| `ftLeadfield_<cap>_normal.mat` | the leadfield, computed once (with `anatomy_key`, the fingerprint of the surfaces and cap it was made from: it is made again when they change) |
+| `ftLeadfield_<cap>_normal.mat` | the leadfield, computed once (with `anatomy_key`, the fingerprint of the surfaces and cap it was made from: it is made again when they change); with the gain in three orientations too (`G_free`) when `S.orientation = 'free'` or wMNE asks for it (wMNE's depth weights), made again once if it lacks it |
 
 All in Brainstorm's subject coordinates (SCS, metres). Any folder with
 these files works, e.g. a subject exported from a Brainstorm protocol.
@@ -185,7 +189,9 @@ their keys (a fallback subject reuses them).
   matter and the pial surface), the one Brainstorm makes the default; the
   shipped ICBM152's is its pial surface (`tess_cortex_pial_low`).
 - A CAT12 folder takes about 105 MB: the MRI with CAT12's deformation
-  fields (89 MB), the leadfield of the 343-electrode cap (20 MB); a
+  fields (89 MB), the leadfield of the 343-electrode cap (20 MB; about
+  four times as large with its three orientations, for wMNE or free
+  orientations); a
   template folder about 25 MB.
 - Timings on a Mac (Apple silicon, 28 cores): a Brainstorm template
   1.4-9 minutes with its leadfield; CAT12 on one T1 29 minutes, the caps
