@@ -46,7 +46,10 @@ function qc = run_pipeline(sub, data_path, path_to_save, S)
 %   the measures that could not be computed for this recording, NaN in its
 %   outputs (the symmetric orthogonalisation with fewer independent region
 %   signals than regions; a warning names the recording and the reason;
-%   the other measures are computed).
+%   the other measures are computed); eloreta_iterations and
+%   eloreta_reldef eLORETA's convergence (get_inverse_solution: the last
+%   relative change of the weights, about 3e-6 after FieldTrip's 21
+%   iterations on the shipped caps; above 1e-4 not converged, warned).
 %   A band anchored on the IAF that this recording cannot have (no IAF, or
 %   a band too narrow for its IAF) is left out (bands_skipped) and counts
 %   as done when the IAF of the same file and settings is stored
@@ -83,7 +86,8 @@ qc = struct('file', string(sub), 'status', "ok", 'message', "", 'srate', NaN, 'a
     'unit', "", 'n_channels', NaN, 'data_rank', NaN, 'anatomy', "", 'channels_left_out', "", ...
     'subset_missing', "", 'flat_channels', "", 'sd_ratio', NaN, 'n_windows', NaN, ...
     'iaf', NaN, 'iaf_paf', NaN, 'iaf_cog', NaN, 'iaf_irasa', NaN, 'iaf_specparam', NaN, ...
-    'iaf_channels', NaN, 'iaf_source', "", 'iaf_flag', "", 'bands_skipped', "", 'measures_nan', "");
+    'iaf_channels', NaN, 'iaf_source', "", 'iaf_flag', "", 'bands_skipped', "", 'measures_nan', "", ...
+    'eloreta_iterations', NaN, 'eloreta_reldef', NaN);
 
 try
     qc = process(sub, sub_name, data_path, path_to_save, S, qc);
@@ -289,7 +293,8 @@ for m = 1:numel(S.montages)
         noiseCov = eye(numel(labels));                        % identity: no noise recording
 
         %% solving the inverse problem: one filter row per source and method
-        filters = get_inverse_solution(X, srate, noiseCov, ftHeadmodel, ftLeadfield, ftElec, VertNormals, S.inv, S);
+        [filters, conv] = get_inverse_solution(X, srate, noiseCov, ftHeadmodel, ftLeadfield, ftElec, VertNormals, S.inv, S);
+        qc.eloreta_iterations = conv.eloreta_iterations;  qc.eloreta_reldef = conv.eloreta_reldef;   % eLORETA's convergence
 
         Xc = double(X) - mean(double(X), 2);
         Cx = Xc * Xc' / size(X, 2);                           % channel covariance (PCA, free orientation)

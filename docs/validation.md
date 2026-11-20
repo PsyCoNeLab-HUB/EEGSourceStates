@@ -165,7 +165,9 @@ needed.
 
 `.github/workflows/tests.yml` runs the suite on GitHub (Linux, Windows,
 macOS; R2024b and the latest release), fetching the toolboxes with
-`tools/fetch_toolboxes.sh`. Most of the time goes to `test_ground_truth`,
+`tools/fetch_toolboxes.sh`, and a second job runs `tests/python` (the
+checks of the leadfield tool, with OpenMEEG's Python package from PyPI, on
+Linux). Most of the time goes to `test_ground_truth`,
 `test_integration` and `test_static_ground_truth`. A test whose reference
 is missing is skipped (reported as incomplete, not failed):
 the reference checks of `test_reference_connectivity`,

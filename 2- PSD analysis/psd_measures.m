@@ -25,7 +25,11 @@ function M = psd_measures(f, P, fit, o, iaf, iaf_opt)
 %   Per unit:
 %   exponent, offset   the aperiodic fit (log10 P = offset - exponent log10 f)
 %   fit_r2             R^2 of the specparam model
-%   alpha_frequency    the centre of the strongest specparam peak inside
+%   n_peaks            its number of peaks; peaks_at_limit true when it
+%              has the most specparam allows (fit.max_peaks, 3): further
+%              peaks were then left in the aperiodic fit
+%   alpha_frequency    the centre of the specparam peak with the largest
+%              Gaussian height (psd_specparam) inside
 %              iaf_opt.search (7-13 Hz); NaN without one. The centre of
 %              gravity (alpha_cog) does not replace a missing peak: on
 %              spectra without alpha it lies near the middle of the range,
@@ -62,7 +66,10 @@ left_out = (anchored & (isnan(width) | width < 1 | edges(:, 1)' <= 0)) | ...
 total = band_power(f, P, o.total(1), o.total(2));
 M = struct('absolute', nan(n, nb), 'relative', nan(n, nb), 'periodic', nan(n, nb), ...
     'exponent', fit.exponent, 'offset', fit.offset, 'fit_r2', fit.r2, 'alpha_frequency', nan(n, 1), ...
-    'alpha_peak', false(n, 1), 'alpha_cog', nan(n, 1), 'edges', edges, 'left_out', left_out);
+    'alpha_peak', false(n, 1), 'alpha_cog', nan(n, 1), 'edges', edges, 'left_out', left_out, ...
+    'n_peaks', cellfun(@(p) size(p, 1), fit.peaks(:)), 'peaks_at_limit', false(n, 1));
+if isfield(fit, 'max_peaks'), M.peaks_at_limit = M.n_peaks >= fit.max_peaks; end
+M.n_peaks(isnan(fit.r2(:))) = NaN;                 % no fit
 flat = log10(P) - fit.ap;                          % NaN outside the fit range
 infit = find(f >= o.fit_range(1) - 1e-9 & f <= o.fit_range(2) + 1e-9);
 fit_lo = f(infit(1));  fit_hi = f(infit(end));     % the fit's first and last frequencies

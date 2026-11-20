@@ -3,9 +3,13 @@ function [folder, truth] = static_test_recordings(S)
 %   [folder, truth] = static_test_recordings(S): 4 + 4 recordings of 60 s
 %   at 256 Hz on a 64-channel 10-10 cap (sim.simulate_static_dataset), in
 %   EEGLAB, EDF and BrainVision formats in turn, with participants.tsv,
-%   simulated once per computer in a temporary folder. No real data.
+%   simulated once per computer in a temporary folder, and again when the
+%   simulator's code or this file changes (simulation_key.txt). No real data.
 folder = fullfile(tempdir, 'static_test_recordings');
-if ~isfile(fullfile(folder, 'truth.mat'))
+key = simulation_key(S);
+keyfile = fullfile(folder, 'simulation_key.txt');
+if ~isfile(fullfile(folder, 'truth.mat')) || ~isfile(keyfile) || ~strcmp(strtrim(fileread(keyfile)), key)
+    if isfolder(folder), rmdir(folder, 's'); end
     addpath(fullfile(S.root, 'simulation'));
     p = sim.static_params(S);
     p.out_dir = folder;
@@ -14,7 +18,15 @@ if ~isfile(fullfile(folder, 'truth.mat'))
     p.format = {'set', 'edf', 'vhdr'};
     p.seed = 5;
     evalc('sim.simulate_static_dataset(S, p);');
+    writelines(key, keyfile);
 end
 L = load(fullfile(folder, 'truth.mat'));
 truth = L.truth;
+end
+
+function k = simulation_key(S)
+% the simulator's code (simulation/+sim) and this file, which sets the
+% parameters: when either changes, the recordings are simulated again
+d = dir(fullfile(S.root, 'simulation', '+sim', '*.m'));
+k = file_fingerprint([fullfile({d.folder}, {d.name}), {[mfilename('fullpath') '.m']}]);
 end

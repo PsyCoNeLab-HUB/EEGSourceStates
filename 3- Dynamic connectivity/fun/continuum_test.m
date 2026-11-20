@@ -87,7 +87,7 @@ for v = 1:numel(o.nulls)
     for m = 1:o.n_null, jobs(end + 1) = struct('kind', o.nulls{v}, 'm', m); end %#ok<AGROW>
 end
 n_workers = 0;
-if S.parallel && ~isempty(ver('parallel')) && numel(jobs) > 1
+if S.parallel && ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox') && numel(jobs) > 1
     mem = available_memory();
     per_worker = 8 * numel(X) * 10 + ...              % about 10 copies of the sample per worker, and the
         numel(o.nulls) * 8 * size(X, 2) ^ 2;          % copulas (edges x edges per kind) sent to each

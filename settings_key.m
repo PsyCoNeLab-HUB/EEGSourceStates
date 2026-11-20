@@ -43,7 +43,10 @@ function [key, input_key, accepted, settings] = settings_key(S, file, inv, band,
 %   band at IAF 10 Hz, the IAF from each piece's segments: V.anchored).
 %   input_key  changes when the recording changes: its file and the files
 %              next to it with the same name (EEGLAB .fdt, BrainVision .eeg
-%              and .vmrk, ...), by content, so a copy on another computer
+%              and .vmrk, ...; also sidecars such as a BIDS _eeg.json, so
+%              editing one recomputes stage 1), and the data and marker
+%              files a BrainVision header names under another name
+%              (DataFile=, MarkerFile=), by content, so a copy on another computer
 %              keeps its key ('' when file is ''); a recording that is a
 %              folder (EGI .mff) by the files in it; with another head
 %              (S.anatomy, get_anatomy) also that head's files: outputs
@@ -101,6 +104,8 @@ if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
     names = sort({d.name});
     files = cell(1, 0);
     if ~isempty(names), files = fullfile(folder, names); end
+    g = brainvision_companions(file);              % a header's data and marker files of another name
+    files = [files, g(~ismember(lower(g), lower(files)))];
     if isfolder(file)                              % a recording that is a folder (EGI .mff): its files
         c = dir(fullfile(file, '**', '*'));
         c = c(~[c.isdir]);
@@ -114,6 +119,19 @@ if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
         A = get_anatomy(S, file);
         if ~isempty(A.key), input_key = hash_text([input_key '|anatomy:' A.key]); end
     end
+end
+end
+
+function f = brainvision_companions(file)
+% the data and marker files a BrainVision header names (DataFile=,
+% MarkerFile=) that exist next to it
+f = cell(1, 0);
+[folder, ~, ext] = fileparts(file);
+if ~isfile(file) || ~strcmpi(ext, '.vhdr'), return; end
+tok = regexp(fileread(file), '(?mi)^\s*(?:DataFile|MarkerFile)\s*=\s*(.+?)\s*$', 'tokens');
+for k = 1:numel(tok)
+    g = fullfile(folder, tok{k}{1});
+    if isfile(g), f{end + 1} = g; end %#ok<AGROW>
 end
 end
 

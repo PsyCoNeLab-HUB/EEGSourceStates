@@ -195,7 +195,8 @@ default:
 
 The fields marked EDIT describe a study. Write a small function that
 starts from the template and changes what differs. Save it in a folder of
-your own, on the MATLAB path:
+your own, on the MATLAB path (not this folder: every `.m` file at its top
+counts in the code fingerprint that the statistics record):
 
 ```matlab
 function S = settings_mystudy()
@@ -283,11 +284,18 @@ row per recording, with:
   and the average reference (each removed ICA component or interpolated
   channel lowers it; the rounding of data saved as 32-bit floats is not
   counted);
-- `measures_nan`: measures that could not be computed for that recording.
+- `measures_nan`: measures that could not be computed for that recording;
+- `eloreta_iterations`, `eloreta_reldef`: eLORETA's iterations and the
+  last relative change of its weights (about 3e-6 after FieldTrip's 21
+  iterations on the shipped caps; above 1e-4: not converged, with a
+  warning; check the leadfield or `S.eloreta_lambda`).
 
 **Stage 2 (power spectra).** In `results/PSD/<run>/`:
 1. `recordings.csv`: every recording should be `ok`, with a specparam fit
-   R² above about 0.9; `line_hz` and `line_ratio` name a narrow line
+   R² above about 0.9 (`fit_r2_low_<level>`: the share of its fits below
+   0.9, which are tested all the same); `used_share`, the share of the
+   analysed seconds inside the Welch segments (pieces shorter than
+   `S.psd.segment` are not used; a warning below half); `line_hz` and `line_ratio` name a narrow line
    (mains or equipment) in the mean sensor spectrum, flagged from a ratio
    of 2 with a warning (`docs/psd.md`, "Line noise"); `near_fit_start`
    names the bands whose periodic power starts less than 2 Hz above the
@@ -379,9 +387,10 @@ reading any state result:
    means: each measure's halves in blocks of at least 3 of its windows);
    a reliability needs both halves in at least half of the recordings,
    and the log names how many have them and why the others do not. The
-   halves share no samples but are band-passed together and share
-   `aec_orth`'s leakage correction, so the reliability is a little
-   inflated, most in the low bands.
+   halves share no samples but are band-passed together (and, for the
+   window mean, share the leakage correction of `aec_orth` and the
+   symmetric orthogonalisation, fitted on the whole recording), so the
+   reliability is a little inflated, most in the low bands.
 5. The connectograms and brain views of the states in `Network
    visualization/` (`BNS_circular_*`, `BNS_brain_*`), and those of the
    NBS components: one colour per network (the shipped Yeo-7 colours;
@@ -451,6 +460,12 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   electrode positions; this is not suitable for children. Individual heads
   from T1 MRIs are possible, with template electrode positions carried to
   each head.
+- **wMNE not compared with a reference.** eLORETA (the default) and LCMV
+  are FieldTrip's. The wMNE kernel (`+wmne/ComputeWMNE.m`) is var-EEG-FC's
+  port of an earlier Brainstorm minimum norm: the tests check that it is
+  consistent (each source's power from the channels' cross-spectra equals
+  that of its own signal), not that it equals Brainstorm's current minimum
+  norm (`bst_inverse_linear_2018`) or MNE-Python's.
 - **Source leakage and data rank.**
   - With about 60 channels, a region's estimate mixes in its neighbours.
     wPLI ignores the zero-lag part, but neighbours of truly coupled regions
@@ -493,7 +508,12 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   tests first (`states_checks_*.csv`; column `states_checks` of the
   stage 4 tables). Reproducible states can still be a partition of a
   continuum. Only `S.state_conn` is clustered: the states of another
-  measure need their own run of stages 3 and 4. Coverage sums to 1 over
+  measure need their own run of stages 3 and 4. Every window weighs the
+  same in the clustering, so a group with more windows per recording
+  shapes the maps more and its windows can fit them better (a warning,
+  `states:windows_per_group`, when the groups' shares of the windows and
+  of the recordings differ by more than 10 points; equal durations,
+  `S.core_duration`, avoid it). Coverage sums to 1 over
   the states, so its group effects are not independent across states.
   A state a recording never visits has no duration (NaN): the recording
   is left out of that state's duration tests (`N_A`, `N_B` in each row),
@@ -511,11 +531,26 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   `state_network_contrast`) as a description; its network-label tests
   (random and spin nulls) ask only whether the edges that define the
   state gather in a network.
+- **Networks of the regions.** Each DK-68 region takes the Yeo-7
+  network holding most of its vertices (`DK68_networks.csv`:
+  `rsn_yeo7_fraction`, every network's share in `frac_*`). Ten regions
+  hold less than half in theirs (both caudal anterior cingulates 0.44,
+  posterior cingulate 0.36 left and 0.32 right, supramarginal left 0.33,
+  inferior temporal 0.41 left and 0.498 right, inferior parietal right
+  0.43, pars opercularis left 0.47, superior temporal left 0.48), and 6 of
+  the 34 left-right pairs fall in different networks (banks of the STS,
+  caudal middle frontal, inferior temporal, medial orbitofrontal,
+  posterior cingulate, superior temporal). A network result carried by
+  these regions says less about that network: check the regions behind
+  it.
 - **Signed measures.** AEC and dwPLI can be negative. The graph and
-  language features of the states use the positive part of each matrix;
-  the static families use it for AEC but dwPLI's signed weights (its
-  strength only: centred on 0 without coupling, its positive part is
-  biased upwards by the noise; `docs/static_mode.md`). The laterality
+  language features of the states use the positive part of each matrix
+  (the language features are not computed for dwPLI); the static
+  families use it for AEC, with a warning when more than 5% of the edges
+  are negative in the median recording (`static_analysis:negative_edges`:
+  that part grows with the noise of the estimate), but dwPLI's signed
+  weights (its strength only: centred on 0 without coupling, its positive
+  part is biased upwards by the noise; `docs/static_mode.md`). The laterality
   of a near-empty network swings between −1 and 1. The coefficients of
   variation of the state-free features use the absolute mean, those of
   stage 3 the signed mean (the same for its non-negative measures); those
@@ -683,5 +718,9 @@ Please also cite:
 
 ## Licence
 
-GPL-3.0-or-later. The full text is in `LICENSE`; `LICENSE.md` adds the
-notices of the third-party code and data included here.
+GPL-3.0-or-later for the project's own files; the files taken from
+Brainstorm are GPL-3.0, so the whole is distributed under GPL-3.0. The
+full text is in `LICENSE`; `LICENSE.md` adds the notices of the
+third-party code and data included here, among them the ICBM152
+template's copyright notice and the HCP data use terms of the HCP-MMP1
+atlas (stored in the cortex file, not used by default).

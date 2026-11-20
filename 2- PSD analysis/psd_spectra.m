@@ -117,7 +117,7 @@ fprintf('PSD: %d recordings; to compute: %d (sensor), %d (source); specparam fit
     nnz(todo(:, 1)), nnz(todo(:, 2)), V.optimiser);
 t0 = tic;
 idx = find(any(todo, 2));
-if S.parallel && numel(idx) > 4 && ~isempty(ver('parallel'))
+if S.parallel && numel(idx) > 4 && ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox')
     if isempty(gcp('nocreate')), parpool('Processes', min(S.max_workers, numel(idx))); end
     parfor i = 1:numel(idx)
         s = idx(i); %#ok<PFBNS>
@@ -198,7 +198,8 @@ wide = [max(0, o.freq_range(1) - 2 / o.segment), min(fs / 2, o.freq_range(2) + 2
 info = struct('srate', fs, 'analysed_s', sum(diff(eeg.segments, 1, 2) + 1) / fs, 'n_pieces', size(eeg.segments, 1));
 r = struct();
 if todo(1)
-    [P, f, nseg] = psd_welch(X, fs, eeg.segments, o.segment, o.overlap, wide);
+    [P, f, nseg, nused] = psd_welch(X, fs, eeg.segments, o.segment, o.overlap, wide);
+    info.used_s = nused / fs;                        % inside the Welch segments
     P = on_grid(P, f, grid);
     iaf = struct('value', NaN);
     if any(arrayfun(@(b) is_anchored(b, S.iaf), o.bands))
@@ -254,9 +255,9 @@ end
 
 function o = specparam_optimiser()
 % the optimiser of Brainstorm's specparam (process_fooof): fmincon when the
-% Optimization Toolbox is installed, fminsearch otherwise (the fits differ)
+% Optimization Toolbox is installed and licensed, fminsearch otherwise (the fits differ)
 o = 'fminsearch';
-if exist('fmincon') == 2, o = 'fmincon'; end %#ok<EXIST>
+if exist('fmincon') == 2 && license('test', 'Optimization_Toolbox'), o = 'fmincon'; end %#ok<EXIST>
 end
 
 function h = builtin_inputs(S)

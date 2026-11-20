@@ -178,6 +178,37 @@ B.subs = compose("other%02d", (1:3)');
 verifyError(tc, @() compare_runs(A, B, fullfile(tc.TestData.tmp, 'nothing')), 'compare_runs:match');
 end
 
+function test_signed_runs_keep_opposite_states_apart(tc)
+% a signed clustering (kmeans_correlation): states 1 and 2 opposite.
+% Matched and backfitted on the signed correlation, two identical runs agree
+% fully; on |cos| (polarity ignored) the windows of state 2 would go to
+% state 1. A state left empty (an all-zero map) gives cos 0, not NaN
+rs = RandStream('mt19937ar', 'Seed', 7);
+ne = 28;  m1 = randn(rs, ne, 1);  m2 = -m1;  m3 = randn(rs, ne, 1);
+M = centre_unit([m1 m2 m3]);
+A = struct('name', 'A', 'K', 3, 'maps', M, 'measure', 'aec_orth', 'atlas_file', '', 'signed', true);
+A.roi = compose('r%d', 1:8);  A.subs = compose("rec%02d", (1:3)');
+[A.labels, A.centre, A.conn, A.X] = deal(cell(3, 1));  A.half = repmat(0.3, 3, 1);
+for i = 1:3
+    l = repelem(randperm(rs, 3), 20);  c = 0.3 + 0.3 * (0:numel(l) - 1);
+    X = M(:, l)' + 0.02 * randn(rs, numel(l), ne);
+    A.labels{i} = l;  A.centre{i} = c;  A.X{i} = single(X);  A.conn{i} = mean(X, 2);
+end
+B = A;  B.name = 'B';
+T = compare_runs(A, B, fullfile(tc.TestData.tmp, 'signed'));
+verifyEqual(tc, T.maps.state_B, T.maps.state_A);
+verifyEqual(tc, T.maps.cos, ones(3, 1), 'AbsTol', 1e-12);
+verifyEqual(tc, T.windows.ari_backfit_A_maps, 1, 'AbsTol', 1e-12);
+A.signed = false;  B.signed = false;                   % polarity ignored: states 1 and 2 confused
+T0 = compare_runs(A, B, fullfile(tc.TestData.tmp, 'signed_ignored'));
+verifyLessThan(tc, T0.windows.ari_backfit_A_maps, 0.9);
+E = A;  E.maps(:, 3) = 0;  E.name = 'E';               % state 3 left empty
+E.labels = cellfun(@(l) min(l, 2), A.labels, 'UniformOutput', false);
+E.signed = true;  A.signed = true;
+T2 = compare_runs(A, E, fullfile(tc.TestData.tmp, 'empty'));
+verifyFalse(tc, any(isnan(T2.maps.cos)));
+end
+
 function R = synthetic_run(name, nrec, K, win, step, seed, nreg)
 % recordings of 60 s: windows of win s every step s, labels in runs of a
 % few windows, each window a noisy copy of its state's map (regions nreg)

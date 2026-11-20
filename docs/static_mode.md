@@ -96,9 +96,11 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
     blocks of one session: within-session consistency, an upper bound of
     test-retest reliability, with the groups pooled. They share no samples
     but are not wholly independent: both are cut from signals band-passed
-    over the whole piece, and `aec_orth`'s leakage correction is fitted on
-    the whole recording, so the reliability is a little inflated, most in
-    the low bands (`split_halves.m`);
+    over the whole piece (and, for the window mean, the leakage correction
+    of `aec_orth` and the symmetric orthogonalisation is fitted on the
+    whole recording; the whole-recording halves fit it on each half), so
+    the reliability is a little inflated, most in the low bands
+    (`split_halves.m`);
   - the group mean matrices, the spectral profile (`S.spectral_profile`)
     and, with individual bands, the IAF, as in a full run.
 

@@ -15,10 +15,13 @@ function halves = split_halves(seg, onset_s, srate, block_s)
 %   drift) out of the difference between the halves. The halves share no
 %   samples but are not wholly independent: both are cut from signals
 %   band-passed over the whole piece (the filter's span reaches across the
-%   block edges, most in the low bands), and the orthogonalised measures'
-%   leakage correction (aec_orth) is fitted on the whole recording. The
-%   reliability is then a little higher than from two separate recordings,
-%   most in the low bands.
+%   block edges, most in the low bands). The leakage corrections (aec_orth,
+%   the symmetric orthogonalisation) are fitted on each half's own samples
+%   for the whole-recording halves (static_connectivity keeps only the
+%   half's samples), but once on the whole recording for the window mean's
+%   halves (window_mean_halves: the windows of stage 1), which then share
+%   them. The reliability is a little higher than from two separate
+%   recordings, most in the low bands.
 halves = {zeros(0, 2), zeros(0, 2)};
 for k = 1:size(seg, 1)
     s = seg(k, 1):seg(k, 2);

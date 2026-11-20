@@ -190,8 +190,23 @@ if isempty(S.co) && ~S.dynamic                     % static only: no states; S.s
     S.co = 1;
 end
 if S.dynamic && ismember(lower(S.state_conn), {'aec', 'aec_orth', 'aec_symorth', 'dwpli'})
-    warning('check_settings:signed', ['S.state_conn = ''%s'' is signed: modkmeans ignores the sign of a ' ...
-        'pattern, and graph metrics use its positive part only'], S.state_conn);
+    polarity = '';                                 % of the clustering (clustering_method)
+    if exist('clustering_method', 'file')
+        try
+            polarity = getfield(clustering_method(char(S.clustering), 'fast'), 'polarity'); %#ok<GFLD>
+        catch
+        end
+    elseif strcmpi(S.clustering, 'kmeans_correlation')   % stage 3's folder not yet on the path
+        polarity = 'signed';
+    end
+    if strcmp(polarity, 'signed')
+        how = sprintf('S.clustering = ''%s'' keeps the sign of a pattern', char(S.clustering));
+    else
+        how = sprintf(['S.clustering = ''%s'' ignores the sign of a pattern, so a pattern and its opposite ' ...
+            'make one state (''kmeans_correlation'' keeps the sign)'], char(S.clustering));
+    end
+    warning('check_settings:signed', ['S.state_conn = ''%s'' is signed: %s; the graph metrics of the states ' ...
+        'use its positive part only'], S.state_conn, how);
 end
 if isempty(S.co)
     error('check_settings:state_conn', 'S.state_conn = ''%s'' is not in S.conn', S.state_conn);
@@ -760,6 +775,11 @@ end
 if ~range_ok(o.freq_range)
     error('check_settings:psd', 'S.psd.freq_range: [fmin fmax] Hz, 0 < fmin < fmax');
 end
+if o.freq_range(1) < 2 / o.segment - 1e-9
+    warning('check_settings:psd_low_frequency', ['S.psd.freq_range starts at %g Hz, below 2 frequency bins ' ...
+        '(2 / S.psd.segment = %g Hz): only the mean of each piece is removed, not a drift, so on data not ' ...
+        'high-pass filtered a slow drift leaks into the lowest bins'], o.freq_range(1), 2 / o.segment);
+end
 if ~range_ok(o.fit_range) || o.fit_range(1) < o.freq_range(1) || o.fit_range(2) > o.freq_range(2) ...
         || diff(o.fit_range) < 4
     error('check_settings:psd', 'S.psd.fit_range: [fmin fmax] Hz inside S.psd.freq_range, at least 4 Hz wide');
@@ -937,11 +957,11 @@ end
 function n = local_workers(S)
 % S.max_workers, at most the workers of this computer's local cluster (parpool
 % errors when asked for more; 8 is the default). Looked up once per MATLAB session.
-% Without the Parallel Computing Toolbox (getCurrentTask and parcluster are its
-% functions) parfor runs as a for loop: S.max_workers as set.
+% Without the Parallel Computing Toolbox, or its licence (getCurrentTask and
+% parcluster are its functions), parfor runs as a for loop: S.max_workers as set.
 persistent n_local has_pct
 n = S.max_workers;
-if isempty(has_pct), has_pct = ~isempty(ver('parallel')); end
+if isempty(has_pct), has_pct = ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox'); end
 if ~S.parallel || ~has_pct || ~isempty(getCurrentTask()), return; end
 if isempty(n_local)
     n_local = Inf;

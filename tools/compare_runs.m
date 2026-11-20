@@ -18,7 +18,11 @@ function T = compare_runs(A, B, out, opts)
 %   run's own recordings; windows and the r of the coverage need recordings
 %   in common and are NaN. Measures:
 %     maps      B's states matched to A's (Hungarian assignment on |cos| of
-%               the maps, polarity ignored as modkmeans does): |cos| of the
+%               the maps, polarity ignored as modkmeans does; on the signed
+%               cos when both runs keep the sign, S.clustering =
+%               'kmeans_correlation', where a pattern and its opposite are
+%               two states; the map of a state left empty is all zero, its
+%               cos 0): cos of the
 %               matched maps (near 1 for any two maps when a common pattern
 %               dominates) and r of their state-specific parts (map minus
 %               its run's mean map), with A's nearest other state for
@@ -41,8 +45,9 @@ function T = compare_runs(A, B, out, opts)
 %               recording whose centre is nearest, if that window contains
 %               A's centre: adjusted Rand index (ARI) of the two labelings,
 %               and agreement of the matched states (same k only)
-%     backfit   B's windows labelled with A's maps (largest |cos|, the
-%               backfitting rule), ARI with B's own labels: only for the
+%     backfit   B's windows labelled with A's maps (A's backfitting rule:
+%               largest |cos|, or with a signed clustering the largest
+%               correlation of the centred windows), ARI with B's own labels: only for the
 %               same regions and the same measure (S.state_conn)
 %     coverage  per recording, r of the coverage of the matched states
 %               (and their mean coverage in each run, over the recordings
@@ -77,6 +82,8 @@ cleanup = onCleanup(@() diary('off'));
 need_X = can_backfit(A, B);
 if ~isfield(A, 'maps'), A = load_run(A, false); end
 if ~isfield(B, 'maps'), B = load_run(B, need_X); end
+if ~isfield(A, 'signed'), A.signed = false; end         % runs given loaded: polarity ignored unless said
+if ~isfield(B, 'signed'), B.signed = false; end
 need_X = can_backfit(A, B);
 [subs, ia, ib] = intersect(A.subs, B.subs, 'stable');
 fprintf('A: %s, k = %d, %d recordings, %d windows\n', A.name, A.K, numel(A.subs), numel([A.labels{:}]));
@@ -106,7 +113,7 @@ else
             fprintf('Maps of both runs centred over the edges: centred and normalised again on the regions compared\n');
         end
     end
-    [P, mapsTab] = match_maps(MA, MB, A.name, B.name);
+    [P, mapsTab] = match_maps(MA, MB, A.name, B.name, A.signed && B.signed);
     mapsTab.centred = repmat(centred, height(mapsTab), 1);
 end
 
@@ -133,7 +140,7 @@ agree = NaN;
 if A.K == B.K && ~isempty(lB), agree = mean(toA(lB) == lA); end
 bf = NaN;
 if need_X
-    bf = adjusted_rand(backfit(cat(1, B.X{:}), A.maps), [B.labels{:}]);
+    bf = adjusted_rand(backfit(cat(1, B.X{:}), A.maps, A.signed), [B.labels{:}]);
 end
 ari = NaN;
 if ~isempty(lA), ari = adjusted_rand(lA, lB); end
@@ -214,7 +221,10 @@ n = size(res.maps, 1);
 low = tril(true(n), -1);
 K = size(res.maps, 3);
 M = reshape(res.maps, n * n, K);
-R = struct('name', A.name, 'K', K, 'maps', M(low(:), :) ./ vecnorm(M(low(:), :), 2, 1), 'measure', S.state_conn);
+nrm = vecnorm(M(low(:), :), 2, 1);
+nrm(nrm == 0) = 1;                                  % a state left empty: its map stays all zero
+R = struct('name', A.name, 'K', K, 'maps', M(low(:), :) ./ nrm, 'measure', S.state_conn, ...
+    'signed', strcmp(run_polarity(res, S), 'signed'));
 [subs, ~, ~, files] = stage1_outputs(S, S.inv{1}, A.band);
 names = string(res.subjects(:));
 [found, loc] = ismember(names, string(subs(:)));
@@ -266,7 +276,7 @@ end
 
 function M = centre_unit(M)
 M = M - mean(M, 1);
-M = M ./ vecnorm(M, 2, 1);
+M = M ./ max(vecnorm(M, 2, 1), realmin);         % an all-zero map (an empty state) stays zero
 end
 
 function t = ternary(c, a, b)
@@ -337,17 +347,19 @@ for k = 1:size(M, 2)
     Y = (G' * X * G) ./ count;
     Mc(:, k) = Y(lowc);
 end
-Mc = Mc ./ vecnorm(Mc, 2, 1);
+Mc = Mc ./ max(vecnorm(Mc, 2, 1), realmin);
 end
 
-function [P, T] = match_maps(MA, MB, nameA, nameB)
-% B's states matched to A's on |cos|; pairs P = [state of A, state of B]
-C = abs(MA' * MB);
+function [P, T] = match_maps(MA, MB, nameA, nameB, signed)
+% B's states matched to A's on |cos| (signed: on cos); pairs P = [state of A, state of B]
+C = MA' * MB;
+if ~signed, C = abs(C); end
 P = matchpairs(1 - C, 10);
 P = sortrows(P, 1);
 DA = MA - mean(MA, 2);  DB = MB - mean(MB, 2);
 KA = size(MA, 2);
-CAA = abs(MA' * MA);  RAA = corr(DA);
+CAA = MA' * MA;  RAA = corr(DA);
+if ~signed, CAA = abs(CAA); end
 T = table();
 for i = 1:size(P, 1)
     other = setdiff(1:KA, P(i, 1));
@@ -369,11 +381,26 @@ ok = abs(cb(k) - ca) <= half + 1e-9;
 j(ok) = k(ok);
 end
 
-function l = backfit(X, maps)
-% state of each window (rows of X): largest |cos| with the maps
+function l = backfit(X, maps, signed)
+% state of each window (rows of X): largest |cos| with the maps, or
+% (signed: kmeans_correlation's rule) largest correlation, windows centred
 X = double(X);
-[~, l] = max(abs((X ./ vecnorm(X, 2, 2)) * maps), [], 2);
+if signed, X = X - mean(X, 2); end
+C = (X ./ vecnorm(X, 2, 2)) * maps;
+if ~signed, C = abs(C); end
+[~, l] = max(C, [], 2);
 l = l';
+end
+
+function p = run_polarity(res, S)
+% the clustering's polarity (clustering_method): 'ignore' or 'signed'
+p = 'ignore';
+try
+    if isfield(res, 'clustering'), m = clustering_method(char(res.clustering), 'fast');
+    else, m = clustering_method(S); end
+    p = m.polarity;
+catch
+end
 end
 
 function c = coverage(labels, K)

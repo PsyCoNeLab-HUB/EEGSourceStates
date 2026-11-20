@@ -499,7 +499,8 @@ function test_inverse_methods_localise_single_sources(tc)
 % of eLORETA); wMNE: median error under 3 cm (2.2 cm with 61 channels, as
 % expected of a minimum-norm method); LCMV (data-dependent): the noise-
 % normalised power of simulated data peaks within 2 cm. The source's own
-% filter output reproduces its signal with the right sign.
+% filter output reproduces its signal with the right sign. eLORETA's
+% convergence is returned (FieldTrip's iterations and last change).
 S = tc.TestData.S;
 [~, lf] = get_ftHeadmodel_and_ftLeadfield('EEGLAB_61', 'Desikan_Killiany_68', S);
 el = get_ftElec('EEGLAB_61');
@@ -512,7 +513,12 @@ end
 G = G - mean(G, 1);
 rng(11);
 X = randn(61, 5000);
-F = get_inverse_solution(X, 512, eye(61), [], lf, el, C.VertNormals, {'eloreta', 'wmne'}, S);
+[F, conv] = get_inverse_solution(X, 512, eye(61), [], lf, el, C.VertNormals, {'eloreta', 'wmne'}, S);
+verifyGreaterThanOrEqual(tc, conv.eloreta_iterations, 2);              % read from FieldTrip's lines
+verifyLessThanOrEqual(tc, conv.eloreta_iterations, 21);
+verifyLessThan(tc, conv.eloreta_reldef, 1e-4);                         % converged (about 3e-6 after 21)
+[~, conv] = get_inverse_solution(X, 512, eye(61), [], lf, el, C.VertNormals, {'wmne'}, S);
+verifyTrue(tc, isnan(conv.eloreta_iterations) && isnan(conv.eloreta_reldef));
 v = randperm(n, 200);
 for iv = 1:2
     K = squeeze(F(iv, :, :));
@@ -834,6 +840,32 @@ R = S;  R.bands = struct('fmax', 13, 'name', 'alpha', 'fmin', 8);
 verifyEqual(tc, kr, k);
 verifyTrue(tc, all(ismember(acc, accr)));
 verifyGreaterThan(tc, numel(accr), numel(acc));                    % and those of the order given
+end
+
+function test_input_key_follows_brainvision_data_file(tc)
+% a BrainVision header whose DataFile and MarkerFile have another name:
+% those files enter the input key (a changed data file is seen); a header
+% naming files of its own name has the key of those files only
+S = tc.TestData.S;
+d = fullfile(tc.TestData.tmp, 'vhdr_key');  mkdir(d);
+write = @(f, t) fileWrite(fullfile(d, f), t);
+write('rec.vhdr', sprintf('Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\nDataFile=data_1.eeg\nMarkerFile=data_1.vmrk\n'));
+write('data_1.eeg', 'a');  write('data_1.vmrk', 'm');
+[~, k1] = settings_key(S, fullfile(d, 'rec.vhdr'));
+write('data_1.eeg', 'b');
+[~, k2] = settings_key(S, fullfile(d, 'rec.vhdr'));
+verifyNotEqual(tc, k2, k1);
+write('data_1.vmrk', 'n');
+[~, k3] = settings_key(S, fullfile(d, 'rec.vhdr'));
+verifyNotEqual(tc, k3, k2);
+write('own.vhdr', sprintf('[Common Infos]\nDataFile=own.eeg\nMarkerFile=own.vmrk\n'));
+write('own.eeg', 'a');  write('own.vmrk', 'm');
+[~, k4] = settings_key(S, fullfile(d, 'own.vhdr'));
+verifyEqual(tc, k4, file_fingerprint(fullfile(d, {'own.eeg', 'own.vhdr', 'own.vmrk'})));   % as before
+end
+
+function fileWrite(f, t)
+fid = fopen(f, 'w');  fprintf(fid, '%s', t);  fclose(fid);
 end
 
 function test_measures_and_halves_that_cannot_be_computed_are_nan(tc)

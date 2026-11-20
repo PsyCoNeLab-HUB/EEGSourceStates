@@ -58,15 +58,19 @@ function test_welch_scaling(tc)
 fs = 250;  t = (0:fs * 120 - 1) / fs;
 rs = RandStream('mrg32k3a', 'Seed', 1);
 x = [2 * sin(2 * pi * 10 * t) + randn(rs, size(t)); randn(rs, size(t))];
-[P, f, n] = psd_welch(x, fs, [1 numel(t)], 4, 0.5, [0 fs / 2]);
+[P, f, n, nu] = psd_welch(x, fs, [1 numel(t)], 4, 0.5, [0 fs / 2]);
 verifyEqual(tc, n, 59);                                   % 120 s in 4 s segments, 50% overlap
+verifyEqual(tc, nu, numel(t));                            % every sample inside a segment
 verifyEqual(tc, f(2) - f(1), 0.25, 'AbsTol', 1e-12);
 verifyEqual(tc, trapz(f, P(2, :)), 1, 'RelTol', 0.02);    % white noise: its variance
 verifyEqual(tc, trapz(f, P(1, :)), 3, 'RelTol', 0.02);    % + a sine of amplitude 2: variance 2
 in = f >= 8 & f <= 12;
 verifyEqual(tc, trapz(f(in), P(1, in)) - trapz(f(in), P(2, in)), 2, 'RelTol', 0.03);
-[~, ~, n2] = psd_welch(x, fs, [1 2000; 2001 numel(t)], 4, 0.5, [1 45]);   % no segment across a cut
+[~, ~, n2, nu2] = psd_welch(x, fs, [1 2000; 2001 numel(t)], 4, 0.5, [1 45]);   % no segment across a cut
 verifyEqual(tc, n2, 3 + 55);
+verifyEqual(tc, nu2, (2 * 500 + 1000) + (54 * 500 + 1000));   % both pieces fill their segments
+[~, ~, n3, nu3] = psd_welch(x, fs, [1 900; 901 numel(t)], 4, 0.5, [1 45]);   % a piece shorter than a segment
+verifyEqual(tc, [n3, nu3], [57, 56 * 500 + 1000]);          % its 900 samples and the last 100 unused
 Pr = pwelch(x' - mean(x', 1), hann(1000), 500, 1000, fs);   % one piece: pwelch itself
 verifyEqual(tc, P, Pr', 'RelTol', 1e-12);
 verifyError(tc, @() psd_welch(x, fs, [1 500], 4, 0.5, [1 45]), 'psd_welch:pieces');
@@ -83,7 +87,14 @@ verifyEqual(tc, fit.offset(1:2), [2; 2], 'AbsTol', 0.01);
 verifyEqual(tc, fit.peaks{1}(1, 1:2), [10, 0.6], 'AbsTol', 0.02);
 verifyEmpty(tc, fit.peaks{2});
 verifyTrue(tc, all(isnan(fit.ap(:, f < 2 | f > 40)), 'all'));
+verifyEqual(tc, fit.max_peaks, 3);
+f2 = 1:0.5:45;  P2 = 10 .^ (2 - 1.5 * log10(f2) + 0.6 * exp(-(f2 - 10) .^ 2 / 2));
+fit2 = psd_specparam(f2, P2, [2 40]);                       % 0.5 Hz bins: peaks at least 1 Hz wide (2 SD)
+verifyGreaterThanOrEqual(tc, fit2.peaks{1}(:, 3), 0.5 - 1e-6);
 M = psd_measures(f, P, fit, S.psd, NaN, S.iaf);
+verifyEqual(tc, M.n_peaks(2), 0);
+verifyGreaterThanOrEqual(tc, M.n_peaks(1), 1);
+verifyFalse(tc, any(M.peaks_at_limit(1:2)));
 b = @(name) find(strcmp({S.psd.bands.name}, name));
 verifyEqual(tc, M.alpha_frequency(1), 10, 'AbsTol', 0.02);    % the peak
 verifyTrue(tc, M.alpha_peak(1));
@@ -462,7 +473,10 @@ verifyEmpty(tc, S.psd.n_perm);                            % [] = S.n_perm
 verifyEqual(tc, S.psd.region_spectra, 'signal');
 verifyTrue(tc, S.psd.vertex_maps);
 S2 = S;  S2.psd = struct('segment', 2);                   % partial: the rest from the defaults
-S2 = check_settings(S2);
+lastwarn('');  S2 = check_settings(S2);  [~, id] = lastwarn();   % 1 Hz = 2 bins of 0.5 Hz: no warning
+verifyNotEqual(tc, id, 'check_settings:psd_low_frequency');
+S3 = S;  S3.psd.freq_range = [0.25 45];  S3.psd.total = [1 30];
+verifyWarning(tc, @() check_settings(S3), 'check_settings:psd_low_frequency');
 verifyEqual(tc, S2.psd.segment, 2);
 verifyEqual(tc, S2.psd.fit_range, [2 40]);
 S2 = S;  S2.psd = struct('bands', struct('name', 'alpha_iaf', 'fmin', 'iaf-bins', 'fmax', 'iaf+bins'));
@@ -512,6 +526,11 @@ Q = readtable(fullfile(out, 'recordings.csv'), 'TextType', 'string');
 verifyEqual(tc, height(Q), 16);
 verifyEqual(tc, Q.status, repmat("ok", 16, 1));
 verifyGreaterThan(tc, min(Q.fit_r2_sensor), 0.9);
+verifyTrue(tc, all(Q.used_share > 0.5 & Q.used_share <= 1 + 1e-12));   % inside the Welch segments
+verifyEqual(tc, Q.used_s, Q.used_share .* Q.analysed_s, 'RelTol', 1e-12);
+verifyTrue(tc, all(Q.fit_r2_low_sensor >= 0 & Q.fit_r2_low_sensor <= 1));
+verifyTrue(tc, all(Q.peaks_at_limit_sensor >= 0 & Q.peaks_at_limit_sensor <= 1));
+verifyTrue(tc, isfile(fullfile(out, 'values_sensor_n_peaks.csv')));
 nf = string(Q.near_fit_start);                              % an empty column is read as numbers
 verifyTrue(tc, all(ismissing(nf) | nf == ""));               % alpha, beta2: far from 2 Hz
 verifyFalse(tc, contains(regexprep(log, '\s+', ' '), 'start of the specparam fit'));

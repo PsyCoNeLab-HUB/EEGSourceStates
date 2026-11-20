@@ -100,7 +100,7 @@ guard_stage1(S, subs, path_to_save);
 % loop over all subjects in directory
 t0 = tic;
 qc = cell(nb_subs, 1);
-use_pool = S.parallel && nb_subs > 12 && ~isempty(ver('parallel'));   % a pool takes about a minute to start
+use_pool = S.parallel && nb_subs > 12 && ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox');   % a pool takes about a minute to start
 if use_pool
     if isempty(gcp('nocreate')), parpool('Processes', min(S.max_workers, nb_subs)); end
     parfor s = 1:nb_subs

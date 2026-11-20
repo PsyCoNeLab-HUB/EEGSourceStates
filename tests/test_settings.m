@@ -228,6 +228,21 @@ S.correlation_test = 'bootstrap';
 verifyError(tc, @() check_settings(S), 'check_settings:correlation_test');
 end
 
+function test_signed_state_measure_warning_names_the_clustering(tc)
+% a signed state measure: the warning says whether the clustering keeps the
+% sign (kmeans_correlation) or not (modkmeans)
+S = tc.TestData.S;
+S.conn = unique([S.conn, {'aec_orth'}], 'stable');  S.state_conn = 'aec_orth';
+verifyWarning(tc, @() check_settings(S), 'check_settings:signed');
+txt = evalc('check_settings(S);');                    % every warning's text
+verifySubstring(tc, txt, 'ignores the sign');
+S.clustering = 'kmeans_correlation';
+verifyWarning(tc, @() check_settings(S), 'check_settings:signed');
+txt = evalc('check_settings(S);');
+verifySubstring(tc, txt, 'keeps the sign');
+verifyFalse(tc, contains(txt, 'ignores the sign'));
+end
+
 function test_dwpli_states_smoothing(tc)
 % dwPLI states have their own smoothing threshold in their windows (60
 % cycles, ten times those of wPLI; S.minTime's 5 windows would reject

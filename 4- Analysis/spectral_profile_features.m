@@ -80,8 +80,8 @@ end                                                    % it is, as psd_spectra
 V.code = file_fingerprint(cellfun(@which, {'spectral_profile_features', 'individual_alpha_frequency', ...
     'get_eeg_data', 'get_eeg_montage', 'get_ftElec', 'restingIAF', 'resting_iaf_pieces', 'ft_freqanalysis', 'process_fooof'}, ...
     'UniformOutput', false));                          % process_fooof: specparam
-V.optimiser = 'fminsearch';                            % specparam's optimiser: fmincon with the
-if exist('fmincon') == 2, V.optimiser = 'fmincon'; end %#ok<EXIST> Optimization Toolbox (the fits differ)
+V.optimiser = 'fminsearch';                            % specparam's optimiser: fmincon with the Optimization Toolbox
+if exist('fmincon') == 2 && license('test', 'Optimization_Toolbox'), V.optimiser = 'fmincon'; end %#ok<EXIST> (the fits differ)
 keys = cell(n, 1);
 todo = false(n, 1);
 for s = 1:n
@@ -96,7 +96,7 @@ fprintf('Spectral profile: %d recordings, %d to compute\n', n, nnz(todo));
 t0 = tic;
 files = fullfile(S.data, subs(todo));
 keys = keys(todo);
-if S.parallel && numel(files) > 12 && ~isempty(ver('parallel'))
+if S.parallel && numel(files) > 12 && ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox')
     if isempty(gcp('nocreate')), parpool('Processes', min(S.max_workers, numel(files))); end
     parfor i = 1:numel(files)
         one_recording(files{i}, S, ftElec, cache_dir, keys{i});

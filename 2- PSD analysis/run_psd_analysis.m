@@ -245,6 +245,28 @@ for a = 1:numel(S.groups) - 1
 end
 end
 
+function group_share(S, names, share, name, what, where, id)
+% a share per recording compared between each two groups (rank-sum test):
+% a warning when p < 0.05
+try
+    [~, grp] = get_subject_groups(S, names);
+catch
+    return
+end
+for a = 1:numel(S.groups) - 1
+    for b = a + 1:numel(S.groups)
+        x = share(grp == a);  y = share(grp == b);
+        x = x(~isnan(x));  y = y(~isnan(y));
+        if numel(x) < 2 || numel(y) < 2, continue; end
+        p = ranksum(x, y);
+        if p < 0.05
+            warning(id, '%s: %s and %s differ in %s (medians %.0f%% and %.0f%%, rank-sum p = %.3g; %s)', ...
+                name, S.groups{a}, S.groups{b}, what, 100 * median(x), 100 * median(y), p, where);
+        end
+    end
+end
+end
+
 function V = psd_snapshot(S)
 % the settings that shape the outputs of the PSD analysis (settings_snapshot):
 % how the recordings are read and their sources computed, S.psd and S.iaf,
@@ -346,7 +368,8 @@ for k = 1:numel(names)
     nb = numel(o.bands);
     M = struct('absolute', nan(nr, K, nb), 'relative', nan(nr, K, nb), 'periodic', nan(nr, K, nb), ...
         'exponent', nan(nr, K), 'offset', nan(nr, K), 'fit_r2', nan(nr, K), 'alpha_frequency', nan(nr, K), ...
-        'alpha_peak', false(nr, K), 'alpha_cog', nan(nr, K), 'edges', nan(nr, nb, 2));
+        'alpha_peak', false(nr, K), 'alpha_cog', nan(nr, K), 'edges', nan(nr, nb, 2), ...
+        'n_peaks', nan(nr, K), 'peaks_at_limit', false(nr, K));
     left = false(nr, nb);                            % bands not computed (psd_measures, left_out)
     chk = [];                                        % the regions: both spectra's measures (psd_region_check)
     if strcmp(lev{k}, 'source')
@@ -384,7 +407,9 @@ for k = 1:numel(names)
         pow(i, :, :) = P;
         flat(i, :, :) = log10(P) - fit.ap;
         for f = {'absolute', 'relative', 'periodic'}, M.(f{1})(i, :, :) = m.(f{1}); end
-        for f = {'exponent', 'offset', 'alpha_frequency', 'alpha_peak', 'alpha_cog'}, M.(f{1})(i, :) = m.(f{1}); end
+        for f = {'exponent', 'offset', 'alpha_frequency', 'alpha_peak', 'alpha_cog', 'n_peaks', 'peaks_at_limit'}
+            M.(f{1})(i, :) = m.(f{1});
+        end
         M.fit_r2(i, :) = m.fit_r2;
         M.edges(i, :, :) = m.edges;
         left(i, :) = m.left_out;
@@ -393,8 +418,9 @@ for k = 1:numel(names)
     L(end + 1) = struct('name', names{k}, 'level', lev{k}, 'inverse', inv{k}, 'units', {common(:)'}, ...
         'rec', ok(:), 'stems', {stems(ok)}, 'ids', ids(ok), 'freq', freq, 'pow', pow, 'flat', flat, ...
         'M', M, 'iaf', iaf(ok), 'failed', failed, 'check', chk); %#ok<AGROW>
-    fprintf('%s: %d recordings, %d %s; median specparam R^2 %.3f\n', names{k}, nr, K, ...
-        unit_word(lev{k}), median(M.fit_r2(:), 'omitnan'));
+    fprintf(['%s: %d recordings, %d %s; median specparam R^2 %.3f, below 0.9 in %.0f%% of the fits, ' ...
+        'the most peaks (3) in %.0f%%\n'], names{k}, nr, K, unit_word(lev{k}), median(M.fit_r2(:), 'omitnan'), ...
+        100 * mean(M.fit_r2(~isnan(M.fit_r2)) < 0.9), 100 * mean(M.peaks_at_limit(~isnan(M.fit_r2))));
 end
 if isempty(L), error('psd:none', 'No recording has spectra (see the messages above)'); end
 end
@@ -410,7 +436,8 @@ function counts = write_values(S, L, R, stems, out)
 o = S.psd;
 n = numel(stems);
 Q = table(string(stems(:)), subject_ids(S, stems), 'VariableNames', {'recording', 'ID'});
-Q.srate = nan(n, 1);  Q.analysed_s = nan(n, 1);  Q.n_pieces = nan(n, 1);  Q.n_segments = nan(n, 1);
+Q.srate = nan(n, 1);  Q.analysed_s = nan(n, 1);  Q.used_s = nan(n, 1);  Q.used_share = nan(n, 1);
+Q.n_pieces = nan(n, 1);  Q.n_segments = nan(n, 1);
 Q.n_channels = nan(n, 1);  Q.iaf = nan(n, 1);  Q.iaf_flag = strings(n, 1);  Q.status = repmat("ok", n, 1);
 Q.line_hz = nan(n, 1);  Q.line_ratio = nan(n, 1);  Q.line_channels = nan(n, 1);
 for s = 1:n
@@ -418,12 +445,32 @@ for s = 1:n
     if isfield(x, 'error'), Q.status(s) = "failed: " + x.error; continue; end
     Q.srate(s) = x.info.srate;  Q.analysed_s(s) = x.info.analysed_s;  Q.n_pieces(s) = x.info.n_pieces;
     Q.n_segments(s) = x.n_segments;  Q.n_channels(s) = numel(x.labels);
+    if isfield(x.info, 'used_s')                     % inside the Welch segments
+        Q.used_s(s) = x.info.used_s;  Q.used_share(s) = x.info.used_s / x.info.analysed_s;
+    end
     [Q.line_hz(s), Q.line_ratio(s), ~, Q.line_channels(s)] = psd_line_check(x.freq, x.pow);   % narrow lines
     Q.iaf(s) = x.iaf.value;
     if isfield(x.iaf, 'flag'), Q.iaf_flag(s) = string(x.iaf.flag); end
     if isfield(R(s), 'source') && isfield(R(s).source, 'error')
         Q.status(s) = "regions failed: " + R(s).source.error;
     end
+end
+low = find(Q.used_share < 0.5 | Q.n_segments < 30);
+if ~isempty(low)
+    warning('psd:data_used', ['%d recording(s) with less than half of their analysed seconds inside the ' ...
+        'Welch segments (pieces shorter than S.psd.segment = %g s, and the end of each piece, are not used) ' ...
+        'or fewer than 30 segments (recordings.csv: used_s, used_share, n_segments): %s'], numel(low), ...
+        o.segment, strjoin(compose('%s (%.0f%%, %d)', Q.recording(low), 100 * Q.used_share(low), ...
+        Q.n_segments(low)), ', '));
+end
+group_share(S, stems, Q.used_share, 'PSD', 'the share of the analysed seconds inside the Welch segments', ...
+    'recordings.csv: used_share', 'psd:data_used_groups');
+hi = find(Q.srate * 0.35 < o.fit_range(2));
+if ~isempty(hi)
+    warning('psd:fit_range_rate', ['S.psd.fit_range reaches %g Hz, above 0.35 x the sampling rate of %d ' ...
+        'recording(s) (%s): the roll-off of their anti-alias filter, from about 0.4 x the rate, bends the top ' ...
+        'of the specparam fit; lower S.psd.fit_range(2)'], o.fit_range(2), numel(hi), ...
+        strjoin(compose('%s (%g Hz)', Q.recording(hi), Q.srate(hi)), ', '));
 end
 fl = find(Q.line_ratio >= 2);
 if ~isempty(fl)
@@ -439,6 +486,14 @@ for k = 1:numel(L)                                   % fit quality, alpha peaks,
     a(L(k).rec) = mean(L(k).M.alpha_peak, 2);
     u(L(k).rec) = sum(L(k).M.exponent < 0, 2);
     Q.(['fit_r2_' L(k).name]) = v;
+    w = nan(n, 1);  w(L(k).rec) = sum(L(k).M.fit_r2 < 0.9, 2) ./ sum(~isnan(L(k).M.fit_r2), 2);
+    Q.(['fit_r2_low_' L(k).name]) = w;
+    w = nan(n, 1);  w(L(k).rec) = sum(L(k).M.peaks_at_limit, 2) ./ sum(~isnan(L(k).M.fit_r2), 2);
+    Q.(['peaks_at_limit_' L(k).name]) = w;
+    group_share(S, stems, Q.(['fit_r2_low_' L(k).name]), L(k).name, ...
+        sprintf('the share of its %s whose specparam R^2 is below 0.9', unit_word(L(k).level)), ...
+        ['recordings.csv: fit_r2_low_' L(k).name '; their exponent, offset, periodic power and alpha ' ...
+        'frequency are tested whatever the fit'], 'psd:fit_groups');
     Q.(['alpha_peak_share_' L(k).name]) = a;
     Q.(['rising_' L(k).name]) = u;
     if any(u > 0)
@@ -490,7 +545,7 @@ for k = 1:numel(L)
         T = [base, array2table(X, 'VariableNames', cellstr(matlab.lang.makeUniqueStrings(cols)))];
         writetable(T, fullfile(out, sprintf('values_%s_%s.csv', L(k).name, m{1})));
     end
-    for m = {'exponent', 'offset', 'alpha_frequency', 'alpha_cog', 'fit_r2'}
+    for m = {'exponent', 'offset', 'alpha_frequency', 'alpha_cog', 'fit_r2', 'n_peaks'}
         T = [base, array2table(L(k).M.(m{1}), 'VariableNames', cellstr(matlab.lang.makeUniqueStrings(string(L(k).units))))];
         writetable(T, fullfile(out, sprintf('values_%s_%s.csv', L(k).name, m{1})));
     end

@@ -29,7 +29,7 @@ published it.
 | `1- EEG source connectivity/+wmne/ComputeWMNE.m`, `sourceModelAssumption.m` | var-EEG-FC (S. Yassine, A. Mheich; Allouch et al. 2023), after Brainstorm's wMNE, changed (82% and 42% of their code lines as in var-EEG-FC) | as Brainstorm, GPL-3.0; var-EEG-FC states no licence |
 | `1- EEG source connectivity/+wmne/TruncateAndRegularizeCovariance.m` | Brainstorm's `truncate_and_regularize_covariance` (`bst_inverse_linear_2018.m`, method `'diag'`), written here with its steps | GPL-3.0 (as Brainstorm) |
 | `1- EEG source connectivity/`: `BS_to_ft_channels.m` (19%), `get_ftElec.m` (25%), `get_inverse_solution.m` (22%), `get_all_connectivity_mats.m` (8%), `get_ftHeadmodel_and_ftLeadfield.m` (8%), `get_eeg_montage.m` (5%), `get_scouts_timeseries.m` (3%), `get_subs.m` (2%), `run_pipeline.m` (2%), `run_all.m` (1%); `+connectivity/`: `aec_sliding_window.m` (26%), `aec_sliding_window_corrected.m` (18%), `aec_sliding_window_corrected_pairwise.m` (17%), `pli_sliding_window.m` (19%), `plv_sliding_window_corrected.m` (18%) | started from the files of the same name in var-EEG-FC (<https://github.com/sahar-allouch/var-EEG-FC>; Allouch et al. 2023) and rewritten: in brackets, the share of their code lines that is still as in var-EEG-FC | GPL-3.0-or-later for what was written here; var-EEG-FC states no licence |
-| `1- EEG source connectivity/inputs/tess_*.mat`, `scout_Desikan-Killiany_68.mat`, `channel_*_bs.mat` | Brainstorm ICBM152 template anatomy, atlas and caps (MNI ICBM152 2009 non-linear; Desikan et al. 2006) | Brainstorm GPL; ICBM152 template © McConnell Brain Imaging Centre, free use with attribution |
+| `1- EEG source connectivity/inputs/tess_*.mat`, `scout_Desikan-Killiany_68.mat`, `channel_*_bs.mat` | Brainstorm ICBM152 template anatomy, atlas and caps (MNI ICBM152 2009 non-linear; Desikan et al. 2006) | Brainstorm GPL; ICBM152 template © McConnell Brain Imaging Centre: its notice below |
 | the other atlases stored in `inputs/tess_cortex_pial_low.mat` (DKT, Destrieux, Brodmann, Brainnetome, HCP-MMP1, PALS-B12, Schaefer 2018, vcAtlas, OASIS), as Brainstorm distributes the file | their authors; HCP-MMP1 (Glasser et al. 2016) under the HCP data use terms | not used by default (the pipeline reads the surface, the normals and the sphere; the default atlas comes from its scout file). An atlas given by name in `S.atlases` (e.g. `'Destrieux'`, `'Schaefer_100_17net'`) is read from this file, under its authors' terms (HCP-MMP1: the HCP data use terms). Removing them would change the file's fingerprint, hence the key of every stage 1 output |
 | `1- EEG source connectivity/inputs/ftLeadfield_*.mat` | computed with OpenMEEG (BSD-like CeCILL-B) on the files above | as above |
 | `4- Analysis/DK68_networks.csv` | region centroids from the atlas above; Yeo et al. (2011) networks by overlap with Schaefer et al. (2018) | derived data, cite the papers |
@@ -37,3 +37,17 @@ published it.
 The other toolboxes the pipeline calls (FieldTrip, Brainstorm, the
 Microstate EEGlab toolbox, CVIK, BCT, restingIAF; `docs/toolboxes.md`) are
 not included; each keeps the licence it is distributed under.
+
+## The combined work
+
+The project's own files are GPL-3.0-or-later. The files taken or adapted
+from Brainstorm (above) are GPL-3.0 as Brainstorm states it, without "or
+later", so the pipeline as a whole is distributed under GPL-3.0.
+
+## Notice of the ICBM152 template
+
+The template anatomy in `1- EEG source connectivity/inputs/` (above) comes
+with this notice, as Brainstorm distributes it with the template
+(`defaults/anatomy/ICBM152/license.txt`):
+
+> Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any purpose. It is provided “as is” without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or injury to subjects or patients resulting from the use or misuse of this software package.

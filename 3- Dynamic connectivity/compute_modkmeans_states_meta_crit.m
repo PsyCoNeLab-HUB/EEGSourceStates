@@ -108,6 +108,18 @@ for b = 1:numel(bands)
         if max(deltat) - min(deltat) > 0.01 * min(deltat)   % anchored bands too: their windows use the
             warning('Window steps differ between recordings (%.4f-%.4f s): sampling rates differ', min(deltat), max(deltat));
         end                                                 % same reference band (band_ref) for everyone
+        % every window weighs the same in the clustering: a group with more
+        % windows per recording shapes the maps more
+        share_w = arrayfun(@(g) sum(sub_trials(subs_group == g)), 1:nb_groups) / sum(sub_trials);
+        share_r = arrayfun(@(g) nnz(subs_group == g), 1:nb_groups) / numel(subs_group);
+        if nb_groups > 1 && max(abs(share_w - share_r)) > 0.1
+            warning('states:windows_per_group', ['The groups'' shares of the windows clustered (%s) differ from ' ...
+                'their shares of the recordings (%s) by more than 10 points: every window weighs the same in ' ...
+                'the clustering, so the group with more windows per recording shapes the state maps more, and ' ...
+                'its windows can fit them better (GEV, coverage). Equal durations (S.core_duration) avoid it'], ...
+                strjoin(compose('%s %.0f%%', string(S.groups(:)), 100 * share_w(:)), ', '), ...
+                strjoin(compose('%s %.0f%%', string(S.groups(:)), 100 * share_r(:)), ', '));
+        end
         % each recording's band edges and individual alpha frequency (anchored bands)
         band_hz = nan(nb_subs, 2);  iaf_hz = nan(nb_subs, 1);  stage1_keys = cell(1, nb_subs);
         for s = 1:nb_subs

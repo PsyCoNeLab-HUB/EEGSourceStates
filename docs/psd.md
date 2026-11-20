@@ -23,10 +23,19 @@ average reference). Then:
 
 - `'sensor'`: the PSD of each channel by Welch's method: MATLAB's
   `pwelch` on each continuous piece, its mean removed (`psd_welch.m`),
-  with Hann segments of `S.psd.segment` s (4 s: 0.25 Hz resolution, fine
-  enough for 3 Hz bands such as alpha1 and alpha2) and
+  with Hann segments of `S.psd.segment` s (4 s: bins 0.25 Hz apart; the
+  Hann window's main lobe spans ± 0.5 Hz, so a peak near the 10 Hz border
+  of alpha1 and alpha2 leaks into both: bands anchored on the IAF avoid
+  that) and
   `S.psd.overlap` (50%), so no segment crosses a cut; the pieces averaged
-  with their number of segments as weight (the mean over all segments);
+  with their number of segments as weight (the mean over all segments;
+  pieces shorter than a segment, and the end of each piece after its last
+  segment, are not used: `used_s` and `used_share` in `recordings.csv`,
+  with a warning, `psd:data_used`, below half of the analysed seconds or
+  30 segments, and when the groups differ in that share). Only each
+  piece's mean is removed, not a drift within a segment: use high-pass
+  filtered data (`check_settings` warns when `S.psd.freq_range` starts
+  below 2 bins);
   one-sided, in µV²/Hz, over `S.psd.freq_range` (1–45 Hz) on a common
   grid. Always computed: it also gives the IAF.
 - `'source'`: the same for each region of the first atlas
@@ -51,7 +60,9 @@ average reference). Then:
   inverse (15,002 sources, 1–45 Hz at 0.25 Hz).
 - the **specparam fit** of every spectrum over `S.psd.fit_range` (2–40 Hz;
   `psd_specparam.m`: Brainstorm's `process_fooof('FOOOF_matlab')`, the
-  'fixed' aperiodic mode, Brainstorm's default peak settings; the mains
+  'fixed' aperiodic mode, Brainstorm's default peak settings (at most 3
+  peaks of 0.5–12 Hz width, the lower limit raised to 2 frequency bins
+  with segments shorter than 4 s); the mains
   frequency `S.psd.power_line` (50 Hz) and its harmonics ± 2 Hz left out
   where they lie in the fit range, which with 2–40 Hz they do not), as the
   spectral profile of the statistics (`S.spectral_profile`). A spectrum
@@ -61,8 +72,20 @@ average reference). Then:
   its peaks are fitted by `fmincon` within their bounds when the
   Optimization Toolbox is there (otherwise by `fminsearch`, with the
   bounds checked after the fit), so exponents, peaks and R² are close to
-  but not identical with those of the Python package. The optimiser used
-  is part of the spectra's key.
+  but not identical with those of the Python package. Its peak heights
+  are those of the fitted Gaussians (fitted on the spectrum flattened by
+  the first aperiodic fit), not the model's height above the final fit
+  that the Python package reports; they differ only for overlapping
+  peaks. The optimiser used is part of the spectra's key. The fit's
+  quality is reported, not acted on: every unit's exponent, offset,
+  periodic power and alpha frequency are tested whatever its R² (per
+  recording in `recordings.csv`: `fit_r2_low_<level>`, the share of fits
+  with R² below 0.9, and `peaks_at_limit_<level>`, the share with 3
+  peaks, beyond which peaks stay in the aperiodic fit; a warning,
+  `psd:fit_groups`, when the groups differ in the first; per unit in
+  `values_<level>_fit_r2.csv` and `_n_peaks.csv`). A sampling rate below
+  `S.psd.fit_range(2)` / 0.35 gives a warning (`psd:fit_range_rate`): its
+  anti-alias filter bends the top of the fit.
 
 The spectra are kept in `results/PSD/spectra/<sensor|source>/` with a key
 (the recording's file content, the settings each level depends on, the
@@ -77,10 +100,10 @@ the regions keeps the channels.
 | Measure | What | Unit |
 |---|---|---|
 | `absolute` (per band) | log10 of the band power (band power is skewed): the integral of the PSD from the band's lower to its upper edge (trapezoids with interpolated edges, so that adjacent bands add up exactly) | log10 µV² at the scalp |
-| `relative` (per band) | the band power in % of the power over `S.psd.total` (1–30 Hz) | % |
+| `relative` (per band) | the band power in % of the power over `S.psd.total` (1–30 Hz), tested on that scale (a bounded, skewed share: the permutations keep the error rate; g and its CI are on the % scale) | % |
 | `periodic` (per band) | the power above the 1/f background: mean of log10 PSD minus the specparam aperiodic fit over the band's part inside the fit range, from edge to edge (its trapezoid integral over its width, so a band is the width-weighted mean of its halves, whatever grid points an anchored band's edges fall between); NaN when less than 1 Hz of the band is inside | log10 (0.3 = twice the background) |
 | `aperiodic` | exponent and offset of the aperiodic fit (log10 P = offset − exponent · log10 f) | |
-| `alpha_frequency` | the centre of the strongest specparam peak inside `S.iaf.search` (7–13 Hz); NaN without one. The centre of gravity of the power above the fit in that range (when that power is at least 5% of the range's power) is reported in `values_<level>_alpha_cog.csv`, not tested: on spectra without alpha it lies near the middle of the range, so a group with weaker alpha would move toward it | Hz |
+| `alpha_frequency` | the centre of the specparam peak with the largest Gaussian height inside `S.iaf.search` (7–13 Hz); NaN without one. The centre of gravity of the power above the fit in that range (when that power is at least 5% of the range's power) is reported in `values_<level>_alpha_cog.csv`, not tested: on spectra without alpha it lies near the middle of the range, so a group with weaker alpha would move toward it | Hz |
 
 The bands are the PSD's own (`S.psd.bands`, not the connectivity bands of
 `S.bands`): delta 1–4, theta 4–7, alpha 7–13, alpha1 7–10, alpha2 10–13,
@@ -144,6 +167,10 @@ tests are the channels or regions:
   Bonferroni over them, since `cluster_p` is family-wise over one map) ×
   F / R, and `cluster_significant` = `cluster_p_bb` ≤ `S.alpha`; in a
   family not selected, `cluster_p_bb` is NaN and no cluster is significant.
+  The families are selected on their max-T p, so the cluster test
+  confirms and localises effects in the families max-T selects; a weak
+  effect spread over many channels, which a cluster test can find when
+  max-T does not, is not decided in a family max-T leaves out.
   The figures mark these clusters. `cluster_q`, Benjamini-Hochberg over
   every cluster of every level, measure, band and test, is kept as a
   description: over the thousands of maps of a run with many correlation
@@ -300,7 +327,7 @@ with a message, and steps 1 to 5 are unchanged.
 | File | Content |
 |---|---|
 | `psd_log.txt`, `provenance_psd.mat` | the log (channels left out, failures, the tests), the settings, recordings, families and summary |
-| `recordings.csv` | one row per recording: status, rate, seconds analysed, pieces, Welch segments, channels, IAF (and its flag), the strongest narrow line (`line_hz`, `line_ratio`, `line_channels`: see Line noise), the bands whose periodic power starts less than 2 Hz above the start of the fit (`near_fit_start`: see Reading the measures), and per level the median specparam R², the share of channels/regions with an alpha peak and the number whose spectrum rises over the fit range (`rising_<level>`) |
+| `recordings.csv` | one row per recording: status, rate, seconds analysed, seconds and share inside the Welch segments (`used_s`, `used_share`), pieces, Welch segments, channels, IAF (and its flag), the strongest narrow line (`line_hz`, `line_ratio`, `line_channels`: see Line noise), the bands whose periodic power starts less than 2 Hz above the start of the fit (`near_fit_start`: see Reading the measures), and per level the median specparam R², the shares of fits with R² below 0.9 and with 3 peaks (`fit_r2_low_<level>`, `peaks_at_limit_<level>`), the share of channels/regions with an alpha peak and the number whose spectrum rises over the fit range (`rising_<level>`) |
 | `values_<level>_<measure>.csv` | the measures: one row per recording, a column per band and channel or region (`alpha__O1`) or per channel or region (exponent, offset, alpha frequency, `alpha_cog` (not tested), fit R²) |
 | `psd_values.mat` | the same and the spectra (recording × channel/region × frequency), for other plots |
 | `Statistical analysis/summary.csv`, `families.csv`, `clusters.csv` | tests and significant results per family; the families selected; every cluster (family, test, sign, size, mass, p, q, mean effect, its channels or regions) |

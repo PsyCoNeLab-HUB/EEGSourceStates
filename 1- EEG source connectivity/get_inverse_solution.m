@@ -1,4 +1,4 @@
-function filters = get_inverse_solution(eeg, srate, noiseCov, ftHeadmodel, ftLeadfield, ftElec, VertNormals, inv, opts)
+function [filters, conv] = get_inverse_solution(eeg, srate, noiseCov, ftHeadmodel, ftLeadfield, ftElec, VertNormals, inv, opts)
 %GET_INVERSE_SOLUTION Inverse filters (sources x channels): eLORETA, LCMV, wMNE.
 %   filters = get_inverse_solution(eeg, srate, noiseCov, ftHeadmodel,
 %   ftLeadfield, ftElec, VertNormals, inv, opts) returns nInv x nSources x
@@ -45,6 +45,16 @@ function filters = get_inverse_solution(eeg, srate, noiseCov, ftHeadmodel, ftLea
 %   changes only through the weights of its sources in the region mean
 %   (region matrices with and without 'rank': r >= 0.9998 in a test).
 %   kappa matters with free orientations, or with a covariance of other data.
+%   [filters, conv] = get_inverse_solution(...) also returns eLORETA's
+%   convergence (conv.eloreta_iterations, conv.eloreta_reldef: the number
+%   of iterations of FieldTrip's mkfilt_eloreta and the relative change of
+%   the weights at the last one; NaN without eLORETA). FieldTrip stops after
+%   21 iterations or below a change of 1e-6, and prints each change. On the
+%   shipped caps (61 and 343 channels, lambda 0.01 and 0.05) the change
+%   halves at each iteration and ends at about 3e-6 after 21, so the weights
+%   are within about that of their limit; a last change above 1e-4 means
+%   they had not converged, and gives a warning
+%   (get_inverse_solution:eloreta_convergence).
 %   This code was originally developed by Sahar Allouch.
 if nargin < 8, inv = {'eloreta'}; end
 if nargin < 9, opts = struct(); end
@@ -67,6 +77,7 @@ if free && size(ftLeadfield.leadfield{1}, 2) ~= 3
 end
 n_ori = 1 + 2 * free;                              % filters per source
 filters = zeros(numel(inv), n_ori * nb_sources, nb_chan);
+conv = struct('eloreta_iterations', NaN, 'eloreta_reldef', NaN);
 
 % leadfield projected on the normals (fixed orientation), or kept (free)
 lf = ftLeadfield;
@@ -101,8 +112,9 @@ for iv = 1:numel(inv)
             cfg.eloreta.keepfilter = 'yes';
             cfg.eloreta.keepmom = 'no';
             cfg.eloreta.lambda = opts.eloreta_lambda;
-            [~, src] = evalc('ft_sourceanalysis(cfg, timelock)');   % FieldTrip prints every eLORETA iteration
+            [txt, src] = evalc('ft_sourceanalysis(cfg, timelock)');   % FieldTrip prints every eLORETA iteration
             filters(iv, :, :) = reshape(cell2mat(src.avg.filter(:)), [1, n_ori * nb_sources, nb_chan]);
+            conv = eloreta_convergence(txt);
         case 'lcmv'
             cfg = [];
             cfg.method = 'lcmv';
@@ -130,5 +142,20 @@ for iv = 1:numel(inv)
         otherwise
             error('get_inverse_solution:method', 'Unknown inverse method %s', inv{iv});
     end
+end
+end
+
+function conv = eloreta_convergence(txt)
+% the iterations of mkfilt_eloreta and the last relative change of its
+% weights, from the lines it prints (disp(reldef): a number alone on its line)
+tok = regexp(txt, '(?m)^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*$', 'tokens');
+r = cellfun(@(t) str2double(t{1}), tok);
+conv = struct('eloreta_iterations', numel(r), 'eloreta_reldef', NaN);
+if isempty(r), return; end
+conv.eloreta_reldef = r(end);
+if r(end) > 1e-4
+    warning('get_inverse_solution:eloreta_convergence', ['eLORETA had not converged after %d iterations ' ...
+        '(last relative change of the weights %.2g, above 1e-4; about 3e-6 on the shipped caps): its ' ...
+        'filters are not yet those of eLORETA; check the leadfield and S.eloreta_lambda'], numel(r), r(end));
 end
 end

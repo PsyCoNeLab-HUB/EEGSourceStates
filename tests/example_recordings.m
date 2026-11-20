@@ -12,7 +12,9 @@ function [folder, names, files] = example_recordings(S)
 %   simulated instead (sim.simulate_dataset: the same 60 channels at their
 %   positions in S.montages{1}, 1000 Hz, 60 s, planted beta states), once
 %   per computer, in a temporary folder, with the same names and file
-%   layout, so that every test runs without these data.
+%   layout, so that every test runs without these data; again when the
+%   simulator's code or this file changes (simulation_key.txt). The first
+%   call in a MATLAB session prints which recordings the tests use.
 %   Either way the subject table of the eight (S.subs_info of dev_settings:
 %   ID, group, age, sex) is written in the temporary folder, from the
 %   dataset's participants.tsv (type Control or Psychosis as control or
@@ -22,12 +24,18 @@ files = strcat(names, '_task-Rest_eeg_ready.set');
 tmp = fullfile(tempdir, 'EEGSourceStates_test_recordings');
 if ~isfolder(tmp), mkdir(tmp); end
 write_subject_table(fullfile(tmp, 'subjects.csv'), names);
+persistent said
 if ~strcmp(getenv('EEGSOURCESTATES_TESTS_SIMULATED'), '1') && all(isfile(fullfile(S.data, files)))
     folder = S.data;
+    if isempty(said), said = true; fprintf('Test recordings: the eight real recordings, in %s\n', folder); end
     return
 end
 folder = tmp;
-if all(isfile(fullfile(folder, files))), return; end
+if isempty(said), said = true; fprintf('Test recordings: simulated stand-ins, in %s\n', folder); end
+key = simulation_key(S);
+keyfile = fullfile(folder, 'simulation_key.txt');
+if all(isfile(fullfile(folder, files))) && isfile(keyfile) && strcmp(strtrim(fileread(keyfile)), key), return; end
+if isfolder(fullfile(folder, 'simulation')), rmdir(fullfile(folder, 'simulation'), 's'); end
 addpath(fullfile(S.root, 'simulation'));
 p = sim.default_params(S);
 p.out_dir = fullfile(folder, 'simulation');
@@ -48,6 +56,14 @@ for i = 1:numel(names)
     EEG.filepath = folder;
     save(fullfile(folder, files{i}), '-struct', 'EEG', '-mat');      % fields at the top, as the recordings' files
 end
+writelines(key, keyfile);
+end
+
+function k = simulation_key(S)
+% the simulator's code (simulation/+sim) and this file, which sets the
+% parameters: when either changes, the recordings are simulated again
+d = dir(fullfile(S.root, 'simulation', '+sim', '*.m'));
+k = file_fingerprint([fullfile({d.folder}, {d.name}), {[mfilename('fullpath') '.m']}]);
 end
 
 function c = channels()

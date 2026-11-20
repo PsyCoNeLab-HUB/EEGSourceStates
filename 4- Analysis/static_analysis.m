@@ -87,6 +87,7 @@ for st = 1:numel(S.static_matrices)
         tag_dir = fullfile(adir, 'Statistical analysis', tag);
         if ~isfolder(tag_dir), mkdir(tag_dir); end
         fams = planned_static_families(S, st, m);   % power: once (one family in the adjustment)
+        negative_edges_check(D, k, tag, which, fams);
         features_ok = true;
         try
             F = static_features(D, k, nodes, fams);
@@ -189,6 +190,27 @@ if any(miss)
     warning('static_analysis:not_computed', ['%s, %s matrix: not computed for %d of %d recordings (%s; stage 1 ' ...
         'says why: info.not_computed of its outputs): their connectivity features are missing, and they are ' ...
         'left out of the NBS'], tag, which, nnz(miss), numel(miss), strjoin(string(D.ids(miss)), ', '));
+end
+end
+
+function negative_edges_check(D, k, tag, which, fams)
+% a measure that can be negative (AEC and its orthogonalised forms) whose
+% graph metrics and region strengths use the positive part: a warning when
+% more than 5% of the edges are negative in the median recording, since
+% that part then grows with the estimation noise (dwPLI uses its signed
+% weights instead: static_features)
+if strcmp(D.measures{k}, 'dwpli') || ~any(ismember({'global', 'regions'}, fams)), return; end
+n = numel(D.roi_labels);
+E = reshape(D.conn(k, :, :, :), n * n, []);
+E = E(tril(true(n), -1), :);
+share = mean(E < 0, 1);
+share(any(isnan(E), 1)) = NaN;
+if median(share, 'omitnan') > 0.05
+    warning('static_analysis:negative_edges', ['%s, %s matrix: %.0f%% of the edges are negative in the median ' ...
+        'recording (%.0f-%.0f%%). Strength, ClustCoeff, CPL and the region strengths use the positive part, ' ...
+        'which grows with the noise of the estimate (the seconds analysed): compare the groups'' durations, and ' ...
+        'read the networks family (signed means) beside them'], tag, which, 100 * median(share, 'omitnan'), ...
+        100 * min(share), 100 * max(share));
 end
 end
 

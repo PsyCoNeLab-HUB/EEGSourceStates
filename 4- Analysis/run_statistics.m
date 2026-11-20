@@ -151,6 +151,12 @@ if ~isempty(S.subs_info) && isfile(S.subs_info), table_fp = file_fingerprint({S.
 fprintf('Code of the statistics: %s; subject table: %s\n', code, table_fp);
 window_mean_note(S);
 do_language = ~isempty(S.language_file) && isfile(S.language_file);
+if do_language && strcmpi(S.conn{S.co}, 'dwpli')    % its positive part: noise around 0
+    fprintf(['Language networks not tested: their strength, share and laterality use the positive part ' ...
+        'of the state measure, and dwPLI is centred on 0 without coupling, so its positive part grows ' ...
+        'with the noise\n']);
+    do_language = false;
+end
 try                                             % the families, at most, against the permutations: before the tests
     nF = planned_families(S, do_language);
     if nF > 0

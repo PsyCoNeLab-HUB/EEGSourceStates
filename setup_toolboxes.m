@@ -32,7 +32,9 @@ function S = setup_toolboxes(S)
 %   ANT equidistant or EGI cap), S.iaf.channels gets the cap's electrodes
 %   nearest to the positions of its names (cap_channels), with a message.
 %   On Windows, stops with the remedy when FieldTrip's MEX files cannot be
-%   loaded (they need Microsoft's Visual C++ 2010 runtime).
+%   loaded (they need Microsoft's Visual C++ 2010 runtime). Warns when the
+%   Signal Processing or the Statistics and Machine Learning Toolbox has no
+%   licence (setup_toolboxes:licence).
 if nargin < 1, S = pipeline_settings(); end
 S = check_settings(S);
 tb = S.toolboxes;
@@ -140,6 +142,8 @@ for m = 1:numel(S.montages)
     end
 end
 
+mathworks_licence_check();
+
 % versions, for the provenance files written by each stage
 S.versions.matlab = version;
 S.versions.computer = computer;
@@ -168,6 +172,22 @@ if ~strcmp(S.toolbox_check, 'off')
         fprintf('Published versions equivalent to the validated copies (toolbox_reference.json): %s\n', ...
             strjoin(R.toolbox(eqv), ', '));
     end
+end
+end
+
+function mathworks_licence_check()
+% The Signal Processing and the Statistics and Machine Learning toolboxes
+% are needed (filters, spectra, statistics). Installed is not enough: without
+% a licence (a shared licence in use, an expired one) their first call stops
+% a stage, so a missing licence is said here. The Parallel Computing and
+% Optimization toolboxes are optional, and their calls check the licence:
+% without it the loops run one at a time and specparam uses fminsearch.
+need = {'Signal_Toolbox', 'Signal Processing Toolbox'; ...
+    'Statistics_Toolbox', 'Statistics and Machine Learning Toolbox'};
+miss = need(~cellfun(@(f) license('test', f), need(:, 1)), 2);
+if ~isempty(miss)
+    warning('setup_toolboxes:licence', ['No licence found for the %s, which the pipeline needs ' ...
+        '(README, section 1): the first call of its functions will stop the run.'], strjoin(miss, ' and the '));
 end
 end
 

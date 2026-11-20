@@ -81,7 +81,7 @@ for s = 1:n
 end
 % recordings in parallel when possible; each recording has its own random
 % substream, so the surrogates do not depend on how the work is shared
-use_pool = S.parallel && n > 1 && ~isempty(ver('parallel'));
+use_pool = S.parallel && n > 1 && ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox');
 if use_pool && isempty(gcp('nocreate'))
     parpool('Processes', min(n, S.max_workers));
 end

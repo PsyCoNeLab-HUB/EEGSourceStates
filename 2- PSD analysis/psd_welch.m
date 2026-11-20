@@ -1,6 +1,6 @@
-function [P, f, n_seg] = psd_welch(X, fs, segments, seg_s, overlap, frange)
+function [P, f, n_seg, n_used] = psd_welch(X, fs, segments, seg_s, overlap, frange)
 %PSD_WELCH Power spectral density of each row of X (MATLAB's pwelch), inside the continuous pieces.
-%   [P, f, n_seg] = psd_welch(X, fs, segments, seg_s, overlap, frange)
+%   [P, f, n_seg, n_used] = psd_welch(X, fs, segments, seg_s, overlap, frange)
 %   X         signals x samples (channels, or regions' time series)
 %   fs        sampling rate (Hz)
 %   segments  continuous pieces, rows [first last] sample (get_eeg_data):
@@ -17,12 +17,14 @@ function [P, f, n_seg] = psd_welch(X, fs, segments, seg_s, overlap, frange)
 %   of each as weight, so P is the mean over all segments of all pieces,
 %   as pwelch gives for one piece. Pieces shorter than a segment are not
 %   used; n_seg is the number of segments averaged (pwelch's: fix((samples
-%   - overlap) / (segment - overlap)) per piece).
+%   - overlap) / (segment - overlap)) per piece), n_used the samples inside
+%   them (those of shorter pieces and after a piece's last segment are not
+%   used).
 L = round(seg_s * fs);
 noverlap = L - max(1, round(L * (1 - overlap)));
 w = hann(L);
 X = double(X);
-acc = 0;  n_seg = 0;  f = [];
+acc = 0;  n_seg = 0;  n_used = 0;  f = [];
 for p = 1:size(segments, 1)
     x = X(:, segments(p, 1):segments(p, 2))';    % samples x signals, as pwelch takes them
     if size(x, 1) < L, continue; end
@@ -30,6 +32,7 @@ for p = 1:size(segments, 1)
     [Pp, f] = pwelch(x - mean(x, 1), w, noverlap, L, fs, 'onesided');
     acc = acc + k * Pp;
     n_seg = n_seg + k;
+    n_used = n_used + (k - 1) * (L - noverlap) + L;
 end
 if n_seg == 0
     error('psd_welch:pieces', 'No continuous piece of %g s (the segment length)', seg_s);

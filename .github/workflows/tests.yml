@@ -3,13 +3,29 @@
 # the recordings they need (EEGSOURCESTATES_TESTS_SIMULATED=1). The toolboxes are
 # fetched at their validated versions (tools/fetch_toolboxes.sh) into
 # ../Toolboxes, where setup_toolboxes looks for them. MathWorks' actions
-# need no licence for a public repository.
+# need no licence for a public repository. A second job runs the Python
+# tests of the leadfield route (tests/python).
 name: tests
 on:
   push:
   pull_request:
   workflow_dispatch:
 jobs:
+  python:
+    # tools/build_leadfield_openmeeg.py, the route to a new cap's leadfield
+    # without OpenMEEG's programs: the tests of its checks (tests/python),
+    # with OpenMEEG's Python package from PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: OpenMEEG, NumPy and SciPy
+        run: python -m pip install openmeeg numpy scipy
+      - name: Tests
+        run: python tests/python/test_build_leadfield.py
   matlab:
     strategy:
       fail-fast: false
