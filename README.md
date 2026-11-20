@@ -462,10 +462,11 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   each head.
 - **wMNE not compared with a reference.** eLORETA (the default) and LCMV
   are FieldTrip's. The wMNE kernel (`+wmne/ComputeWMNE.m`) is var-EEG-FC's
-  port of an earlier Brainstorm minimum norm: the tests check that it is
-  consistent (each source's power from the channels' cross-spectra equals
-  that of its own signal), not that it equals Brainstorm's current minimum
-  norm (`bst_inverse_linear_2018`) or MNE-Python's.
+  port of an earlier Brainstorm minimum norm: the tests check that it
+  localises single simulated sources and is consistent (each source's
+  power from the channels' cross-spectra equals that of its own signal),
+  not that it equals Brainstorm's current minimum norm
+  (`bst_inverse_linear_2018`) or MNE-Python's.
 - **Source leakage and data rank.**
   - With about 60 channels, a region's estimate mixes in its neighbours.
     wPLI ignores the zero-lag part, but neighbours of truly coupled regions
