@@ -11,7 +11,9 @@ function [cmats, static_cmats, static_full_cmats, info, static_power] = get_all_
 %             (struct(): the same settings for one measure, see below),
 %             dynamic (true; false: static only), static_matrices ({}; with
 %             'window_mean', the windows of a static-only run): from
-%             pipeline_settings
+%             pipeline_settings; data_rank ([]): the data rank of the
+%             channels (run_pipeline), which bounds the rank of the regions
+%             for the symmetric orthogonalisation
 %   Outputs: cmats{k} = nWindows x nROI x nROI for the
 %   k-th measure of opts.conn (S.conn, in its order);
 %   static_cmats(k,:,:) = the mean of the windows (the "static"
@@ -68,8 +70,9 @@ if nargin < 5 || isempty(seg), seg = [1, size(src_data, 2)]; end
 if nargin < 6, opts = struct(); end
 def = struct('conn', {{'plv', 'wpli', 'aec'}}, 'window_cycles', 6, 'window_length', [], ...
     'window_overlap', 0.5, 'aec_window', 6, 'aec_step', 0.5, 'measure_windows', struct(), 'dynamic', true, ...
-    'static_matrices', {{}});
+    'static_matrices', {{}}, 'data_rank', []);
 for f = fieldnames(def)', if ~isfield(opts, f{1}), opts.(f{1}) = def.(f{1}); end, end
+data_rank = opts.data_rank;
 
 aec = {'aec', 'aec_orth', 'aec_symorth'};
 cfg = cell(1, numel(opts.conn));                       % the windows of each measure
@@ -110,14 +113,16 @@ for k = 1:nc * use_windows
         case 'ciplv'
             [cmats{k}, s, ~, w] = connectivity.ciplv_sliding_window(Z, c.srate, c.window, c.step, seg);
         case 'plv_symorth'
-            [cmats{k}, s, ~, w, note] = connectivity.plv_sliding_window_corrected(Z, c.srate, c.window, c.step, seg);
+            [cmats{k}, s, ~, w, note] = connectivity.plv_sliding_window_corrected(Z, c.srate, c.window, c.step, seg, ...
+                data_rank);
             if ~isempty(note), not_computed.(opts.conn{k}) = note; end
         case 'aec'
             [cmats{k}, s, ~, w] = connectivity.aec_sliding_window(Z, c.srate, c.window, c.step, seg);
         case 'aec_orth'
             [cmats{k}, s, ~, w] = connectivity.aec_sliding_window_corrected_pairwise(Z, c.srate, c.window, c.step, seg);
         case 'aec_symorth'
-            [cmats{k}, s, ~, w, note] = connectivity.aec_sliding_window_corrected(Z, c.srate, c.window, c.step, seg);
+            [cmats{k}, s, ~, w, note] = connectivity.aec_sliding_window_corrected(Z, c.srate, c.window, c.step, seg, ...
+                data_rank);
             if ~isempty(note), not_computed.(opts.conn{k}) = note; end
         otherwise
             error('get_all_connectivity_mats:conn', 'Unknown connectivity measure %s', opts.conn{k});

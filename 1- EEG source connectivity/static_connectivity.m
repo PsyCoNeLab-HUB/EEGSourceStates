@@ -3,7 +3,9 @@ function [M, power, notes] = static_connectivity(Z, seg, measures, srate, fmin, 
 %   [M, power, notes] = static_connectivity(Z, seg, measures, srate, fmin, fmax)
 %   [M, power, notes] = static_connectivity(..., opts): opts.dwpli_epoch_cycles
 %   or opts.dwpli_epoch_length, dwPLI's epochs (connectivity.dwpli_epoch;
-%   default 6 cycles of the band centre): S, as get_all_connectivity_mats
+%   default 6 cycles of the band centre): S, as get_all_connectivity_mats;
+%   opts.data_rank, the data rank of the channels (run_pipeline), bounds
+%   the rank of the regions for the symmetric orthogonalisation
 %   Z         nROI x nSamples: analytic signals of the band-passed region
 %             signals (complex, computed by run_pipeline before the filter
 %             edges were trimmed), or the band-passed signals (real: Hilbert
@@ -59,6 +61,8 @@ function [M, power, notes] = static_connectivity(Z, seg, measures, srate, fmin, 
 %   +connectivity give the same values over all the samples, dwPLI over the
 %   same epochs (tests/test_static_estimators.m).
 if nargin < 7, opts = struct(); end
+data_rank = [];
+if isfield(opts, 'data_rank'), data_rank = opts.data_rank; end
 n = size(Z, 1);
 if nargin < 2 || isempty(seg), seg = [1, size(Z, 2)]; end
 measures = cellstr(measures);
@@ -105,11 +109,11 @@ for k = 1:numel(measures)
         case 'aec_orth'
             e = aec_orth(Zs, lin);
         case 'aec_symorth'
-            [Zo, notes{k}] = connectivity.symmetric_orthogonalisation(Zs, '''aec_orth''');
+            [Zo, notes{k}] = connectivity.symmetric_orthogonalisation(Zs, '''aec_orth''', data_rank);
             e = nan(numel(lin), 1);
             if isempty(notes{k}), e = aec(abs(Zo), lin); end
         case 'plv_symorth'
-            [Zo, notes{k}] = connectivity.symmetric_orthogonalisation(Zs, '''wpli'' or ''ciplv''');
+            [Zo, notes{k}] = connectivity.symmetric_orthogonalisation(Zs, '''wpli'' or ''ciplv''', data_rank);
             e = nan(numel(lin), 1);
             if isempty(notes{k}), e = plv(unit(Zo), lin, N); end
         otherwise

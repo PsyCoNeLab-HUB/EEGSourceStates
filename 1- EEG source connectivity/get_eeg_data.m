@@ -62,7 +62,17 @@ function eeg = get_eeg_data(file, S, montage_labels)
 %                 (nan_s), as flat (flat_s) and as marked bad by events
 %                 (bad_s; n_bad_events), channels left out as entirely
 %                 non-finite (nan_channels), the units of the EEG channels
-%                 (unit) and the factors that made them µV (unit_scale)
+%                 (unit) and the factors that made them µV (unit_scale),
+%                 the step on which the values of the EEG channels sit
+%                 (quantisation_step, µV, the largest; NaN when none),
+%                 where it was found (quantisation_source: 'header' for
+%                 EDF, BDF and BrainVision files of integers, 'values' for
+%                 a file of integers converted to floats without further
+%                 processing, '' when none) and the variance of its
+%                 rounding noise in eeg.data (quantisation_noise, µV^2:
+%                 step^2 / 12, times S.resample / the file's rate when
+%                 resampled to a lower rate; 0 when none), which
+%                 run_pipeline's data rank does not count as signal
 
 if nargin < 3, montage_labels = {}; end
 if ~isfield(S, 'bad_events'), S.bad_events = {'bad*'}; end
@@ -90,6 +100,7 @@ end
 % units: microvolts
 [unit, scale] = channel_units(file, fmt, hdr);
 if any(scale ~= 1), dat = dat .* scale; end
+step = header_step(fmt, hdr) .* scale;                   % files of integers: the step of their values (µV)
 % channels without any finite sample are left out
 dead = use & all(~isfinite(dat), 2);
 nan_channels = label(dead);
@@ -97,7 +108,13 @@ if any(dead)
     warning('get_eeg_data:nan_channel', '%s: channel(s) %s have no finite sample and are left out', ...
         file, strjoin(nan_channels, ', '));
     dat = dat(~dead, :);  label = label(~dead);  use = use(~dead);
-    unit = unit(~dead);  scale = scale(~dead);
+    unit = unit(~dead);  scale = scale(~dead);  step = step(~dead);
+end
+% the other EEG channels: a step found in their values (a file of integers
+% converted to floats without further processing)
+from_header = isfinite(step);
+for i = find(use & ~from_header)'
+    step(i) = value_step(dat(i, :));
 end
 n = size(dat, 2);
 % the analysed segment, in samples of the file (removed seconds are counted there)
@@ -231,11 +248,67 @@ eeg.srate = fs;
 eeg.segments = [cumsum([1, len(1:end - 1)])', cumsum(len)'];
 eeg.onset_s = keep_onset;
 [~, name, ext] = fileparts(file);
+% the rounding of files of integers: the largest step of the EEG channels;
+% its noise (uniform, variance step^2 / 12) in eeg.data, of the file's
+% rate or less after resampling to a lower rate (the anti-aliasing filter
+% keeps the share fs / fs0 of a white noise)
+q = max([step(use); NaN], [], 'omitnan');
+q_source = '';
+if isfinite(q)
+    q_source = 'values';
+    if any(from_header(use)), q_source = 'header'; end
+end
+q_noise = 0;
+if isfinite(q), q_noise = q ^ 2 / 12 * min(1, fs / fs0); end
 eeg.info = struct('file', [name ext], 'format', fmt, 'srate_file', fs0, 'srate', fs, ...
     'duration_file_s', n / fs0, 'analysed_s', size(eeg.data, 2) / fs, 'n_pieces', numel(pieces), ...
     'n_boundaries', nb_boundaries, 'n_epochs', nt, 'nan_s', nan_s, 'flat_s', flat_s, 'bad_s', bad_s, ...
     'n_bad_events', n_bad_events, 'nan_channels', {nan_channels}, ...
-    'unit', strjoin(unique(unit(use)), ' '), 'unit_scale', unique(scale(use))');
+    'unit', strjoin(unique(unit(use)), ' '), 'unit_scale', unique(scale(use))', ...
+    'quantisation_step', q, 'quantisation_source', q_source, 'quantisation_noise', q_noise);
+end
+
+function q = header_step(fmt, hdr)
+% the step of each channel's values in the file's unit, from the header of
+% files that store integers; NaN otherwise. EDF and BDF: each signal's
+% physical range over its digital range (FieldTrip's Cal), matched by
+% label; BrainVision INT_16 and INT_32: each channel's resolution
+nc = numel(hdr.label);
+q = nan(nc, 1);
+if ~isfield(hdr, 'orig') || ~isstruct(hdr.orig), return; end
+o = hdr.orig;
+if ismember(fmt, {'edf', 'biosemi_bdf'}) && isfield(o, 'Cal') && isfield(o, 'Label')
+    [found, k] = ismember(hdr.label(:), cellstr(o.Label));
+    q(found) = o.Cal(k(found));
+elseif startsWith(fmt, 'brainvision') && isfield(o, 'BinaryFormat') && isfield(o, 'resolution') && ...
+        startsWith(upper(strtrim(char(o.BinaryFormat))), 'INT') && numel(o.resolution) == nc
+    q = double(o.resolution(:));
+end
+q = abs(double(q(:)));
+q(~(q > 0)) = NaN;
+end
+
+function q = value_step(x)
+% the step on which the values of a channel sit, NaN when there is none:
+% the smallest gap between distinct values, refined over their range,
+% when every distinct value is a whole number of steps from the smallest
+% (within 5% of a step) and the step is more than 100 times the rounding
+% of 32-bit floats at the largest value. Processed data (filtered,
+% re-referenced over channels of different steps, ICA-cleaned) have dense
+% values and no step
+q = NaN;
+x = x(isfinite(x));
+if numel(x) > 2 ^ 20, x = x(round(linspace(1, numel(x), 2 ^ 20))); end
+res = 100 * double(eps('single')) * max(abs(x));
+u = unique(x(1:min(end, 4096)));                         % a first look: dense values end it
+if numel(u) > 2 && min(diff(u)) <= res, return; end
+u = unique(x);
+if numel(u) < 3, return; end
+q0 = min(diff(u));
+if q0 <= res, return; end
+q1 = (u(end) - u(1)) / round((u(end) - u(1)) / q0);
+r = (u - u(1)) / q1;
+if max(abs(r - round(r))) < 0.05, q = q1; end
 end
 
 function tf = is_boundary(e, list, eeglab)

@@ -208,6 +208,52 @@ s = svd(X - mean(X, 2));
 verifyEqual(tc, connectivity.signal_rank(X), nnz(s > 129 * double(eps('single')) * s(1)));
 end
 
+function test_signal_rank_of_integer_files(tc)
+% data of rank 40 on 64 channels saved as integers of 0.1 µV (cleaned data
+% saved as 16-bit EDF): the rounding, a noise of variance 0.1^2 / 12 in
+% every channel, is far above MNE's float32 limit and fills the 24
+% dimensions removed; with that noise (get_eeg_data,
+% eeg.info.quantisation_noise) eigenvalues up to twice it are not counted:
+% rank 40 again, also after the average reference
+rs = RandStream('mrg32k3a', 'Seed', 12);
+[Q, ~] = qr(randn(rs, 64));
+X = Q(:, 1:40) * diag(sqrt(logspace(2, 0, 40))) * randn(rs, 40, 20000);   % eigenvalues 100 to 1 µV^2
+Xq = round(X / 0.1) * 0.1;
+noise = 0.1 ^ 2 / 12;
+verifyEqual(tc, connectivity.signal_rank(X), 40);
+verifyEqual(tc, connectivity.signal_rank(Xq), 64);                  % the rounding counted
+verifyEqual(tc, connectivity.signal_rank(Xq, noise), 40);
+verifyEqual(tc, connectivity.signal_rank(Xq - mean(Xq, 1), noise), 40);
+verifyEqual(tc, connectivity.signal_rank(X, noise), 40);            % data without rounding: the same
+verifyEqual(tc, connectivity.signal_rank(Xq, 0), 64);               % no noise given: MNE's rule alone
+end
+
+function test_symmetric_orthogonalisation_data_rank(tc)
+% the regions' rank is at most the data rank of the channels (max_rank,
+% run_pipeline's data_rank, opts.data_rank): 5 regions of full rank but a
+% data rank of 4 (the rounding of a file of integers filling a removed
+% dimension) are not orthogonalised; static_connectivity and
+% get_all_connectivity_mats pass it on
+Z = tc.TestData.Z;  fs = tc.TestData.fs;  seg = [1, size(Z, 2)];
+[Zo, note, r] = connectivity.symmetric_orthogonalisation(Z, '''aec_orth''', 4);
+verifyEqual(tc, r, 4);  verifyEmpty(tc, Zo);
+verifySubstring(tc, note, 'needs 5 independent signals; the region signals have rank 4');
+[Zo, note, r] = connectivity.symmetric_orthogonalisation(Z, '''aec_orth''', 5);
+verifyEqual(tc, r, 5);  verifyEmpty(tc, note);  verifyNotEmpty(tc, Zo);
+[M, ~, notes] = static_connectivity(Z, [], {'aec', 'aec_symorth', 'plv_symorth'}, fs, 8, 12, struct('data_rank', 4));
+verifyTrue(tc, all(isfinite(M(1, :, :)), 'all') && all(isnan(M(2, ~eye(5)))) && all(isnan(M(3, ~eye(5)))));
+verifyNotEmpty(tc, notes{2});  verifyNotEmpty(tc, notes{3});
+verifyEqual(tc, static_connectivity(Z, [], {'aec_symorth'}, fs, 8, 12, struct('data_rank', 5)), ...
+    static_connectivity(Z, [], {'aec_symorth'}, fs, 8, 12), 'AbsTol', 1e-12);
+opts = struct('conn', {{'aec', 'aec_symorth', 'plv_symorth'}}, 'data_rank', 4);
+[~, ~, f, info] = get_all_connectivity_mats(Z, fs, 8, 12, seg, opts);
+verifyEqual(tc, sort(fieldnames(info.not_computed))', {'aec_symorth', 'plv_symorth'});
+verifyTrue(tc, all(isnan(f(2, ~eye(5)))) && all(isfinite(f(1, :, :)), 'all'));
+[~, ~, ~, ~, na] = connectivity.aec_sliding_window_corrected(Z, fs, 6, 0.5, seg, 4);
+[~, ~, ~, ~, np] = connectivity.plv_sliding_window_corrected(Z, fs, 0.6, 0.3, seg, 4);
+verifyNotEmpty(tc, na);  verifyNotEmpty(tc, np);
+end
+
 function test_long_recordings_in_chunks(tc)
 % PLI, ciPLV and pairwise-orthogonalised AEC take their edges (signals) in
 % chunks of about 200 MB, as wPLI (128 edges; all signals at once for

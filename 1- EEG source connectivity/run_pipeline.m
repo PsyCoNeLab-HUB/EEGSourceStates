@@ -83,7 +83,7 @@ function qc = run_pipeline(sub, data_path, path_to_save, S)
 [~, sub_name] = fileparts(sub);
 qc = struct('file', string(sub), 'status', "ok", 'message', "", 'srate', NaN, 'analysed_s', NaN, ...
     'n_pieces', NaN, 'n_boundaries', NaN, 'nan_removed_s', NaN, 'flat_removed_s', NaN, 'bad_removed_s', NaN, ...
-    'unit', "", 'n_channels', NaN, 'data_rank', NaN, 'anatomy', "", 'channels_left_out', "", ...
+    'unit', "", 'n_channels', NaN, 'data_rank', NaN, 'quantisation_step', NaN, 'anatomy', "", 'channels_left_out', "", ...
     'subset_missing', "", 'flat_channels', "", 'sd_ratio', NaN, 'n_windows', NaN, ...
     'iaf', NaN, 'iaf_paf', NaN, 'iaf_cog', NaN, 'iaf_irasa', NaN, 'iaf_specparam', NaN, ...
     'iaf_channels', NaN, 'iaf_source', "", 'iaf_flag', "", 'bands_skipped', "", 'measures_nan', "", ...
@@ -198,8 +198,8 @@ for m = 1:numel(S.montages)
                 % outputs without the data rank (equivalent code): the
                 % recording is read once more for it, and it is kept with them
                 try
-                    X = channels_used(fullfile(data_path, sub), get_ftElec(montage), S);
-                    qc.data_rank = data_rank(X);
+                    [X, ~, ~, ~, eeg] = channels_used(fullfile(data_path, sub), get_ftElec(montage), S);
+                    qc.data_rank = data_rank(X, eeg.info.quantisation_noise);
                     warn_rank(sub_name, qc.data_rank, size(X, 1), S.min_channels);
                     files = arrayfun(@(i, b) out(S.inv{i}, S.bands(b).name), I(:), B(:), 'UniformOutput', false);
                     for f = [files(isfile(files)); {iaf_file}]'
@@ -267,7 +267,12 @@ for m = 1:numel(S.montages)
             warning('run_pipeline:noisy_channel', ['%s: the noisiest channel has %.0f times the median channel SD: ' ...
                 'is the recording cleaned (bad channels removed or interpolated)?'], sub_name, qc.sd_ratio);
         end
-        qc.data_rank = data_rank(X);
+        qc.data_rank = data_rank(X, eeg.info.quantisation_noise);
+        qc.quantisation_step = eeg.info.quantisation_step;
+        if isfinite(qc.quantisation_step)
+            fprintf(['%s: values on a step of %.3g µV (%s): their rounding is not counted in the data rank ' ...
+                '(%d)\n'], sub_name, qc.quantisation_step, eeg.info.quantisation_source, qc.data_rank);
+        end
         warn_rank(sub_name, qc.data_rank, numel(labels), S.min_channels);
         [ftElec, ftLeadfield] = keep_channels(ftElec, ftLeadfield, idx);
         X = X - mean(X, 1);                                   % average reference
@@ -293,7 +298,8 @@ for m = 1:numel(S.montages)
         noiseCov = eye(numel(labels));                        % identity: no noise recording
 
         %% solving the inverse problem: one filter row per source and method
-        [filters, conv] = get_inverse_solution(X, srate, noiseCov, ftHeadmodel, ftLeadfield, ftElec, VertNormals, S.inv, S);
+        S_inv = S;  S_inv.data_rank = qc.data_rank;           % LCMV's kappa with S.lcmv_kappa = 'rank'
+        [filters, conv] = get_inverse_solution(X, srate, noiseCov, ftHeadmodel, ftLeadfield, ftElec, VertNormals, S.inv, S_inv);
         qc.eloreta_iterations = conv.eloreta_iterations;  qc.eloreta_reldef = conv.eloreta_reldef;   % eLORETA's convergence
 
         Xc = double(X) - mean(double(X), 2);
@@ -360,6 +366,7 @@ for m = 1:numel(S.montages)
                 % an anchored band: windows, epochs and filter of the band at IAF
                 % 10 Hz, the same for every recording (cycles_centre, bandpass_pieces)
                 Sb = S;  Sb.band_ref = [];
+                Sb.data_rank = qc.data_rank;              % bounds the regions' rank (symmetric orthogonalisation)
                 if anchored(b)
                     [r1, r2] = band_edges(S.bands(b), 10, S.iaf);
                     Sb.band_ref = [r1, r2];
@@ -526,17 +533,20 @@ if any(flat) && S.drop_flat_channels
 end
 end
 
-function r = data_rank(X)
+function r = data_rank(X, noise)
 % the number of independent signals in the channels used, after the
 % average reference (as the inverse solutions see them: the reference
 % removes one, unless the recording is already average-referenced), by
 % connectivity.signal_rank (MNE-Python's
 % rank with tol = 'float32': the rounding of data stored as 32-bit floats
 % does not count). Each ICA component removed, each interpolated channel
-% (and each pair of bridged channels) lowers it by one. Data stored as
-% 16-bit integers (EDF) are rounded above this limit: a file cleaned and
-% then saved as EDF has the rank of its number of channels
-r = connectivity.signal_rank(X - mean(X, 1));
+% (and each pair of bridged channels) lowers it by one. Files of integers
+% (EDF, BDF, BrainVision INT_16, or such a file converted to floats
+% without further processing) round each value to a step, far above that
+% limit: noise is the variance of that rounding (get_eeg_data,
+% eeg.info.quantisation_noise), which does not count either, so that a
+% file cleaned and then saved as EDF keeps the rank of its cleaned data
+r = connectivity.signal_rank(X - mean(X, 1), noise);
 end
 
 function warn_rank(sub_name, r, n, min_channels)

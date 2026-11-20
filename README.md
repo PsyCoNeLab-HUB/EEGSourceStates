@@ -242,7 +242,8 @@ Results that are already up to date are reused, so after an interruption
 the same command redoes only what is missing. Up to date means made by
 the same code and settings from the same files (the content of every
 input file is hashed, the leadfield and the specparam optimiser
-included), with every output asked for (the region time series of
+included; not the sidecars and copies next to a recording that no reader
+reads: `.json`, `.tsv`, `.bak`, `.orig`, `.old`, `.tmp`, `~`), with every output asked for (the region time series of
 `S.save_scouts` too); outputs of an earlier version of the code are
 recomputed. Outputs made with other settings are never replaced
 silently: stage 1 stops (another configuration of stage 1 needs its own
@@ -283,7 +284,12 @@ row per recording, with:
 - `data_rank`: the number of independent signals left after cleaning
   and the average reference (each removed ICA component or interpolated
   channel lowers it; the rounding of data saved as 32-bit floats is not
-  counted);
+  counted, nor that of files of integers);
+- `quantisation_step`: for files of integers (EDF, BDF, BrainVision
+  INT_16, or such a file converted to floats without further processing),
+  the step of their values in µV; its rounding is a noise in every
+  channel, which would otherwise count as signal in a recording cleaned
+  and then saved as EDF;
 - `measures_nan`: measures that could not be computed for that recording;
 - `eloreta_iterations`, `eloreta_reldef`: eLORETA's iterations and the
   last relative change of its weights (about 3e-6 after FieldTrip's 21
@@ -460,13 +466,19 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   electrode positions; this is not suitable for children. Individual heads
   from T1 MRIs are possible, with template electrode positions carried to
   each head.
-- **wMNE not compared with a reference.** eLORETA (the default) and LCMV
-  are FieldTrip's. The wMNE kernel (`+wmne/ComputeWMNE.m`) is var-EEG-FC's
-  port of an earlier Brainstorm minimum norm: the tests check that it
-  localises single simulated sources and is consistent (each source's
-  power from the channels' cross-spectra equals that of its own signal),
-  not that it equals Brainstorm's current minimum norm
-  (`bst_inverse_linear_2018`) or MNE-Python's.
+- **wMNE's depth weighting with fixed orientations.** eLORETA (the
+  default) and LCMV are FieldTrip's. The wMNE kernel
+  (`+wmne/ComputeWMNE.m`, var-EEG-FC's port of a Brainstorm minimum norm)
+  equals Brainstorm's current minimum norm (`bst_inverse_linear_2018`,
+  same depth weighting, SNR and noise covariance) to 1e-12 with free
+  orientations, and with fixed orientations when it is given the three
+  orientations of each source. Stage 1 gives it the leadfield along the
+  normals (the default cap ships only that one): its depth weights then
+  come from the gain along the normal, not from the gain over the three
+  orientations as in Brainstorm and MNE-Python. On the 61-channel cap the
+  depth weights correlate 0.88 with Brainstorm's, the filters of each
+  source 0.99 or more, and each source's scale is 0.44 to 1.34 times
+  Brainstorm's (`test_reference_connectivity/test_wmne_equals_brainstorm_minnorm`).
 - **Source leakage and data rank.**
   - With about 60 channels, a region's estimate mixes in its neighbours.
     wPLI ignores the zero-lag part, but neighbours of truly coupled regions
@@ -642,7 +654,10 @@ the OpenNeuro example (ds003944) when they are where
 simulated stand-ins with the same names, channels and sampling rate
 otherwise: no private data are needed. A test whose reference toolbox
 (PALM, PERMUTOOLS, ROInets, ...) is not installed is skipped, not failed;
-`docs/validation.md` says where to put them.
+`docs/validation.md` says where to put them. The leadfield of a new cap
+(`test_anatomy`: minutes and about 7 GB of memory) is computed only when
+the environment variable `OPENMEEG_PYTHON` names a Python with OpenMEEG's
+package.
 
 The methods were checked against reference toolboxes (Brainstorm,
 FieldTrip, PALM, ROInets, PERMUTOOLS, the Microstate EEGlab toolbox), on

@@ -3,8 +3,10 @@
 # the recordings they need (EEGSOURCESTATES_TESTS_SIMULATED=1). The toolboxes are
 # fetched at their validated versions (tools/fetch_toolboxes.sh) into
 # ../Toolboxes, where setup_toolboxes looks for them. MathWorks' actions
-# need no licence for a public repository. A second job runs the Python
-# tests of the leadfield route (tests/python).
+# need no licence for a public repository. On Linux, a Python with
+# OpenMEEG's package (OPENMEEG_PYTHON) lets test_anatomy compute the
+# leadfield of a new cap. A second job runs the Python tests of the
+# leadfield route (tests/python).
 name: tests
 on:
   push:
@@ -46,6 +48,15 @@ jobs:
       - name: Visual C++ 2010 runtime (Windows; FieldTrip's MEX files need it)
         if: runner.os == 'Windows'
         run: choco install vcredist2010 -y --no-progress
+      - name: Python with OpenMEEG (Linux; the leadfield of a new cap, test_anatomy)
+        if: runner.os == 'Linux'
+        id: python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: OpenMEEG, NumPy and SciPy (Linux)
+        if: runner.os == 'Linux'
+        run: python -m pip install openmeeg numpy scipy
       - uses: matlab-actions/setup-matlab@v2
         with:
           release: ${{ matrix.release }}
@@ -54,5 +65,6 @@ jobs:
         uses: matlab-actions/run-command@v2
         env:
           EEGSOURCESTATES_TESTS_SIMULATED: '1'
+          OPENMEEG_PYTHON: ${{ steps.python.outputs.python-path }}
         with:
           command: cd('pipeline'); results = runtests('tests'); disp(table(results)); assertSuccess(results);

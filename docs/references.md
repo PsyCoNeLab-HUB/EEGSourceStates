@@ -95,7 +95,8 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Individual alpha frequency: Corcoran et al. 2018; IRASA, Wen & Liu
   2016; specparam, Donoghue et al. 2020.
 - Data rank (`connectivity.signal_rank`): the rule of MNE-Python,
-  Gramfort et al. 2013.
+  Gramfort et al. 2013; the rounding of files of integers, a uniform noise
+  of variance q²/12 (Widrow & Kollár 2008).
 - Discontinuous EDF+ and BDF+ files (EDF+D, BDF+D: stage 1 stops on
   them): the header field of Kemp & Olivan 2003.
 
@@ -260,6 +261,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Wen H, Liu Z (2016). Separating fractal and oscillatory components in the power spectrum of neurophysiological signal. *Brain Topogr* 29:13–26. <https://doi.org/10.1007/s10548-015-0448-0>
 - Westfall PH, Young SS (1993). *Resampling-Based Multiple Testing: Examples and Methods for p-Value Adjustment*. Wiley, New York.
 - What Works Clearinghouse (2022). *What Works Clearinghouse Procedures and Standards Handbook, Version 5.0*, appendix E. U.S. Department of Education, Institute of Education Sciences, National Center for Education Evaluation and Regional Assistance. <https://ies.ed.gov/ncee/wwc/Handbooks>
+- Widrow B, Kollár I (2008). *Quantization Noise: Roundoff Error in Digital Computation, Signal Processing, Control, and Communications*. Cambridge University Press, Cambridge. <https://doi.org/10.1017/CBO9780511754661>
 - Williams NJ, Daly I, Nasuto SJ (2018). Markov model-based method to analyse time-varying networks in EEG task-related data. *Front Comput Neurosci* 12:76. <https://doi.org/10.3389/fncom.2018.00076>
 - Winkler AM, Ridgway GR, Webster MA, Smith SM, Nichols TE (2014). Permutation inference for the general linear model. *NeuroImage* 92:381–397. <https://doi.org/10.1016/j.neuroimage.2014.01.060>
 - Yeo BT, Krienen FM, Sepulcre J, Sabuncu MR, Lashkari D, Hollinshead M, et al. (2011). The organization of the human cerebral cortex estimated by intrinsic functional connectivity. *J Neurophysiol* 106:1125–1165. <https://doi.org/10.1152/jn.00338.2011>

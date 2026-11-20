@@ -42,10 +42,11 @@ Q = readtable(fullfile(S.results, 'Connectivity', 'stage1_summary.csv'), 'TextTy
 verifyEqual(tc, height(Q), 8);
 verifyTrue(tc, all(Q.status == "ok"), strjoin(string(Q.message), ' | '));
 verifyEqual(tc, Q.n_channels, 64 * ones(8, 1));
-edf = endsWith(Q.file, ".edf");                                  % average-referenced simulations: rank 63,
-verifyEqual(tc, nnz(edf), 3);                                     % also in EDF, whose 16-bit rounding MNE's
-verifyEqual(tc, Q.data_rank(~edf), 63 * ones(5, 1));              % rule does not count (connectivity.signal_rank;
-verifyEqual(tc, Q.data_rank(edf), 63 * ones(3, 1));               % 64 with a 1e-12 relative threshold)
+edf = endsWith(Q.file, ".edf");                                  % average-referenced simulations: rank 63 (the
+verifyEqual(tc, nnz(edf), 3);                                     % average reference removes one dimension),
+verifyEqual(tc, Q.data_rank(~edf), 63 * ones(5, 1));              % also in EDF: its 16-bit rounding fills no
+verifyEqual(tc, Q.data_rank(edf), 63 * ones(3, 1));               % removed dimension and is not counted
+verifyTrue(tc, all(Q.quantisation_step(edf) > 0) && all(isnan(Q.quantisation_step(~edf))));
 verifyEqual(tc, Q.analysed_s, 58 * ones(8, 1), 'AbsTol', 0.01);   % 60 s less 1 s at each end
 f = output(S.results, 'sub-control01_task-rest_eeg');
 verifyTrue(tc, isfile(f), f);
@@ -275,6 +276,13 @@ for j = 1:2                % average reference's zero (4e-16): their boundary is
     verifyLessThan(tc, max(abs(F{j}(v, :) - W), [], 'all') / max(abs(W(:))), tol(j), sprintf('kappa %d', k));
 end
 verifyGreaterThan(tc, max(abs(F{1}(v, :) - F{2}(v, :)), [], 'all') / max(abs(F{2}(v, :)), [], 'all'), 0.1);
+% the data rank given by run_pipeline (opts.data_rank: the rounding of a
+% file of integers not counted) is kappa with 'rank'
+S.data_rank = 30;
+F3 = squeeze(get_inverse_solution(X, 512, eye(64), [], lf, el, C.VertNormals, {'lcmv'}, S));
+iC = U(:, 1:30) * diag(1 ./ (s(1:30) + lambda)) * U(:, 1:30)';
+W = (L' * iC) ./ sum(L .* (iC * L), 1)';
+verifyLessThan(tc, max(abs(F3(v, :) - W), [], 'all') / max(abs(W(:))), 1e-6);
 end
 
 %% Formats, channels, cuts
@@ -336,7 +344,11 @@ function test_data_rank(tc)
 % recording with 20 of its 64 dimensions removed (as ICA removes
 % components) has rank 44; with 50 removed, rank 14 and a warning (below
 % S.min_channels, 16). The rank is taken after the average reference: a
-% recording not average-referenced (rank 64) has rank 63. Outputs whose
+% recording not average-referenced (rank 64) has rank 63. The recording of
+% rank 44 saved as 16-bit EDF has rank 44 too: the rounding noise, which
+% fills the 20 removed dimensions (rank 52 with MNE's float32 rule alone:
+% some of them lie above its limit), is not counted (get_eeg_data,
+% quantisation_noise). Outputs whose
 % summary row has no rank get it when they are reused: the recording is
 % read, nothing is recomputed
 S = tc.TestData.S;
@@ -348,7 +360,10 @@ d = fullfile(tc.TestData.tmp, 'rank');
 for k = [20, 50]
     P = U(:, k + 1:end) * U(:, k + 1:end)';         % k dimensions removed
     sim.write_eeg(fullfile(d, sprintf('removed%d', k)), P * X, E.EEG.srate, labels, 'set');
+    if k == 20, edf = sim.write_eeg(fullfile(d, 'removed20_edf'), P * X, E.EEG.srate, labels, 'edf'); end
 end
+Xe = get_eeg_data(edf, setfield(S, 'core_duration', [])).data; %#ok<SFLD>
+verifyGreaterThan(tc, connectivity.signal_rank(Xe - mean(Xe, 1)), 44);   % the rounding counted (52)
 ref = X + 0.5 * std(X(:)) * randn(rs, 1, size(X, 2));   % another reference: a common signal added
 verifyEqual(tc, connectivity.signal_rank(ref), 64);
 sim.write_eeg(fullfile(d, 'other_reference'), ref, E.EEG.srate, labels, 'set');
@@ -364,6 +379,11 @@ verifyEqual(tc, qc.data_rank, 14);
 qc = run_pipeline('other_reference.set', d, out, S);
 verifyEqual(tc, qc.status, "ok", qc.message);
 verifyEqual(tc, qc.data_rank, 63);                  % after the average reference
+txt = evalc('qc = run_pipeline(''removed20_edf.edf'', d, out, S);');
+verifyEqual(tc, qc.status, "ok", qc.message);
+verifyEqual(tc, qc.data_rank, 44);                  % the rounding of the EDF file not counted
+verifyGreaterThan(tc, qc.quantisation_step, 0);
+verifySubstring(tc, txt, 'their rounding is not counted in the data rank (44)');
 f = output(S.results, 'removed20');
 s = load(f, 'info');
 verifyEqual(tc, s.info.qc.data_rank, 44);

@@ -1,9 +1,15 @@
-function [Z, note, r] = symmetric_orthogonalisation(Z, alternative)
+function [Z, note, r] = symmetric_orthogonalisation(Z, alternative, max_rank)
 %SYMMETRIC_ORTHOGONALISATION Analytic signals of the closest mutually orthogonal signals (Colclough et al. 2015).
 %   [Z, note, r] = connectivity.symmetric_orthogonalisation(Z, alternative)
+%   [Z, note, r] = connectivity.symmetric_orthogonalisation(Z, alternative, max_rank)
 %   Z            nSignals x nSamples analytic signals (complex) of
 %                band-passed signals, over the samples to use
 %   alternative  the measure to suggest instead, for the note
+%   max_rank     the data rank of the channels the signals were computed
+%                from (run_pipeline's data_rank; default Inf): their rank
+%                is at most that. It also holds for files of integers,
+%                whose rounding noise, carried into every region, would
+%                otherwise be counted as signal
 %   Z            the analytic signals of the orthogonalised signals, or []
 %                when the signals are not independent enough (note says why)
 %   note         '' or the reason the orthogonalisation was not done
@@ -25,8 +31,9 @@ function [Z, note, r] = symmetric_orthogonalisation(Z, alternative)
 %   orthogonalised with 68 regions, sometimes not even with 34. The callers
 %   then give NaN for the measure (for that recording only: run_pipeline
 %   names it, stage1_summary.csv lists it in measures_nan).
+if nargin < 3 || isempty(max_rank), max_rank = Inf; end
 note = '';
-r = connectivity.signal_rank(real(Z));
+r = min(connectivity.signal_rank(real(Z)), max_rank);
 n = size(Z, 1);
 if r < n
     note = sprintf(['symmetric orthogonalisation of %d regions needs %d independent signals; the region ' ...

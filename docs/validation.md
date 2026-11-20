@@ -12,7 +12,15 @@ against its definition, the toolboxes or planted effects (file formats,
 cuts, channel matching, localisation by the three inverse methods,
 connectivity measures, leakage correction, smoothing, temporal features,
 criteria, the clustering methods and `modkmeans_fast` against
-`modkmeans`, graph metrics, network profiles, statistics).
+`modkmeans`, graph metrics, network profiles, statistics). wMNE equals
+Brainstorm's minimum norm (`bst_inverse_linear_2018`, the same depth
+weighting, SNR and noise covariance) to 1e-12 with free orientations, and
+with the normals when it is given each source's three orientations; as
+stage 1 runs it, with the leadfield along the normals, its depth weights
+come from the gain along the normal (Brainstorm's from the three
+orientations): on the 61-channel cap they correlate 0.88 with
+Brainstorm's, and the filters of each source 0.99 or more
+(`test_reference_connectivity/test_wmne_equals_brainstorm_minnorm`).
 `test_simulation` checks the simulator and the surrogates.
 `test_integration` runs the three stages (`run_full_pipeline`) on a
 "foreign" dataset built from the tests' eight recordings (a BIDS layout of `sub-XX/eeg/`
@@ -97,7 +105,10 @@ more power than the mean of its sources'.
 of the simulated recordings of the static tests: a head folder holding
 the shipped ICBM152's files gives exactly the shipped results; individual
 heads, the fallback, a missing folder or file; atlases by name and their
-order; the settings; a leadfield made again when its head changes; and
+order; the settings; a leadfield made again when its head changes; a
+cap given as a CSV of 21 of the ASA 10-05 positions gets the shipped
+cap's leadfield at these positions, computed with OpenMEEG (only with
+`OPENMEEG_PYTHON`: below); and
 `make_anatomy` with Brainstorm's ICBM152 template gives the shipped
 cortex, scalp, atlas and cap (skipped without Brainstorm's ICBM152
 template, which a git copy of Brainstorm lacks: below).
@@ -105,7 +116,7 @@ template, which a git copy of Brainstorm lacks: below).
 `test_reference_connectivity` checks stage 1's connectivity measures
 against verified toolboxes, on simulated region signals (10 regions, 90 s
 at 250 Hz; lagged, zero-lag and envelope coupling in alpha) and one
-analytic signal for both (9 tests, about 1.5 minutes; Brainstorm runs
+analytic signal for both (10 tests, about 1.5 minutes; Brainstorm runs
 headless with a temporary user folder, as `tools/compare_with_brainstorm.m`).
 PLV, ciPLV, wPLI and PLI over the whole recording and in the 299 windows
 of 0.6 s against Brainstorm's `process_plv1n` (`bst_connectivity`,
@@ -129,7 +140,8 @@ recording, and the absolute values of the two directions averaged
 (equal to 4 × 10⁻¹⁵ with that formula). The two agree in what they are
 for (r 0.986 over the edges, largest difference 0.14): a zero-lag mixture
 gives plain AEC 0.72 and both corrected values 0.05; envelope coupling
-with independent phases keeps 0.95 and 0.94.
+with independent phases keeps 0.95 and 0.94. The same test file checks
+the wMNE kernel against Brainstorm's minimum norm (above).
 
 The debiased wPLI (`dwpli`) is computed by FieldTrip, with epochs of 6
 cycles of the band centre as trials: `ft_freqanalysis` mtmfft
@@ -167,7 +179,10 @@ needed.
 macOS; R2024b and the latest release), fetching the toolboxes with
 `tools/fetch_toolboxes.sh`, and a second job runs `tests/python` (the
 checks of the leadfield tool, with OpenMEEG's Python package from PyPI, on
-Linux). Most of the time goes to `test_ground_truth`,
+Linux). On Linux the suite also computes the leadfield of a new cap
+(`test_anatomy/test_leadfield_of_a_new_cap`: 21 positions of the ASA 10-05
+cap given as a CSV file, through `tools/build_leadfield_openmeeg.py`, must
+give the shipped cap's leadfield at these positions). Most of the time goes to `test_ground_truth`,
 `test_integration` and `test_static_ground_truth`. A test whose reference
 is missing is skipped (reported as incomplete, not failed):
 the reference checks of `test_reference_connectivity`,
@@ -180,8 +195,11 @@ modules they name);
 `test_static_statistics/test_graph_metrics_equal_bct` without BCT;
 `test_static_decisions/test_fdr_bh_equals_mafdr` without the Bioinformatics
 Toolbox; `test_anatomy/test_make_anatomy_template` without Brainstorm's
-ICBM152 template, and `test_anatomy/test_leadfield_of_a_changed_head` when
-OpenMEEG's programs are installed (the other route is then taken);
+ICBM152 template, `test_anatomy/test_leadfield_of_a_changed_head` when
+OpenMEEG's programs are installed (the other route is then taken),
+`test_anatomy/test_leadfield_of_a_new_cap` unless the environment
+variable `OPENMEEG_PYTHON` names a Python with OpenMEEG's package
+(minutes and about 7 GB of memory);
 `test_static_stage1/test_lcmv_kappa` when FieldTrip's own limit would
 keep the same components; `test_stage3/test_energy_entropy` without the
 optional NMF toolbox; and
@@ -204,7 +222,12 @@ repository's zip unpacked there), or put its folder on the MATLAB path:
 | `rand_index` (C. McComb) | `ClusteringPD-main`, or any folder on the path | `test_reference_statistics`: the adjusted Rand index of `k_stability` | github.com/cmccomb/rand_index (the copy checked came with ClusteringPD, Yassine et al.) |
 | statsmodels, wildboottest 0.3.2 (Python) | a virtual environment `<Toolboxes>/python-references` (`python3 -m venv python-references`, then `python-references/bin/pip install wildboottest==0.3.2 statsmodels`), else `python3` with them | `test_reference_statistics`: the HC3 t, the wild bootstrap | PyPI |
 
-Three other tests need files that a fresh install may lack:
+Four other tests need files that a fresh install may lack:
+- `test_anatomy/test_leadfield_of_a_new_cap` needs a Python with
+  OpenMEEG's package (`pip install openmeeg numpy scipy`) named by the
+  environment variable `OPENMEEG_PYTHON` (e.g.
+  `setenv('OPENMEEG_PYTHON', '/path/to/python')` before `runtests`);
+  computing the leadfield takes minutes and about 7 GB of memory.
 - `test_anatomy/test_make_anatomy_template` needs Brainstorm's ICBM152
   anatomy template (`brainstorm3/defaults/anatomy/ICBM152`). Brainstorm's
   zip (neuroimage.usc.edu/brainstorm) has it; its git repository, which
@@ -357,15 +380,30 @@ null dataset.
   rule for data stored as 32-bit floats (`connectivity.signal_rank`:
   singular values above n × eps(single) times the largest, eigenvalues
   above 5 × 10⁻¹¹ of the largest for 60 channels, 2.4 × 10⁻¹⁰ for 129),
-  so that the rounding of 32-bit or 16-bit files is not counted as
-  signal. The symmetric orthogonalisation counts the
-  regions' rank with the same rule. A rank below `S.min_channels` gives a
+  so that the rounding of 32-bit floats is not counted as signal. Files
+  of integers round each value to a step q (16-bit EDF, 24-bit BDF,
+  BrainVision INT_16: the step is in the header; a file of integers
+  converted to floats without further processing: the values sit on a
+  step, which is found), a noise of variance q²/12 in every channel, far
+  above that rule for 16-bit files, which fills the dimensions that
+  cleaning removed; eigenvalues up to twice that variance are not counted
+  either (`get_eeg_data`, `quantisation_step` in `stage1_summary.csv`).
+  Eight cleaned recordings of 60 channels (rank 24–44) saved as 16-bit
+  EDF: rank 44–59 with MNE's rule alone, the rank of the float file in
+  all eight with the step (their smallest eigenvalue 112 to 39,000 times
+  the limit); as 24-bit BDF: the rank of the float file with either rule
+  (`test_stage1/test_quantisation_step`,
+  `test_static_estimators/test_signal_rank_of_integer_files`,
+  `test_static_stage1/test_data_rank`). The symmetric orthogonalisation
+  counts the regions' rank with MNE's rule, at most the data rank; LCMV's
+  `lcmv_kappa = 'rank'` is the data rank. A rank below `S.min_channels` gives a
   warning. Reused outputs keep the rank stored with them (before version
   1.4.0, taken before the average reference: one more for a recording
   that was not average-referenced); outputs without one get it added,
   nothing recomputed (`test_static_stage1`). The
   simulated recordings have rank 63 of 64 (average-referenced), in EDF
-  files too.
+  files too, and a recording of rank 44 saved as EDF has rank 44 (52 with
+  MNE's rule alone).
 - **Other head models** (`docs/anatomy.md`). Three heads
   made by `tools/make_anatomy.m` with Brainstorm 3.250107 (with its fix
   952475b) and compared with the shipped head through their leadfields

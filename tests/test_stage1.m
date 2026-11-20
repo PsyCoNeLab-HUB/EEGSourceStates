@@ -45,6 +45,62 @@ verifyEqual(tc, Ee.srate, fs);
 verifyGreaterThan(tc, corr(Ee.data(:), E.data(:)), 0.9999);             % 16-bit EDF
 end
 
+function test_quantisation_step(tc)
+% the step on which a file's values sit (eeg.info.quantisation_step, µV,
+% the largest of the EEG channels), whose rounding noise run_pipeline's
+% data rank does not count: from the header of files of integers (EDF and
+% BDF: each signal's physical range over its digital range, in µV;
+% BrainVision INT_16: the resolution), from the values of a file of
+% integers converted to floats (a lattice with an offset), none for
+% processed data; the noise variance is step^2 / 12, half of it after
+% resampling to half the rate
+S = tc.TestData.S;  S.core_duration = 20;  fs = tc.TestData.fs;
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(root, 'simulation'));
+hdr = ft_read_header(tc.TestData.set);
+X = ft_read_data(tc.TestData.set);
+X = double(X(:, 1:30 * fs));  lab = hdr.label(:)';
+d = fullfile(tc.TestData.tmp, 'steps');
+P = get_eeg_data(tc.TestData.set, S);                % processed (cleaned) float data
+verifyTrue(tc, isnan(P.info.quantisation_step));
+verifyEqual(tc, P.info.quantisation_source, '');
+verifyEqual(tc, P.info.quantisation_noise, 0);
+for fmt = {'edf', 'bdf'}
+    f = sim.write_eeg(fullfile(d, ['rec_' fmt{1}]), X, fs, lab, fmt{1});
+    o = ft_read_header(f).orig;
+    cal = (o.PhysMax - o.PhysMin) ./ (o.DigMax - o.DigMin);
+    Q = get_eeg_data(f, S);
+    verifyEqual(tc, Q.info.quantisation_source, 'header', fmt{1});
+    verifyEqual(tc, Q.info.quantisation_step, max(cal), 'RelTol', 1e-12, fmt{1});
+    verifyEqual(tc, Q.info.quantisation_noise, max(cal) ^ 2 / 12, 'RelTol', 1e-12, fmt{1});
+end
+f = sim_write_edf(fullfile(d, 'millivolts'), X / 1000, fs, lab, 'mV');   % in mV: the step in µV
+o = ft_read_header(f).orig;
+Q = get_eeg_data(f, S);
+verifyEqual(tc, Q.info.quantisation_step, 1000 * max((o.PhysMax - o.PhysMin) ./ (o.DigMax - o.DigMin)), 'RelTol', 1e-12);
+f = sim.write_eeg(fullfile(d, 'int16'), X, fs, lab, 'vhdr');            % BrainVision INT_16, 0.1 µV
+fid = fopen(fullfile(d, 'int16.eeg'), 'w', 'ieee-le');
+fwrite(fid, max(-32768, min(32767, round(X / 0.1))), 'int16');
+fclose(fid);
+txt = fileread(f, 'Encoding', 'UTF-8');
+txt = regexprep(strrep(txt, 'IEEE_FLOAT_32', 'INT_16'), '(Ch\d+=[^,\r\n]*),,1,', '$1,,0.1,');
+fid = fopen(f, 'w', 'n', 'UTF-8');  fprintf(fid, '%s', txt);  fclose(fid);
+Q = get_eeg_data(f, S);
+verifyEqual(tc, Q.info.quantisation_source, 'header');
+verifyEqual(tc, Q.info.quantisation_step, 0.1, 'RelTol', 1e-12);
+verifyEqual(tc, Q.data, round(Q.data / 0.1) * 0.1, 'AbsTol', 1e-9);
+f = sim.write_eeg(fullfile(d, 'converted'), round(X / 0.05) * 0.05 + 0.013, fs, lab, 'set');   % float32
+Q = get_eeg_data(f, S);
+verifyEqual(tc, Q.info.quantisation_source, 'values');
+verifyEqual(tc, Q.info.quantisation_step, 0.05, 'RelTol', 1e-5);
+verifyEqual(tc, Q.info.quantisation_noise, Q.info.quantisation_step ^ 2 / 12, 'RelTol', 1e-12);
+S2 = S;  S2.resample = fs / 2;
+Q2 = get_eeg_data(f, S2);
+verifyEqual(tc, Q2.info.quantisation_noise, Q.info.quantisation_noise / 2, 'RelTol', 1e-12);
+f = sim.write_eeg(fullfile(d, 'filtered'), round(X / 0.05) * 0.05 + 1e-3 * randn(size(X)), fs, lab, 'set');
+verifyTrue(tc, isnan(get_eeg_data(f, S).info.quantisation_step));      % off the lattice: none
+end
+
 function test_discontinuous_edf_stops(tc)
 % an EDF+D file (gaps between its data records, which FieldTrip would read
 % as one signal) stops stage 1, and its input key is marked so that outputs
@@ -864,6 +920,25 @@ write('own.eeg', 'a');  write('own.vmrk', 'm');
 verifyEqual(tc, k4, file_fingerprint(fullfile(d, {'own.eeg', 'own.vhdr', 'own.vmrk'})));   % as before
 end
 
+function test_input_key_leaves_out_sidecars_and_copies(tc)
+% a BIDS sidecar (.json, .tsv) or a backup copy (.bak, a name ending in ~)
+% next to a recording does not change its input key; a companion the
+% reader reads (EEGLAB .fdt) does
+S = tc.TestData.S;
+d = fullfile(tc.TestData.tmp, 'sidecar_key');  mkdir(d);
+write = @(f, t) fileWrite(fullfile(d, f), t);
+write('r_eeg.set', 'a');  write('r_eeg.fdt', 'x');
+[~, k1] = settings_key(S, fullfile(d, 'r_eeg.set'));
+verifyEqual(tc, k1, file_fingerprint(fullfile(d, {'r_eeg.fdt', 'r_eeg.set'})));
+write('r_eeg.json', '{"PowerLineFrequency": 50}');  write('r_eeg.tsv', 'x');
+write('r_eeg.set.bak', 'old');  write('r_eeg.set~', 'old');  write('r_eeg.orig', 'old');
+[~, k2] = settings_key(S, fullfile(d, 'r_eeg.set'));
+verifyEqual(tc, k2, k1);
+write('r_eeg.fdt', 'y');
+[~, k3] = settings_key(S, fullfile(d, 'r_eeg.set'));
+verifyNotEqual(tc, k3, k1);
+end
+
 function fileWrite(f, t)
 fid = fopen(f, 'w');  fprintf(fid, '%s', t);  fclose(fid);
 end
@@ -931,8 +1006,8 @@ evalc('qc = run_pipeline(''control_001_sim.set'', fullfile(p.out_dir, ''eeg''), 
 verifyEqual(tc, qc.status, "ok", qc.message);
 verifyFalse(tc, isnan(qc.iaf));
 verifyEqual(tc, qc.bands_skipped, "narrow_iaf");
-evalc('qc = run_pipeline(''control_001_sim.set'', fullfile(p.out_dir, ''eeg''), conn, S);');
-verifyEqual(tc, qc.status, "skipped (up to date)");
+printed = evalc('qc = run_pipeline(''control_001_sim.set'', fullfile(p.out_dir, ''eeg''), conn, S);');
+verifyEqual(tc, qc.status, "skipped (up to date)", printed);
 verifyEqual(tc, qc.bands_skipped, "narrow_iaf");
 end
 

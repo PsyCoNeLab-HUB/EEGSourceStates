@@ -210,7 +210,9 @@ if todo(1)
 end
 if todo(2)                                           % the regions: an error leaves the channels' spectra
     try
-        [src, roi_labels, A, filt, vert, spread] = psd_source_signals(X, idx, fs, sub, S);
+        S_inv = S;                                   % LCMV's kappa 'rank': the data rank, as stage 1's
+        S_inv.data_rank = connectivity.signal_rank(X, eeg.info.quantisation_noise);
+        [src, roi_labels, A, filt, vert, spread] = psd_source_signals(X, idx, fs, sub, S_inv);
         [Cx, fc] = psd_cross_spectra(X, fs, eeg.segments, o.segment, o.overlap, wide);
         keep_vertex = o.vertex_maps && ~S.anatomy_individual;
         lev = struct('inverse', {}, 'labels', {}, 'freq', {}, 'pow', {}, 'fit', {}, 'n_segments', {}, ...

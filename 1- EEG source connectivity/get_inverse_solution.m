@@ -34,7 +34,9 @@ function [filters, conv] = get_inverse_solution(eeg, srate, noiseCov, ftHeadmode
 %   ICA components removed, interpolated channels, stored as 32-bit
 %   floats), each weighted by about 1 / lambda. lcmv_kappa = 'rank' keeps
 %   only the components within the data rank of the average-referenced
-%   recording (connectivity.signal_rank, MNE-Python's rule), as
+%   recording (opts.data_rank when given: run_pipeline's, which does not
+%   count the rounding of files of integers; else connectivity.signal_rank
+%   of eeg, MNE-Python's rule), as
 %   MNE-Python's beamformers invert the regularised covariance within its
 %   rank (make_lcmv, rank); a number keeps that many. With fixed
 %   orientations (the cortical normals, the default) and the covariance of
@@ -124,7 +126,10 @@ for iv = 1:numel(inv)
             cfg.lcmv.keepmom = 'no';
             cfg.lcmv.fixedori = 'no';            % orientation fixed by the leadfield (normals), or free
             cfg.lcmv.lambda = opts.lcmv_lambda;
-            if strcmp(string(opts.lcmv_kappa), "rank")
+            by_rank = any(strcmp(string(opts.lcmv_kappa), "rank"));   % false for [] (the default) and numbers
+            if by_rank && isfield(opts, 'data_rank') && ~isempty(opts.data_rank)
+                cfg.lcmv.kappa = opts.data_rank;                  % run_pipeline's data rank (rounding of integer files not counted)
+            elseif by_rank
                 cfg.lcmv.kappa = connectivity.signal_rank(eeg);   % the data rank (after the average reference)
             elseif ~isempty(opts.lcmv_kappa)
                 cfg.lcmv.kappa = opts.lcmv_kappa;

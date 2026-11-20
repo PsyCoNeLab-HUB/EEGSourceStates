@@ -33,7 +33,10 @@
   `setup_toolboxes.m` adds them and stops with the list of what is
   missing. It also compares each toolbox, by the content of the files the
   pipeline uses, with the versions validated with it
-  (`toolbox_manifest.m`, `toolbox_reference.json`) and warns, naming the
+  (`toolbox_manifest.m`, `toolbox_reference.json`; for FieldTrip and
+  Brainstorm every file of theirs that stage 1 runs, 104 and 5, those
+  only dwPLI or the checks of the individual alpha frequency run kept
+  apart so that only those outputs depend on them) and warns, naming the
   toolbox, when one differs (`S.toolbox_check`: `'warn'`, `'error'` or
   `'off'`, which only silences the check: the fingerprints are computed
   in every case, because they are part of the keys of the cached

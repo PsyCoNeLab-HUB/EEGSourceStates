@@ -35,6 +35,9 @@ function tests = test_reference_connectivity
 %   - Brainstorm's orthogonalised envelope correlation ('oenv', Hipp et al.
 %     2012) is another estimator: the documented relation between the two
 %     is tested (test_brainstorm_oenv_relation).
+%   - Brainstorm's minimum norm (bst_inverse_linear_2018, its functions
+%     only, Brainstorm not started) against the wMNE kernel of stage 1
+%     (+wmne) on the 61-channel cap (test_wmne_equals_brainstorm_minnorm).
 %   Tolerances: 1e-12 in double precision (the whole recording); the
 %   windows are stored in single precision (cmats): 6e-8, one unit in
 %   the last place of a single in [0.5, 1).
@@ -355,6 +358,58 @@ verifyGreaterThan(tc, B.oenv.none(4, 5), 0.3);
 end
 
 %% Simulation and formulas
+%% Brainstorm: the wMNE kernel
+function test_wmne_equals_brainstorm_minnorm(tc)
+% wMNE (+wmne, S.wmne) against Brainstorm's minimum norm
+% (bst_inverse_linear_2018: 'minnorm', 'amplitude', depth weighting with the
+% same exponent and limit, the diagonal of the identity noise covariance
+% after the average reference, a fixed SNR) on the 61-channel cap's
+% leadfield of three orientations: with free orientation as
+% get_inverse_solution computes it, and with the normals when ComputeWMNE
+% is given the three orientations (Brainstorm weights depth by each
+% source's gain over its three orientations), equal to 1e-12.
+% get_inverse_solution with normal orientation (the leadfield projected on
+% the normals, as stage 1 runs it) weights depth by the gain along the
+% normal: other filters (rows r > 0.99, each source's scale up to about
+% half or 1.3 times Brainstorm's)
+S = tc.TestData.S;
+bst = fullfile(S.toolboxes, 'brainstorm3', 'toolbox');
+assumeTrue(tc, isfile(fullfile(bst, 'inverse', 'bst_inverse_linear_2018.m')), 'Brainstorm not found');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture({fullfile(bst, 'inverse'), fullfile(bst, 'misc'), ...
+    fullfile(bst, 'math')}));
+[~, lf] = get_ftHeadmodel_and_ftLeadfield('EEGLAB_61', S.atlases{1}, S);
+el = get_ftElec('EEGLAB_61');
+root = fileparts(fileparts(mfilename('fullpath')));
+C = load(fullfile(root, '1- EEG source connectivity', 'inputs', 'tess_cortex_pial_low.mat'), 'VertNormals');
+N = C.VertNormals ./ vecnorm(C.VertNormals, 2, 2);
+n = numel(el.label);
+G = cell2mat(lf.leadfield);
+verifySize(tc, G, [n, 3 * size(N, 1)]);
+M = eye(n) - ones(n) / n;
+w = S.wmne;
+O = bst_inverse_linear_2018();
+O.NoiseCovMat = struct('NoiseCov', M * M', 'FourthMoment', [], 'nSamples', []);
+O.ChannelTypes = repmat({'EEG'}, 1, n);
+O.InverseMethod = 'minnorm';  O.InverseMeasure = 'amplitude';  O.UseDepth = 1;
+O.WeightExp = w.weightExp;  O.WeightLimit = w.weightLimit;
+O.NoiseMethod = 'diag';  O.SnrMethod = 'fixed';  O.SnrFixed = w.SNR;
+HM = struct('Gain', M * G, 'GridLoc', lf.pos, 'GridOrient', N, 'HeadModelType', 'surface');
+rel = @(K, F) max(abs(K - F), [], 'all') / max(abs(F), [], 'all');
+X = randn(n, 100);
+O.SourceOrient = {'free'};
+[~, R] = evalc('bst_inverse_linear_2018(HM, O)');
+F = squeeze(get_inverse_solution(X, 256, eye(n), [], lf, el, C.VertNormals, {'wmne'}, setfield(S, 'orientation', 'free'))); %#ok<SFLD>
+verifyLessThan(tc, rel(R.ImagingKernel, F), 1e-12, 'free orientation');
+O.SourceOrient = {'fixed'};
+[~, R] = evalc('bst_inverse_linear_2018(HM, O)');
+F3 = wmne.ComputeWMNE(eye(n), G, lf.pos, N, w.weightExp, w.weightLimit, w.SNR);
+verifyLessThan(tc, rel(R.ImagingKernel, F3), 1e-12, 'normals, depth from the three orientations');
+Fn = squeeze(get_inverse_solution(X, 256, eye(n), [], lf, el, C.VertNormals, {'wmne'}, setfield(S, 'orientation', 'normal'))); %#ok<SFLD>
+K = R.ImagingKernel;
+verifyGreaterThan(tc, min(sum(K .* Fn, 2) ./ sqrt(sum(K .^ 2, 2) .* sum(Fn .^ 2, 2))), 0.99);
+verifyGreaterThan(tc, rel(K, Fn), 0.1, 'normals as stage 1 runs it: depth from the gain along the normal');
+end
+
 function [X, fs, labels] = simulate()
 % 10 regions, 90 s at 250 Hz: alpha sources (8-12 Hz) coupled as
 %   2 follows 1 with a lag of 16 ms (58 degrees at 10 Hz): phase coupling

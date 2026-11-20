@@ -7,7 +7,9 @@ function tests = test_anatomy
 %   results; individual heads, the fallback, atlases by name, the
 %   settings and the stale leadfield are checked on it. make_anatomy with
 %   Brainstorm's own ICBM152 template (no download; skipped without
-%   Brainstorm's full tree) must give the shipped head.
+%   Brainstorm's full tree) must give the shipped head. A cap given as a
+%   file of positions must get the shipped cap's leadfield (computed with
+%   OpenMEEG; only with the environment variable OPENMEEG_PYTHON).
 tests = functiontests(localfunctions);
 end
 
@@ -257,6 +259,68 @@ save(fullfile(folder, 'channel_ASA_10-05_343.mat'), '-struct', 'ch');
 A = get_anatomy(S);
 verifyError(tc, @() get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S, A), ...
     'get_ftHeadmodel_and_ftLeadfield:labels');
+end
+
+%% The leadfield of a new cap
+function test_leadfield_of_a_new_cap(tc)
+% a cap given as a file of positions (label,x,y,z in metres) on the shipped
+% head: its leadfield is computed the first time (OpenMEEG: FieldTrip's
+% route with OpenMEEG's programs, else tools/build_leadfield_openmeeg.py
+% with S.openmeeg_python), kept with the results (cap_leadfield_file) and
+% read from there afterwards. 21 positions of the ASA 10-05 cap must give
+% the shipped ASA_10-05_343 leadfield at these positions (same BEM, same
+% sources), average-referenced over the 21. Computing it takes minutes and
+% about 7 GB of memory (the BEM of the 15,002 sources): only when the
+% environment variable OPENMEEG_PYTHON names a Python with OpenMEEG's
+% package (pip install openmeeg numpy scipy; the Linux runs of
+% .github/workflows/tests.yml set it); skipped otherwise.
+py = getenv('OPENMEEG_PYTHON');
+assumeNotEmpty(tc, py, 'OPENMEEG_PYTHON not set: the leadfield of a new cap is not computed');
+cmd = sprintf('"%s" -c "import openmeeg, numpy, scipy"', py);
+if ispc, cmd = ['"' cmd '"']; end
+[st, out] = system(cmd);
+assertEqual(tc, st, 0, sprintf('OPENMEEG_PYTHON = %s cannot import openmeeg, numpy and scipy:\n%s', py, out));
+S = tc.TestData.S;
+S.openmeeg_python = py;
+S.orientation = 'normal';
+S.results = fullfile(tc.TestData.tmp, 'new_cap');
+in = fullfile(fileparts(fileparts(mfilename('fullpath'))), '1- EEG source connectivity', 'inputs');
+names = {'Fp1', 'Fpz', 'Fp2', 'F7', 'F3', 'Fz', 'F4', 'F8', 'T7', 'C3', 'Cz', 'C4', 'T8', ...
+    'P7', 'P3', 'Pz', 'P4', 'P8', 'O1', 'Oz', 'O2'};
+ch = load(fullfile(in, 'channel_ASA_10-05_343_bs.mat'), 'Channel');
+[found, at] = ismember(lower(names), lower({ch.Channel.Name}));
+assertTrue(tc, all(found));
+cap = fullfile(tc.TestData.tmp, 'cap21.csv');
+fid = fopen(cap, 'w');
+fprintf(fid, 'label,x,y,z\n');
+for i = 1:numel(names)
+    fprintf(fid, '%s,%.17g,%.17g,%.17g\n', names{i}, ch.Channel(at(i)).Loc(:, 1));
+end
+fclose(fid);
+L = [];
+evalc('[~, L] = get_ftHeadmodel_and_ftLeadfield(cap, ''Desikan_Killiany_68'', S);');
+file = cap_leadfield_file(cap, false, S);
+verifyTrue(tc, isfile(file));
+verifyEmpty(tc, dir(fullfile(fileparts(file), '*_partial_*')));
+verifyEqual(tc, L.label(:), names(:));
+verifyEqual(tc, numel(L.leadfield), 15002);
+[~, R] = get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S);
+[~, rows] = ismember(lower(names), lower(R.label));
+G = cell2mat(L.leadfield);
+G = G - mean(G, 1);
+Gr = cell2mat(R.leadfield);
+Gr = Gr(rows, :) - mean(Gr(rows, :), 1);
+verifyLessThan(tc, norm(G - Gr, 'fro') / norm(Gr, 'fro'), 1e-4);
+r = sum(G .* Gr, 1) ./ sqrt(sum(G .^ 2, 1) .* sum(Gr .^ 2, 1));
+verifyGreaterThan(tc, min(r), 0.9999);
+% read from the results afterwards, not computed again
+before = dir(file);
+L2 = [];
+printed = evalc('[~, L2] = get_ftHeadmodel_and_ftLeadfield(cap, ''Desikan_Killiany_68'', S);');
+after = dir(file);
+verifyEqual(tc, after.datenum, before.datenum);
+verifyEmpty(tc, strfind(printed, 'Computing the leadfield'));
+verifyEqual(tc, cell2mat(L2.leadfield), cell2mat(L.leadfield));
 end
 
 %% make_anatomy with Brainstorm's ICBM152 template: the shipped head

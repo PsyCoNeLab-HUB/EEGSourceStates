@@ -43,8 +43,9 @@ function [key, input_key, accepted, settings] = settings_key(S, file, inv, band,
 %   band at IAF 10 Hz, the IAF from each piece's segments: V.anchored).
 %   input_key  changes when the recording changes: its file and the files
 %              next to it with the same name (EEGLAB .fdt, BrainVision .eeg
-%              and .vmrk, ...; also sidecars such as a BIDS _eeg.json, so
-%              editing one recomputes stage 1), and the data and marker
+%              and .vmrk, ...), but not the sidecars and copies no reader
+%              reads (.json and .tsv, such as a BIDS _eeg.json; .bak, .orig,
+%              .old, .tmp and names ending in ~), and the data and marker
 %              files a BrainVision header names under another name
 %              (DataFile=, MarkerFile=), by content, so a copy on another computer
 %              keeps its key ('' when file is ''); a recording that is a
@@ -102,6 +103,7 @@ if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
     d = dir(fullfile(folder, [stem '.*']));
     d = d(~[d.isdir]);
     names = sort({d.name});
+    names = names(~not_read(names) | strcmpi(names, [stem ext_of(file)]));   % sidecars and copies left out
     files = cell(1, 0);
     if ~isempty(names), files = fullfile(folder, names); end
     g = brainvision_companions(file);              % a header's data and marker files of another name
@@ -120,6 +122,16 @@ if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
         if ~isempty(A.key), input_key = hash_text([input_key '|anatomy:' A.key]); end
     end
 end
+end
+
+function tf = not_read(names)
+% the files next to a recording that no reader reads: sidecars (BIDS
+% .json and .tsv) and copies (.bak, .orig, .old, .tmp, a name ending in ~)
+tf = ~cellfun(@isempty, regexpi(names, '(\.(json|tsv|bak|orig|old|tmp)|~)$', 'once'));
+end
+
+function e = ext_of(file)
+[~, ~, e] = fileparts(file);
 end
 
 function f = brainvision_companions(file)
@@ -230,7 +242,7 @@ if isfield(S, 'conn') && ismember('dwpli', cellstr(S.conn))
         'epoch_length', field_or(S, 'dwpli_epoch_length', []), ...
         'windows', 'cycles60_or_10_epochs');   % default windows, epochs not lost to rounding
     if isfield(S, 'versions') && isfield(S.versions, 'fingerprints') && isfield(S.versions.fingerprints, 'fieldtrip_dwpli')
-        V.dwpli.fieldtrip_files = S.versions.fingerprints.fieldtrip_dwpli;   % ft_connectivity_wpli, ft_specest_mtmfft
+        V.dwpli.fieldtrip_files = S.versions.fingerprints.fieldtrip_dwpli;   % ft_connectivity_wpli, ft_specest_mtmfft, their helpers
     end
 end
 % the rank that decides the symmetric orthogonalisation (connectivity.
@@ -279,14 +291,18 @@ end
 end
 
 function V = iaf_part(V, S)
-% S.iaf, the anchoring rule and restingIAF's files (fingerprints of
-% toolbox_check, else its version)
+% S.iaf, the anchoring rule, restingIAF's files (fingerprints of
+% toolbox_check, else its version) and the FieldTrip files of the IAF's
+% checks (IRASA, specparam: fieldtrip_iaf of toolbox_manifest)
 V.iaf = S.iaf;
 V.anchored = 'iaf10_pieces';
 if isfield(S, 'versions') && isfield(S.versions, 'fingerprints') && isfield(S.versions.fingerprints, 'restingiaf')
     V.restingiaf = S.versions.fingerprints.restingiaf;
 elseif isfield(S, 'versions') && isfield(S.versions, 'restingiaf')
     V.restingiaf = S.versions.restingiaf;
+end
+if isfield(S, 'versions') && isfield(S.versions, 'fingerprints') && isfield(S.versions.fingerprints, 'fieldtrip_iaf')
+    V.fieldtrip_iaf = S.versions.fingerprints.fieldtrip_iaf;
 end
 end
 
@@ -373,7 +389,7 @@ function V = settings_only(V)
 % the settings of a key's struct: without what only code or toolboxes
 % change (dwPLI's estimator, windows rule and FieldTrip files, the rank
 % rule, the anchoring rule and restingIAF's files) and the window mean
-V = rmfield(V, intersect(fieldnames(V), {'rank_rule', 'anchored', 'restingiaf', 'window_mean'}));
+V = rmfield(V, intersect(fieldnames(V), {'rank_rule', 'anchored', 'restingiaf', 'fieldtrip_iaf', 'window_mean'}));
 if isfield(V, 'dwpli')
     V.dwpli = rmfield(V.dwpli, intersect(fieldnames(V.dwpli), {'estimator', 'windows', 'fieldtrip_files'}));
 end
