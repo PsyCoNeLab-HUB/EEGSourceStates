@@ -17,7 +17,11 @@ function run_all(S)
 %   of every recording (rate, duration, channels, data rank, cuts, windows)
 %   is written to results/Connectivity/stage1_summary.csv (the range of the
 %   data ranks is printed), the settings and versions
-%   to results/logs/provenance_stage1.mat;
+%   to results/logs/provenance_stage1.mat; the recordings that failed, or
+%   that have no individual alpha frequency (S.iaf.no_peak = 'exclude'),
+%   are counted per group, with a warning when the groups lose different
+%   shares (group_counts), in results/Connectivity/stage1_group_counts.csv
+%   (only when some are left out) and in the provenance;
 % - the head model (S.anatomy, get_anatomy): the shipped ICBM152, another
 %   head for every recording, or one head per subject (S.anatomy_individual);
 %   recordings without a head stop the run before anything is computed,
@@ -29,10 +33,12 @@ function run_all(S)
 %   columns IAF, IAF_PAF, ...: a feature and a possible covariate in the statistics);
 % - every recording needs its own subject ID (S.id_regexp on its file name):
 %   two recordings with the same ID (a BIDS dataset with several sessions
-%   and the default '^([^_]+)', which gives sub-01 for each session) stop
-%   the run before anything is computed (not later, in the states), with
-%   the fix: an S.id_regexp that keeps the session, or one session per
-%   run.
+%   and the default '^([^_]+)', which gives sub-01 for each session; or
+%   GROUP_001_eo.set, which gives GROUP for every recording of the group)
+%   stop the run before anything is computed (not later, in the states),
+%   with the fix: an S.id_regexp that keeps the session, or one session per
+%   run; for GROUP_001, '^([^_]+_[^_]+)' (the error suggests a pattern
+%   that gives every recording its own ID, tried on the file names).
 
 stage_dir = fileparts(mfilename('fullpath'));
 addpath(fileparts(stage_dir));
@@ -113,6 +119,7 @@ if any(ok)              % independent signals in the channels used (run_pipeline
         min(qc.data_rank(ok)), max(qc.data_rank(ok)), median(qc.data_rank(ok)), min(qc.n_channels(ok)), ...
         max(qc.n_channels(ok)), S.min_channels, nnz(qc.data_rank(ok) < S.min_channels));
 end
+counts = table();      % recordings left out per group (group_counts): stage1_group_counts.csv, provenance
 if S.iaf_used          % individual alpha frequencies (bands anchored on them): iaf.csv, by subject ID
     [~, stems] = cellfun(@fileparts, cellstr(qc.file), 'UniformOutput', false);
     I = table(string(stems), subject_ids(S, stems), qc.iaf, qc.iaf_paf, qc.iaf_cog, qc.iaf_irasa, ...
@@ -123,11 +130,20 @@ if S.iaf_used          % individual alpha frequencies (bands anchored on them): 
     fprintf('Individual alpha frequency: %d of %d recordings (%.2f-%.2f Hz); iaf.csv\n', nnz(~isnan(I.IAF)), ...
         height(I), min(I.IAF), max(I.IAF));
     if strcmp(S.iaf.no_peak, 'exclude')              % left out of the anchored bands: per group
-        group_counts(S, stems, isnan(I.IAF) & ~startsWith(qc.status, "failed"), ...
+        [~, counts] = group_counts(S, stems, isnan(I.IAF) & ~startsWith(qc.status, "failed"), ...
             'No individual alpha frequency (left out of the bands anchored on it, S.iaf.no_peak = ''exclude'')');
     end
 end
-provenance = struct('stage', 1, 'date', char(datetime('now')), 'settings', S, 'summary', qc);
+failed = qc.file(startsWith(qc.status, "failed"));
+if ~isempty(failed)                                 % who is lost, per group
+    [~, stems_all] = cellfun(@fileparts, cellstr(qc.file), 'UniformOutput', false);
+    [~, c] = group_counts(S, stems_all, startsWith(qc.status, "failed"), 'Recordings that failed (no outputs)');
+    counts = [counts; c];
+end
+f_counts = fullfile(path_to_save, 'stage1_group_counts.csv');
+if height(counts), writetable(counts, f_counts); elseif isfile(f_counts), delete(f_counts); end
+provenance = struct('stage', 1, 'date', char(datetime('now')), 'settings', S, 'summary', qc, ...
+    'group_counts', counts);
 save(fullfile(S.results, 'logs', 'provenance_stage1.mat'), 'provenance');
 if ismember('measures_nan', qc.Properties.VariableNames)   % measures left NaN (e.g. the symmetric
     mn = split(strjoin(string(qc.measures_nan(strlength(string(qc.measures_nan)) > 0)), ' '));   % orthogonalisation
@@ -136,11 +152,6 @@ if ismember('measures_nan', qc.Properties.VariableNames)   % measures left NaN (
         warning('run_all:measures_nan', '%s is NaN in %d of %d recordings (stage1_summary.csv, measures_nan)', ...
             m, nnz(arrayfun(@(x) any(split(x) == m), string(qc.measures_nan))), height(qc));
     end
-end
-failed = qc.file(startsWith(qc.status, "failed"));
-if ~isempty(failed)                                 % who is lost, per group
-    [~, stems_all] = cellfun(@fileparts, cellstr(qc.file), 'UniformOutput', false);
-    group_counts(S, stems_all, startsWith(qc.status, "failed"), 'Recordings that failed (no outputs)');
 end
 fprintf('Stage 1 finished in %.1f min; outputs in %s\n', toc(t0) / 60, path_to_save);
 if ~isempty(failed)
@@ -189,6 +200,7 @@ for m = 1:numel(S.montages)
         S_ma = setfield(setfield(S, 'montages', S.montages(m)), 'atlases', S.atlases(a)); %#ok<SFLD>
         tag_ma = [file_tag(S.montages{m}) '_' file_tag(S.atlases{a})];
         heads = cell(1, numel(stems));             % each recording's head (its key), when needed
+        looked = false(1, numel(stems));           % (looked up once: the shipped head's key is '')
         for iv = 1:numel(S.inv)
             for b = 1:numel(S.bands)
                 [~, ~, keys, V] = settings_key(S_ma, '', S.inv{iv}, S.bands(b).name);
@@ -214,7 +226,7 @@ for m = 1:numel(S.montages)
                             Vo = V;                 % up to date (its key is accepted): only its head is compared
                         end
                         if isfield(w.info, 'anatomy') && isfield(w.info.anatomy, 'key')   % the head
-                            if isempty(heads{s}), heads = head_keys(S_ma, subs, s, heads); end
+                            if ~looked(s), [heads, looked] = head_keys(S_ma, subs, s, heads, looked); end
                             Vo.head = w.info.anatomy.key;
                             Vn.head = heads{s};
                         end
@@ -239,16 +251,19 @@ where = sprintf('%s (%d output(s), e.g. %s)', path_to_save, numel(found), found{
 guard_outputs(S, where, old, new, ['Write these settings to another results folder (S.results): ' ...
     'one folder per configuration of stage 1.']);
 
-function heads = head_keys(S, subs, s, heads)
+function [heads, looked] = head_keys(S, subs, s, heads, looked)
 % the key of the head of recording s (get_anatomy: '' for the shipped
-% ICBM152); one head for everyone unless S.anatomy_individual
+% ICBM152); one head for everyone unless S.anatomy_individual (then looked
+% up for every recording, else once for all)
 if isfield(S, 'anatomy_individual') && S.anatomy_individual
     [A, problem] = get_anatomy(S, subs{s});
     heads{s} = '';
     if isempty(problem), heads{s} = A.key; end
+    looked(s) = true;
 else
     A = get_anatomy(S);
     heads(:) = {A.key};
+    looked(:) = true;
 end
 
 function check_ids(S, subs)

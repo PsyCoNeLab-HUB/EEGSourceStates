@@ -72,7 +72,10 @@ function failures = run_psd_analysis(S)
 %   Outputs in results/PSD/<S.run_name, or main>/ (psd_dir; with
 %   S.analysis_name, <S.run_name, or main>_<S.analysis_name>/). A run again
 %   replaces the outputs of the same settings; outputs made with other
-%   settings stop the run (guard_outputs), unless S.replace_outputs = true:
+%   settings stop the run (guard_outputs), unless S.replace_outputs = true
+%   (the settings are stored when a run starts, so this holds for a run
+%   that stopped early too: provenance_psd.mat, complete = false; not for
+%   one that stopped before any result, with only its settings and log):
 %     psd_log.txt, provenance_psd.mat    the log, the settings and versions
 %     failures.csv                       the steps that failed (none: no file)
 %     recordings.csv                     each recording: what was analysed,
@@ -105,16 +108,27 @@ o = S.psd;
 out = psd_dir(S);
 if isfolder(out)                                    % a run again: nothing of the earlier one kept, unless it
     prov = fullfile(out, 'provenance_psd.mat');     % was made with other settings (then the run stops)
-    if isfile(prov)
-        w = load(prov, 'provenance');
+    if isfile(prov)                                 % (written when a run starts: also that of a run
+        w = load(prov, 'provenance');               % that stopped early, complete = false)
         old = w.provenance.settings;
         if isfield(w.provenance, 'snapshot'), old = w.provenance.snapshot; else, old = psd_snapshot(old); end
-        guard_outputs(S, out, old, psd_snapshot(S), ['Set S.analysis_name to write the new ' ...
-            'analysis next to it (results/PSD/<run>_<analysis_name>).']);
+        where = out;
+        if isfield(w.provenance, 'complete') && ~w.provenance.complete
+            where = sprintf('%s (a PSD analysis that did not finish)', out);
+            x = dir(fullfile(out, '**', '*'));     % one that stopped before any result: nothing to keep
+            if ~any(~[x.isdir] & ~ismember({x.name}, {'provenance_psd.mat', 'psd_log.txt'})), where = ''; end
+        end
+        if ~isempty(where)
+            guard_outputs(S, where, old, psd_snapshot(S), ['Set S.analysis_name to write the new ' ...
+                'analysis next to it (results/PSD/<run>_<analysis_name>).']);
+        end
     end
     rmdir(out, 's');
 end
 mkdir(out);
+provenance = struct('stage', 2, 'date', char(datetime('now')), 'settings', S, 'snapshot', psd_snapshot(S), ...
+    'complete', false);                             % the settings from the start (the guard above)
+save(fullfile(out, 'provenance_psd.mat'), 'provenance');
 diary(fullfile(out, 'psd_log.txt'));
 stop_diary = onCleanup(@() diary('off'));
 fprintf(['PSD analysis, %s\nLevels: %s; bands: %s; measures: %s\nSpectra: Welch, %g s Hann segments, %g%% ' ...
@@ -126,7 +140,7 @@ failures = strings(0, 2);                           % what, message (failures.cs
 stop = isfield(S, 'stop_on_error') && S.stop_on_error;
 [R, stems] = psd_spectra(S);
 L = assemble(S, R, stems);
-write_values(S, L, R, stems, out);
+counts = write_values(S, L, R, stems, out);         % (recordings without an IAF per group)
 stats = struct('families', table(), 'summary', table(), 'clusters', table(), 'res', struct([]));
 has_tests = ~isempty(S.comparisons) || ~isempty(S.correlations);
 if has_tests && ~isempty(S.subs_info)
@@ -162,7 +176,7 @@ if ~isempty(failures)
 end
 provenance = struct('stage', 2, 'date', char(datetime('now')), 'settings', S, ...
     'snapshot', psd_snapshot(S), 'recordings', {stems}, 'families', stats.families, 'summary', stats.summary, ...
-    'failures', failures);
+    'failures', failures, 'group_counts', counts, 'complete', true);
 save(fullfile(out, 'provenance_psd.mat'), 'provenance');
 if isempty(failures)
     fprintf('PSD analysis finished in %.1f min: %s\n', toc(t0) / 60, out);
@@ -390,7 +404,7 @@ for f = {'offset', 'exponent', 'r2', 'error'}, fit.(f{1}) = fit.(f{1})(row); end
 fit.peaks = fit.peaks(row);  fit.ap = fit.ap(row, :);
 end
 
-function write_values(S, L, R, stems, out)
+function counts = write_values(S, L, R, stems, out)
 % recordings.csv (each recording), values_<level>_<measure>.csv and psd_values.mat
 o = S.psd;
 n = numel(stems);
@@ -440,8 +454,9 @@ for b = 1:numel(o.bands)
     [~, ~, a] = band_edges(o.bands(b), 10, S.iaf);
     anchored = anchored || a;
 end
+counts = table();
 if anchored && strcmp(S.iaf.no_peak, 'exclude')
-    group_counts(S, stems, isnan(Q.iaf) & Q.status == "ok", ...
+    [~, counts] = group_counts(S, stems, isnan(Q.iaf) & Q.status == "ok", ...
         'PSD: no individual alpha frequency (bands anchored on it NaN, S.iaf.no_peak = ''exclude'')');
 end
 if ismember('alpha_frequency', o.measures)

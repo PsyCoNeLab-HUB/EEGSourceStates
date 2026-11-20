@@ -248,8 +248,11 @@ silently: stage 1 stops (another configuration of stage 1 needs its own
 `S.results`), the states of other settings go to a run folder of their
 own (or, with the same `S.run_name`, stop), and the power spectra and the
 statistics stop (`S.analysis_name` writes a variant next to them;
-`S.replace_outputs = true` replaces them). An error stops the run and
-says how to resume:
+`S.replace_outputs = true` replaces them). The PSD analysis, stage 3 and
+stage 4 store their settings when they start, so the outputs of a run that
+stopped early are guarded too (one that stopped before writing any result
+is simply run again). An error stops the run and says how to
+resume:
 - `run_full_pipeline(S, 'from', 3)` restarts at stage 3;
 - `'to', 1` stops after stage 1;
 - `'from', 2, 'to', 2` runs only the power spectra (`'1b'` is also
@@ -531,7 +534,10 @@ sites: maps, backfit and coverage, no window-by-window comparison).
     `S.iaf.no_peak = 'exclude'`, an aperiodic fit or alpha peak missing in
     the PSD) are counted per group in the log, with a warning when the
     groups lose different shares (Fisher's exact test, p < 0.05): the
-    groups then differ in who is analysed.
+    groups then differ in who is analysed. Stage 1's counts are also in
+    `stage1_group_counts.csv`, and stage 1's and the PSD's in their
+    provenance files. The run goes on: it does not stop when groups lose
+    different shares.
   - The global family's Strength, ClustCoeff and CPL can be close to
     copies of each other in dense weighted matrices: the family is then
     nearly one feature.
@@ -593,6 +599,11 @@ seeds and sizes (`tools/validation/README.md`).
     groups than the current subject table gives (`run_statistics:states_recordings`),
     and the region time series are read only with the stage 1 outputs of
     the same run (`check_scouts`).
+- Version 1.4.0 changed two random draws: the continuum test draws its
+  sample of windows and each null from substreams of their own, and the
+  surrogates of `surrogate_variability` take their substream from the
+  recording's name. With the same seed, these two give other values than
+  in version 1.3.0.
 
 ## More detail
 

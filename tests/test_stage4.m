@@ -994,6 +994,18 @@ verifySubstring(tc, txt, 'alpha_pw_post made later by the pipeline');
 S2 = S;  S2.covariates = {'age', 'IAF'};  S2.iaf_used = true;    % the IAF of stage 1 (bands anchored on it)
 txt = evalc('check_subject_table(S2)');
 verifySubstring(tc, txt, 'IAF made later by the pipeline');
+S2 = S;                                                          % a covariate set naming an absent column:
+S2.correlations = struct('name', 'ages', 'columns', '^age$', 'subjects', {{}}, 'covariates', {{}}, ...
+    'zero_as_missing', false);                                   % stops, as a correlation set's covariate
+S2.covariate_sets = struct('name', 'adjusted', 'correlations', 'ages', 'covariates', {{'education'}}, 'columns', '');
+try
+    preflight_quietly(S2);
+    verifyFail(tc, 'a covariate set with an absent column did not stop');
+catch err
+    verifyEqual(tc, err.identifier, 'check_subject_table:column');
+    verifySubstring(tc, err.message, 'education');
+    verifySubstring(tc, err.message, 'S.covariate_sets');
+end
 S2 = S;  S2.groups = {'P', 'C'};
 verifyError(tc, @() preflight_quietly(S2), 'check_subject_table:groups');
 S2 = S;

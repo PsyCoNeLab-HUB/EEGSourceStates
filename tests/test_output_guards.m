@@ -5,11 +5,15 @@ function tests = test_output_guards
 %   S.analysis_name; the statistics stop before replacing statistics made
 %   with other settings, or with a covariate that is never made
 %   (run_statistics); settings left out with their
-%   default value; stage 1's stored settings hold no code; a head folder
+%   default value; the outputs of a run that stopped early (stages 3 and
+%   4: their settings stored when they start) are guarded too, not those
+%   of a run that stopped before any result, and stage 4 warns about
+%   states of such a run; stage 1's stored settings hold no code; a head folder
 %   by the files stage 1 reads; check_settings run again on checked
 %   settings with other measures, bands, groups or S.dynamic derives their
 %   values again (S.derived); recordings lost unequally between groups
-%   give a warning (group_counts). Needs no recording.
+%   give a warning, and their counts per group (group_counts). Needs no
+%   recording.
 tests = functiontests(localfunctions);
 end
 
@@ -178,6 +182,98 @@ end
 verifyEqual(tc, readlines(fullfile(out, 'summary.csv'), 'EmptyLineRule', 'skip'), "kept");
 end
 
+function test_statistics_of_an_unfinished_run_kept(tc)
+% a run of the statistics stores its settings when it starts (complete =
+% false): the outputs of a run that stopped early, with other settings,
+% stop the next run too, which says the run did not finish; a run that
+% stopped before any result (only its settings and log) does not
+S = static_test_settings();
+S.results = fullfile(tc.TestData.tmp, 'stats_unfinished');
+S = setup_toolboxes(S);
+out = fullfile(analysis_dir(S), 'Statistical analysis');
+mkdir(out);
+provenance = struct('stage', 3, 'settings', S, 'snapshot', settings_snapshot(rmfield(S, 'psd')), 'complete', false);
+save(fullfile(out, 'provenance_stage3.mat'), 'provenance');
+writelines("partial", fullfile(out, 'analysis_log.txt'));
+S2 = S;
+S2.n_perm = S.n_perm * 2;
+try                                                % only the settings and the log: not stopped by the guard
+    evalc('run_statistics(S2);');
+catch err
+    verifyNotEqual(tc, err.identifier, 'guard_outputs:other_settings', err.message);
+end
+if isfolder(out), rmdir(out, 's'); end
+mkdir(fullfile(out, 'global'));                    % a result of the run that stopped
+save(fullfile(out, 'provenance_stage3.mat'), 'provenance');
+writelines("partial", fullfile(out, 'analysis_log.txt'));
+writelines("partial", fullfile(out, 'global', 'global_group_comparison.csv'));
+try
+    evalc('run_statistics(S2);');
+    verifyFail(tc, 'run_statistics ran over the outputs of an unfinished run of other settings');
+catch err
+    verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
+    verifySubstring(tc, err.message, 'did not finish');
+    verifySubstring(tc, err.message, 'n_perm');
+end
+verifyEqual(tc, readlines(fullfile(out, 'analysis_log.txt'), 'EmptyLineRule', 'skip'), "partial");
+end
+
+function test_states_of_an_unfinished_run_kept(tc)
+% stage 3 with a S.run_name stores the settings of the states when it
+% starts: a run of other state settings stops before deleting anything,
+% also over the outputs of a run that did not finish; stage 4 warns when
+% the states are those of an unfinished run of stage 3
+if isempty(stage_folder(tc.TestData.root, 'Dynamic connectivity')), return, end   % no states in this pipeline
+S = static_test_settings();
+S.dynamic = true;  S.save_scouts = true;  S.static_measures = {};  S.static_matrices = {};
+S.results = fullfile(tc.TestData.tmp, 'states_unfinished');
+S.run_name = 'named';
+S = setup_toolboxes(S);
+run = bns_run_dir(S);
+mkdir(fullfile(run, 'Results'));
+provenance = struct('stage', 3, 'settings', S, 'states', states_settings(S), ...
+    'tags', struct('tag', {}, 'subjects', {}, 'ids', {}, 'groups', {}), 'complete', false);
+save(fullfile(run, 'provenance_stage3.mat'), 'provenance');
+S2 = S;
+S2.seed = S.seed + 1;
+try                                                % no band's states finished: not stopped by the guard
+    evalc('compute_modkmeans_states_meta_crit(S2);');
+catch err
+    verifyNotEqual(tc, err.identifier, 'guard_outputs:other_settings', err.message);
+end
+provenance.tags = struct('tag', {'eloreta_alpha_wpli'}, 'subjects', {{'a'}}, 'ids', {{'a'}}, 'groups', {{'g'}});
+save(fullfile(run, 'provenance_stage3.mat'), 'provenance');   % the states of one band finished
+writelines("partial", fullfile(run, 'stage3_log.txt'));
+try
+    evalc('compute_modkmeans_states_meta_crit(S2);');
+    verifyFail(tc, 'stage 3 ran over the states of an unfinished run of other settings');
+catch err
+    verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
+    verifySubstring(tc, err.message, 'did not finish');
+    verifySubstring(tc, err.message, 'seed');
+end
+verifyEqual(tc, readlines(fullfile(run, 'stage3_log.txt'), 'EmptyLineRule', 'skip'), "partial");
+% stage 4 on these states: a warning that they are those of an unfinished
+% run (here it then stops on statistics of other settings, before any test)
+out4 = fullfile(analysis_dir(S), 'Statistical analysis');
+mkdir(out4);
+S4 = S;
+S4.n_perm = S.n_perm * 2;
+provenance = struct('stage', 4, 'settings', S4, 'snapshot', settings_snapshot(rmfield(S4, 'psd')), 'complete', true);
+save(fullfile(out4, 'provenance_stage4.mat'), 'provenance');
+verifyWarning(tc, @() statistics_until_they_stop(S), 'run_statistics:states_unfinished');
+end
+
+function statistics_until_they_stop(S) %#ok<INUSD> (used by evalc)
+% run_statistics, which stops at its guard of the statistics (after its
+% check of the states)
+try
+    evalc('run_statistics(S);');
+catch err
+    if ~strcmp(err.identifier, 'guard_outputs:other_settings'), rethrow(err); end
+end
+end
+
 function test_statistics_stop_on_a_covariate_never_made(tc)
 % a covariate that is a measure of the spectral profile, with
 % S.spectral_profile = false: run_statistics stops before any family runs,
@@ -269,6 +365,22 @@ lost(21:32) = true;                                % 12 of 20 patients, 1 of 20 
 verifyWarning(tc, @() group_counts(S, names, lost, 'no alpha peak'), 'group_counts:unequal');
 verifyEmpty(tc, group_counts(S, names, false(1, 40), 'none'));
 verifyNotEmpty(tc, note);
+counts = group_counts_quietly(S, names, lost);       % the counts as stored
+verifyEqual(tc, counts.group, ["control"; "patient"]);
+verifyEqual(tc, counts.recordings, [20; 20]);
+verifyEqual(tc, counts.left_out, [1; 12]);
+verifyEqual(tc, counts.share_left_out, [0.05; 0.6], 'AbsTol', 1e-12);
+[~, p] = fishertest([19 1; 8 12]);
+verifyEqual(tc, counts.p_unequal, [p; p], 'AbsTol', 1e-12);
+verifyEqual(tc, counts.reason, ["no alpha peak"; "no alpha peak"]);
+[~, none] = group_counts(S, names, false(1, 40), 'none');
+verifyEqual(tc, height(none), 0);
+end
+
+function counts = group_counts_quietly(S, names, lost) %#ok<INUSD> (used by evalc)
+ws = warning('off', 'group_counts:unequal');
+c = onCleanup(@() warning(ws));
+[~, ~, counts] = evalc('group_counts(S, names, lost, ''no alpha peak'')');
 end
 
 function test_region_signals_checked_against_the_outputs(tc)

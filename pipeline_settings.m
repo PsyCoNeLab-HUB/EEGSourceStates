@@ -163,6 +163,9 @@ S.analysis_name = '';           % a variant of the statistics (stages 2 and 4) o
 S.replace_outputs = false;      % outputs made with other settings in the same folders stop the run, with the
                                 % settings that differ (one S.results per configuration of stage 1);
                                 % true = replace them
+S.stop_on_error = false;        % false: a recording that fails is named in stage1_summary.csv (and counted
+                                % per group) and the others go on; a step of stages 2 and 4 that fails is
+                                % named in failures.csv; true = stop at the first error
 
 %% Subjects and groups (stages 3 and 4)
 S.subs_info     = fullfile(S.data, 'participants.tsv');   % EDIT: subject table, .csv, .tsv or .xlsx

@@ -35,7 +35,12 @@ function tests = test_psd
 %     the region check (region_power_check.csv) and the sources' maps
 %     (vertex_values_<inverse>.mat: the largest g in the occipital
 %     sources, g as hedges_g); S.psd.region_spectra = 'vertex_mean' from
-%     the same kept spectra.
+%     the same kept spectra; the settings stored when the step starts, so
+%     a run with other settings stops over the outputs of a run that did
+%     not finish too;
+%   - psd_partial_values (the scatter plots of the clusters of a
+%     correlation): the r drawn is the partial r on the covariates the test
+%     used, on the set's subjects.
 tests = functiontests(localfunctions);
 end
 
@@ -633,6 +638,19 @@ rmpath(bst);
 S.figures = false;  S.comparisons = S.comparisons([]);  S.correlations = S.correlations([]);   % spectra only
 S.psd.bands = struct('name', {'delta', 'theta'}, 'fmin', {1, 4}, 'fmax', {4, 7});   % delta: 2-4 Hz in the fit
 verifyError(tc, @() run_psd_analysis(S), 'guard_outputs:other_settings');   % other settings: kept
+P = load(fullfile(out, 'provenance_psd.mat'));
+verifyTrue(tc, P.provenance.complete);                       % stored at the start, complete at the end
+provenance = P.provenance;  provenance.complete = false;    % as a run that stopped early leaves it
+save(fullfile(out, 'provenance_psd.mat'), 'provenance');
+try
+    run_psd_quietly(S);
+    verifyFail(tc, 'the PSD analysis replaced the outputs of an unfinished run of other settings');
+catch err
+    verifyEqual(tc, err.identifier, 'guard_outputs:other_settings');
+    verifySubstring(tc, err.message, 'did not finish');
+end
+provenance = P.provenance;
+save(fullfile(out, 'provenance_psd.mat'), 'provenance');
 S.replace_outputs = true;                                   % (or S.analysis_name: next to them)
 log2 = evalc('run_psd_analysis(S);');
 verifySubstring(tc, log2, 'to compute: 0 (sensor), 0 (source)');
@@ -684,6 +702,49 @@ verifyEqual(tc, G.p_unc * 151, round(G.p_unc * 151), 'AbsTol', 1e-9);   % S.psd.
 verifyTrue(tc, all(ismember({'p_maxT_family', 'family_p', 'p_bb', 'significant'}, G.Properties.VariableNames)));
 S.spectral_profile = false;
 verifyError(tc, @() prepare_spectral_covariates(S), 'prepare_spectral_covariates:off');
+end
+
+function test_cluster_scatter_as_tested(tc)
+% psd_partial_values: the score and the measure residualised on the
+% covariates the test used (its Covariates column), on the set's subjects,
+% so that their r is the tested partial r; a measure's own covariate left
+% out by the test is left out of the figure too
+rs = RandStream('mrg32k3a', 'Seed', 7);
+n = 30;
+id = compose("S%02d", (1:n)');
+T = table(id, [repmat("patient", 20, 1); repmat("control", 10, 1)], 20 + 40 * rand(rs, n, 1), ...
+    repmat(["F"; "M"], n / 2, 1), randn(rs, n, 1), randn(rs, n, 1), ...
+    'VariableNames', {'ID', 'group', 'age', 'sex', 'alpha_pw_post', 'score'});
+T.score(3) = 0;
+y = 0.5 * T.score + 0.03 * T.age + 0.4 * T.alpha_pw_post + 0.5 * randn(rs, n, 1);
+ids = flipud(id);  ids(end + 1) = "S99";                    % another order, one recording without a row
+yr = [flipud(y); 1];
+S = struct('id_column', 'ID', 'categorical_covariates', {{}}, ...
+    'correlations', struct('name', 'Scores', 'columns', '^score$', 'subjects', {{'group', '==', 'patient'}}, ...
+    'covariates', {{'age', 'alpha_pw_post'}}, 'zero_as_missing', false), ...
+    'covariate_sets', struct('name', 'by sex', 'correlations', 'Scores', 'covariates', {{'age', 'sex'}}, 'columns', ''));
+pat = T.group == "patient";
+[x, yy, adj] = psd_partial_values(S, T, ids, "score", yr, "Scores", "age");   % alpha_pw_post left out by the test
+in = ~isnan(x) & ~isnan(yy);
+verifyEqual(tc, nnz(in), 20);                                 % the patients, not the recording without a row
+verifyEqual(tc, corr(x(in), yy(in)), partialcorr(T.score(pat), y(pat), T.age(pat)), 'AbsTol', 1e-12);
+verifyEqual(tc, adj, ' (adjusted for age)');
+[x, yy] = psd_partial_values(S, T, ids, "score", yr, "Scores", string(missing));   % not found: the set's
+in = ~isnan(x) & ~isnan(yy);
+verifyEqual(tc, corr(x(in), yy(in)), partialcorr(T.score(pat), y(pat), [T.age(pat), T.alpha_pw_post(pat)]), ...
+    'AbsTol', 1e-12);
+[x, yy, adj] = psd_partial_values(S, T, ids, "score", yr, "by sex", "age, sex=m");   % a covariate set (text levels lower case, as the test names them)
+in = ~isnan(x) & ~isnan(yy);
+verifyEqual(tc, corr(x(in), yy(in)), partialcorr(T.score(pat), y(pat), [T.age(pat), double(T.sex(pat) == "M")]), ...
+    'AbsTol', 1e-12);
+verifyEqual(tc, adj, ' (adjusted for age, sex=m)');
+[x, ~, adj] = psd_partial_values(S, T, ids, "score", yr, "Scores", "none");
+verifyEqual(tc, adj, ' (no covariate of the set used for this measure)');
+verifyEqual(tc, x(ids == "S03"), 0);                          % a score of 0 kept
+S.correlations.zero_as_missing = true;
+x = psd_partial_values(S, T, ids, "score", yr, "Scores", "none");
+verifyTrue(tc, isnan(x(ids == "S03")));                       % as the test reads it
+verifyTrue(tc, all(isnan(x(ismember(ids, T.ID(~pat))))));     % controls: not in the set
 end
 
 function test_failures_and_fresh_folder(tc)

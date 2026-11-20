@@ -62,6 +62,12 @@ end
 method = clustering_method(S);
 states = states_settings(S);                        % stored with the states (checked by stage 4)
 ran = struct('tag', {}, 'subjects', {}, 'ids', {}, 'groups', {});   % the recordings of every band and inverse
+% the settings from the start (complete = false until the end; the tags as
+% they finish), so that the outputs of a run that stops early are guarded
+% too (guard_states)
+provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, 'states', states, ...
+    'tags', ran, 'complete', false);
+save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
 measures = unique([conn(:)', {'aec_orth', 'aec_symorth', 'plv_symorth'}]);
 for b = 1:numel(bands)
     for iv = 1:numel(inv)
@@ -532,13 +538,16 @@ for b = 1:numel(bands)
         end
         clear G cmat_all X Res results
         ran(end + 1) = struct('tag', tag, 'subjects', {subs}, 'ids', {subs_id}, 'groups', {S.groups(subs_group)}); %#ok<AGROW>
+        provenance.tags = ran;                       % the tags finished so far
+        save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
         fprintf('Stage 3 %s finished: %s\n', tag, bns_run_dir(S));
     end
 end
 % the recordings of every band and inverse (tags; a recording can lack a
-% band: stage1_outputs), and those of the last one as before
+% band: stage1_outputs); subjects, ids and groups: those of the last tag,
+% as earlier versions stored them (docs/outputs.md)
 provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, 'states', states, ...
-    'tags', ran, 'subjects', {subs}, 'ids', subs_id, 'groups', {S.groups(subs_group)});
+    'tags', ran, 'subjects', {subs}, 'ids', subs_id, 'groups', {S.groups(subs_group)}, 'complete', true);
 save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
 diary off
 end
@@ -547,13 +556,20 @@ function guard_states(S)
 % a run folder named by S.run_name holds the states of the settings in its
 % provenance file: other settings of the states stop the run before any
 % output is deleted (guard_outputs), unless S.replace_outputs. Folders
-% named by the settings (no S.run_name) differ when the settings do
+% named by the settings (no S.run_name) differ when the settings do. A run
+% that stopped before finishing the states of any band (provenance tags
+% empty) left none to keep
 if ~isfield(S, 'run_name') || isempty(S.run_name), return; end
 f = fullfile(bns_run_dir(S), 'provenance_stage3.mat');
-if ~isfile(f), return; end
-w = load(f, 'provenance');
+if ~isfile(f), return; end                         % (written when a run starts: also that of a run
+w = load(f, 'provenance');                         % that stopped early, complete = false)
 if isfield(w.provenance, 'states'), old = w.provenance.states; else, old = states_settings(w.provenance.settings); end
-guard_outputs(S, bns_run_dir(S), old, states_settings(S), ['Leave S.run_name empty (each setting of the ' ...
+where = bns_run_dir(S);
+if isfield(w.provenance, 'complete') && ~w.provenance.complete
+    if ~isfield(w.provenance, 'tags') || isempty(w.provenance.tags), return; end   % no states finished:
+    where = sprintf('%s (states of a run that did not finish)', where);          % nothing to keep
+end
+guard_outputs(S, where, old, states_settings(S), ['Leave S.run_name empty (each setting of the ' ...
     'states then has a folder of its own) or choose another S.run_name.']);
 end
 

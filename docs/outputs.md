@@ -9,6 +9,7 @@
 | 1 | `.../static_cmats_*.mat` | `static_cmats` (mean of the windows; empty without windows), `static_full_cmats` (whole recording), `static_power` (band power of each region: the mean of the squared envelope \|z\|², which is twice the variance of the band-passed signal; in the units of the inverse solution, from data in µV), `static_halves` and `static_power_halves` (the same on the odd and on the even blocks, for the split-half reliability; NaN for a half without samples, and dwPLI NaN in a half of fewer than 10 of its epochs); with windows, `static_halves_window` (the window mean on each half: the windows wholly inside its blocks, each measure in blocks of `static_halves_block` s, max(`S.reliability_block`, 3 × its window)) |
 | 1 | `Connectivity/Scouts time-series/`, `stage1_summary.csv` | region time series and operator; one row per recording (rate, duration, channels, flat channels, data rank, head model (`anatomy`), cuts, seconds of the analysed segment removed as non-finite, flat or marked bad by events (`nan_removed_s`, `flat_removed_s`, `bad_removed_s`), the unit of the EEG channels in the file (`unit`), windows, errors, the measures that could not be computed and are NaN (`measures_nan`); with individual bands its IAF, the checks, flags and the bands left out). `analysed_s`, `n_pieces` and `n_windows` are those of the band with the least data (each output's `info` has its own band's); `n_windows` counts the windows of the state measure (`S.state_conn`) of the run that made the outputs (a later run that reuses them with another state measure keeps that count), other measures have their own (`info.windows`) |
 | 1 | `Connectivity/iaf.csv` (individual bands only) | the IAF of each recording, by subject ID (also joined to the subject table: columns `IAF`, `IAF_PAF`, ...) |
+| 1 | `Connectivity/stage1_group_counts.csv` (only when recordings are left out) | per group of `S.groups`, the recordings that failed, and those without an IAF that the bands anchored on it leave out (`S.iaf.no_peak = 'exclude'`): `reason`, `group`, `recordings`, `left_out`, `share_left_out`, `p_unequal` (the smallest Fisher's exact p over the pairs of groups; below 0.05 the log warns, `group_counts:unequal`); also in `logs/provenance_stage1.mat` (`group_counts`); the PSD analysis's own count of recordings without an IAF is in its `provenance_psd.mat` |
 | 4 | `Connectivity/spectral_profile.csv`, `Connectivity/spectral_profile/` (`S.spectral_profile`) | the spectral measures of each recording, by subject ID (also joined to the subject table: columns `alpha_pw_post`, `exponent_all`, ...); each recording's spectra and specparam fits, with their key |
 | 4 | `Connectivity/surrogate_variability/<tag>/` (`S.surrogate_variability`) | each recording's surrogate values (`<recording>.mat`, with their key), read by stage 4 run again; computed again when the recording's stage 1 outputs, the measure, the band edges, the seed, the number of surrogates or their code change |
 | 2 | `PSD/<run_name or main>/` (`PSD/spectra/`: the spectra kept with their keys) | `recordings.csv`, `values_<level>_<measure>.csv`, `psd_values.mat`, `Statistical analysis/` (`summary.csv`, `families.csv`, `clusters.csv`, `<level>/<family>_group_comparison.csv`, `_correlations.csv`), `region_power_check.csv`, `region_point_spread.csv`, `vertex_values_<inverse>.mat`, `figures/` (spectra, box plots, scalp and cortex maps, clusters, the region check, the regions' point spread, the maps of every source's power), `psd_log.txt`, `provenance_psd.mat` (`docs/psd.md`) |
@@ -19,7 +20,7 @@
 | 4 | `.../Analysis/NBS/<inv>_<band>_<measure>/` (and `NBS/components.csv`: every component of the run with `q_run`) | `NBS_<matrix>.csv/.mat` (components: comparison, contrast, edges, regions, p, `p_both`, `q_run`: Benjamini–Hochberg over the components of every NBS of the run, exploratory), `enrichment_<matrix>.csv` (networks against random and spin labels), `edges_<comparison>_<matrix>.csv` (every edge: group means, difference, G and its z, the NBS statistic), figures `<comparison>_<matrix>_edges.png` and `..._NBS_<direction>_component_<k>.png` (connectogram and brain view, with the legend of the networks, edge signs and region labels) |
 | 3 static only | `Statistics/<run>/` (`S.dynamic = false`) | `Statistical analysis/` and `NBS/` as above, without the state families |
 | 4 | `.../Analysis/Network visualization/` | language strength; per tag: `state_region_power_<tag>.png` (each region's band power in each state, the z of `window_measures_by_state_regions.csv` on the cortex; descriptive), `BNS_circular_<tag>.png` (connectograms by network: strongest 5% of each state's mean, and the 5% of edges that differ most from the mean of all windows, red stronger, blue weaker; under them the legend: each network's colour, abbreviation and full name, the edge colours and dot sizes, and the key of the regions' labels; each half of a circle is one hemisphere, its regions grouped by their own network, so mirrored positions need not hold the same region), `BNS_brain_<tag>.png` and `BNS_brain_mean_<tag>.png` (the same edges inside the cortex, from the left, above and right); `state_network_contrast_<tag>.csv` (every network and pair of networks per state: mean contrast, mean t, z and p against random and rotated labels, q, `boot_top`, `boot_same_sign`), `state_network_labels_<tag>.txt` (per state, the blocks with q < alpha against rotated labels), `BNS_network_blocks_<assignment>_<tag>.png`, `state_contrast_<tag>.mat`; `RSN_profile_<tag>.csv` and `BNS_RSN_*.png` (within-network connectivity of each state's mean); BrainNet Viewer `.node`/`.edge` files of each state's map, mean and difference from the mean (`*_deviation_*`), all edges and top 5% |
-| all | `logs/`, `provenance_*.mat` | settings, toolbox versions and summaries of each run |
+| all | `logs/`, `provenance_*.mat` | settings, toolbox versions and summaries of each run; the PSD analysis, stage 3 and stage 4 write theirs when they start (`complete` false) and again when they end (`complete` true), so a folder of a run that stopped early still holds its settings; `provenance_stage3.mat`: `tags`, the recordings, IDs and groups of every band and inverse (stored as each finishes), and `subjects`, `ids`, `groups`, those of the last band and inverse, as earlier versions stored them (read `tags`) |
 
 ## Comparing two runs
 
@@ -67,7 +68,11 @@ common and are left empty (NaN). When the maps cannot be compared either
 
 Every random step is seeded (`S.seed`; per-subject draws from the subject's
 ID, so adding a recording does not change the others); parallel and serial
-runs give the same results up to floating-point rounding; each stage saves
+runs give the same results up to floating-point rounding (since 1.4.0 the
+continuum test draws its sample of windows and each null from substreams of
+their own, and the surrogates of `surrogate_variability` take theirs from
+the recording's name, so these two differ from those of 1.3.0 with the same
+seed); each stage saves
 its settings, the toolbox versions and a summary (`provenance_*.mat`).
 The keys hold the code and the toolboxes but not the MATLAB release or
 its numerical libraries: outputs made under another release are reused.
@@ -101,7 +106,12 @@ configuration of stage 1. A run with windows also stops before replacing
 the outputs of a static-only run in the same folder. The PSD analysis, stage 3
 with a `S.run_name`, and stage 4 store their settings with their outputs
 (`provenance_*.mat`) and stop, naming the settings that differ, before
-replacing outputs made with others. A variant of the statistics on the
+replacing outputs made with others. They store them when they start, so
+this holds for the outputs of a run that stopped early too (the message
+then says so), unless it stopped before writing any result (only its
+settings and log: stage 3, no band's states finished): that folder is
+replaced. Stage 4 warns when the states are those of a stage 3 run
+that did not finish (`run_statistics:states_unfinished`). A variant of the statistics on the
 same states and matrices (other covariates, comparisons or correlation
 sets) goes next to them with `S.analysis_name` (`<run>/Analysis_<name>/`,
 `Statistics/<run>_<name>/`, `PSD/<run>_<name>/`); `S.replace_outputs =

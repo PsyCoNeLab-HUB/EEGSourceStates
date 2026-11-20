@@ -12,10 +12,11 @@ function report = check_subject_table(S, sizes)
 %     each group of S.groups and those in none (left out of the group analyses);
 %   - checks that no recording is in both groups of a comparison;
 %   - checks that every column named by S.comparisons and by the
-%     covariates of S.covariates and S.correlations is in the table (a
-%     covariate the pipeline makes with these settings excepted: a measure
-%     of the spectral profile with S.spectral_profile, the IAF with bands
-%     anchored on it), and that every correlation set matches a numeric column;
+%     covariates of S.covariates, S.correlations and S.covariate_sets is
+%     in the table (a covariate the pipeline makes with these settings
+%     excepted: a measure of the spectral profile with S.spectral_profile,
+%     the IAF with bands anchored on it), and that every correlation set
+%     matches a numeric column;
 %   - prints the sample size of every comparison and correlation set, with
 %     the covariates each can use (check_sample_sizes).
 %   Errors (check_subject_table:*): the table not found; no recording with a
@@ -23,8 +24,8 @@ function report = check_subject_table(S, sizes)
 %   S.id_column); S.group_column not a column; no recording in S.groups;
 %   a recording in both groups of a comparison;
 %   a column of a comparison condition or of a covariate (S.covariates,
-%   S.correlations) not in the table; a correlation set whose regular
-%   expression matches no numeric column. Otherwise a short summary, with
+%   S.correlations, S.covariate_sets) not in the table; a correlation set
+%   whose regular expression matches no numeric column. Otherwise a short summary, with
 %   the columns of every correlation set.
 %   Without a subject table (S.subs_info empty) only a note: the groups then
 %   come from the start of the IDs (S.group_column = ''). Without recordings
@@ -132,13 +133,14 @@ for k = 1:numel(S.comparisons)
 end
 need = S.covariates;
 for k = 1:numel(S.correlations), need = [need, S.correlations(k).covariates]; end %#ok<AGROW>
-bad = setdiff(setdiff(need, cols), made);
-if ~isempty(bad)
+for k = 1:numel(S.covariate_sets), need = [need, S.covariate_sets(k).covariates]; end %#ok<AGROW>
+bad = setdiff(setdiff(need, cols), made);       % a covariate set too: skipping it would leave its tests
+if ~isempty(bad)                                % undone for a typo, as a correlation set matching nothing
     off = intersect(bad, spectral_profile_measures());
     hint = '';
     if ~isempty(off), hint = sprintf('; %s: measures of the spectral profile, made only with S.spectral_profile = true', strjoin(off, ', ')); end
-    error('check_subject_table:column', 'Covariate(s) %s not in the subject table (S.covariates, S.correlations)%s', ...
-        strjoin(bad, ', '), hint);
+    error('check_subject_table:column', ['Covariate(s) %s not in the subject table (S.covariates, ' ...
+        'S.correlations, S.covariate_sets)%s'], strjoin(bad, ', '), hint);
 end
 % every correlation set (and covariate set with its own columns) matches
 % at least one numeric column of the table: a set that matches none would
@@ -168,13 +170,6 @@ for k = 1:numel(sets)
             sets(k).columns, some(string(cols(cellfun(@(v) isnumeric(T.(v)), cols)))));
     end
     fprintf('  correlation set %s: %d column(s): %s\n', sets(k).name, numel(sc), some(sc));
-end
-for k = 1:numel(S.covariate_sets)                 % a set with an absent column is skipped (with a message)
-    bad = setdiff(setdiff(S.covariate_sets(k).covariates, cols), made);
-    if ~isempty(bad)
-        warning('check_subject_table:covariate_set', 'Covariate set %s: column(s) %s not in the subject table: it will be skipped', ...
-            S.covariate_sets(k).name, strjoin(bad, ', '));
-    end
 end
 if sizes, report.sizes = check_sample_sizes(S, ids(has)); end
 end

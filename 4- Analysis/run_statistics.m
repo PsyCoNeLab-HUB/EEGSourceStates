@@ -105,7 +105,10 @@ function failures = run_statistics(S)
 % to them: Analysis_<analysis_name>/ (Statistics/<run>_<analysis_name>/).
 % A run again replaces the statistics of the same settings; statistics
 % made with other settings stop the run before anything is deleted
-% (guard_outputs), unless S.replace_outputs = true. The states must be
+% (guard_outputs), unless S.replace_outputs = true. The settings are stored
+% when a run starts (provenance_stage<n>.mat, complete = false until it
+% ends), so the outputs of a run that stopped early are guarded too (not
+% one that stopped before any result: only its settings and log). The states must be
 % those of the current settings of the states (stored with them by stage
 % 3): else the run stops (run the states again).
 % Settings from pipeline_settings.m, or the argument S.
@@ -124,9 +127,14 @@ if ~isempty(S.subs_info)                         % a table that stops the run: b
 end
 clear_outputs(adir);
 mkdir(out);
+[~, stage_n] = stage_folder(S.root, 'Analysis');   % the number of this stage (4, or 3 without the states)
+% the settings from the start (complete = false until the end), so that the
+% outputs of a run that stops early are guarded too (guard_statistics)
+provenance = struct('stage', stage_n, 'date', char(datetime('now')), 'settings', S, ...
+    'snapshot', statistics_snapshot(S), 'complete', false);
+save(fullfile(out, sprintf('provenance_stage%d.mat', stage_n)), 'provenance');
 diary(fullfile(out, 'analysis_log.txt'));
 log_off = onCleanup(@() diary('off'));          % also when the run stops on an error %#ok<NASGU>
-[~, stage_n] = stage_folder(S.root, 'Analysis');   % the number of this stage (4, or 3 without the states)
 stage_name = sprintf('Stage %d', stage_n);
 if ~S.dynamic, stage_name = 'Statistics (static only)'; end
 fprintf('%s, %s, %d permutations, seed %d\nSubject table: %s\nCovariates of the group comparisons: %s\n', ...
@@ -336,7 +344,8 @@ if height(families)
     if e < 9, warning('run_statistics:resolution', '%s', note); else, fprintf('%s\n', note); end   % < 9: decided by a few permutations
 end
 provenance = struct('stage', stage_n, 'date', char(datetime('now')), 'settings', S, 'summary', summary, ...
-    'families', families, 'code', code, 'subject_table', table_fp, 'snapshot', statistics_snapshot(S));
+    'families', families, 'code', code, 'subject_table', table_fp, 'snapshot', statistics_snapshot(S), ...
+    'complete', true);
 save(fullfile(out, sprintf('provenance_stage%d.mat', stage_n)), 'provenance');
 if isempty(failures)
     fprintf('%s finished in %.1f min: %s\n', stage_name, toc(t_start) / 60, fileparts(out));
@@ -419,13 +428,23 @@ end
 
 function guard_statistics(S, adir)
 % the statistics in adir were made with the settings in their provenance
-% file: other settings stop the run (guard_outputs) before anything is
-% deleted, unless S.replace_outputs; the same settings are run again
+% file (written when a run starts, complete = false, and again when it
+% ends): other settings stop the run (guard_outputs) before anything is
+% deleted, unless S.replace_outputs; the same settings are run again. A run
+% that stopped before any result (e.g. on stage 1 outputs of other
+% settings) left only its settings and log: nothing to keep
 p = dir(fullfile(adir, 'Statistical analysis', 'provenance_stage*.mat'));
 if isempty(p), return; end
 w = load(fullfile(p(1).folder, p(1).name), 'provenance');
 if isfield(w.provenance, 'snapshot'), old = w.provenance.snapshot; else, old = statistics_snapshot(w.provenance.settings); end
-guard_outputs(S, adir, old, statistics_snapshot(S), ['Set S.analysis_name to write the new statistics ' ...
+where = adir;
+if isfield(w.provenance, 'complete') && ~w.provenance.complete
+    x = dir(fullfile(adir, '**', '*'));
+    x = x(~[x.isdir] & ~startsWith({x.name}, {'provenance_stage', 'state_contrasts_'}) & ~strcmp({x.name}, 'analysis_log.txt'));
+    if isempty(x), return; end                     % (the cached state contrasts are kept anyway)
+    where = sprintf('%s (statistics of a run that did not finish)', adir);
+end
+guard_outputs(S, where, old, statistics_snapshot(S), ['Set S.analysis_name to write the new statistics ' ...
     'next to them (Analysis_<analysis_name>, or Statistics/<run>_<analysis_name> without states).']);
 end
 
@@ -438,6 +457,13 @@ function check_states(S)
 % and the run stops
 run = bns_run_dir(S);
 prov = [];
+if isfile(fullfile(run, 'provenance_stage3.mat'))
+    prov = getfield(load(fullfile(run, 'provenance_stage3.mat'), 'provenance'), 'provenance');
+    if isfield(prov, 'complete') && ~prov.complete    % written when stage 3 starts, complete at its end
+        warning('run_statistics:states_unfinished', ['The states in %s are those of a run of stage 3 that did ' ...
+            'not finish: the bands and inverses it did not reach have no states, or those of the run before it'], run);
+    end
+end
 for b = 1:numel(S.bands)
     for iv = 1:numel(S.inv)
         tag = sprintf('%s_%s_%s', S.inv{iv}, S.bands(b).name, S.conn{S.co});

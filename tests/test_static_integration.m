@@ -280,7 +280,9 @@ end
 function test_stale_outputs_and_fresh_folders(tc)
 % stage 1 outputs made with other settings stop the statistics, also
 % without S.stop_on_error (not one failed family per matrix, which would
-% leave fewer families to adjust over); a recording whose
+% leave fewer families to adjust over), and that run, which stopped before
+% any result, does not stop the next one with the right settings (its
+% settings, stored when it started, guard no result); a recording whose
 % stage 1 failed after some bands were saved (no info.qc) is left out; each
 % run of the statistics starts from empty output folders (the cached state
 % contrasts kept), with a log of that run only
@@ -298,6 +300,10 @@ catch err
     verifyEqual(tc, err.identifier, 'run_full_pipeline:stage');
     verifyEqual(tc, err.cause{1}.identifier, 'stage1_outputs:settings');
 end
+x = dir(fullfile(out, '**', '*'));
+verifyEqual(tc, sort(string({x(~[x.isdir]).name})), ...    % only its settings and log
+    sort([string(sprintf('provenance_stage%d.mat', last_stage(S))), "analysis_log.txt"]));
+evalc(sprintf('run_full_pipeline(S, ''from'', %d);', last_stage(S)));
 % stale outputs of an earlier run under the same name
 stale = {fullfile(out, 'Statistical analysis', 'old_family', 'old_group_comparison.csv'), ...
     fullfile(out, 'NBS', 'old_tag', 'component_1.png'), ...

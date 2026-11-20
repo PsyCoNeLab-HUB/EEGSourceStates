@@ -211,6 +211,34 @@ changes width with the IAF (delta, 1 Hz to IAF − 6; beta1, IAF + 2 to
 against 7.2 at IAF 10): for those bands use the whole-recording
 matrices or fixed bands (the statistics warn).
 
+**Expected values without coupling, per band.** Independent 1/f signals
+(16 regions, 250 Hz, 300 s, four repetitions), through the pipeline's own
+band-pass filter and connectivity code with the defaults of a static-only
+run (windows of 6 cycles of the band centre, half overlapping; Brainstorm's
+filter): the mean over the 120 pairs of the window mean, and of the
+whole-recording value (`'full'`). Standard errors are below 0.0015. With
+the `'window'` filter transition (the default of a run with states) every
+value is within 0.02 of these.
+
+| Band (Hz) | Window (s) | T·B | PLV | ciPLV | wPLI | PLI | Whole recording, 300 s: PLV / ciPLV / wPLI / PLI |
+|---|---|---|---|---|---|---|---|
+| delta 1–4 | 2.4 | 7.2 | 0.29 | 0.19 | 0.39 | 0.24 | 0.028 / 0.018 / 0.039 / 0.023 |
+| theta 4–7 | 1.09 | 3.3 | 0.40 | 0.27 | 0.51 | 0.34 | 0.025 / 0.016 / 0.036 / 0.021 |
+| alpha 7–13 | 0.6 | 3.6 | 0.38 | 0.26 | 0.49 | 0.32 | 0.018 / 0.011 / 0.025 / 0.015 |
+| beta1 13–20 | 0.36 | 2.5 | 0.45 | 0.31 | 0.56 | 0.38 | 0.017 / 0.010 / 0.023 / 0.014 |
+| beta2 20–30 | 0.24 | 2.4 | 0.47 | 0.33 | 0.58 | 0.40 | 0.014 / 0.009 / 0.019 / 0.012 |
+| gamma 30–45 | 0.16 | 2.4 | 0.48 | 0.33 | 0.58 | 0.40 | 0.012 / 0.008 / 0.017 / 0.010 |
+
+These are the values the window mean takes when no two regions are
+coupled: real coupling adds to them, and they change with anything that
+changes the effective width of the band. In delta the 1/f slope gathers
+the power near the lower edge, so the band acts narrower than its 3 Hz
+(wPLI 0.39, where its T·B of 7.2 alone would give about 0.35); a sharp rhythm (an alpha
+peak) does the same, so a group with a stronger or sharper rhythm can
+have a higher window mean without more coupling. The window values do
+not depend on the duration of the recording; the whole-recording values
+fall about as 1/√duration (a 5-minute recording keeps a few hundredths).
+
 **Reliability is not validity.** A stable bias is reliable too: the
 window mean of a phase measure follows band power, which is stable within
 a recording, so its split-half reliability can be high without coupling,

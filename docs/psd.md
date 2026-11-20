@@ -205,7 +205,12 @@ alpha power for alpha power leaves nothing to interpret).
   maps): the same cortex maps in 3-D, one brain per band, to turn with the
   mouse in MATLAB (double-click the file, or `openfig`); the light follows
   the view. About 5 MB each;
-- `cluster_<level>_<n>.png`: each significant cluster's values, per group.
+- `cluster_<level>_<n>.png`: each significant cluster's values, per group
+  (a comparison), or against the score (a correlation set): the cluster's
+  mean and the score, both adjusted for the covariates its test used (the
+  `Covariates` column of the correlation table: those of the set, less the
+  measure's own and same-quantity ones and any left out as unusable), on
+  the set's subjects, so the partial r drawn is the one tested.
 
 **5. A region's signal against its sources' power** (`psd_region_check.m`,
 always with the regions). A region's signal is the sign-flipped mean of

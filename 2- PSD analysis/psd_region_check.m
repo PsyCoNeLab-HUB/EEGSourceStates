@@ -9,7 +9,9 @@ function C = psd_region_check(S, L, out)
 %   PSDs. In the signal, sources of opposite or shifted phase cancel; in
 %   the mean of the sources' power they do not, so the ratio of the two
 %   band powers is at most 1 with the 'mean' scout function (Cauchy-Schwarz)
-%   and is 1 when the region's sources are coherent. A region whose
+%   and is 1 when the region's sources are coherent; with another scout
+%   function (S.scout_function 'pca': unequal weights) it can exceed 1,
+%   which the log line says. A region whose
 %   group difference or correlation depends on which of the two is used
 %   holds sources that do not act together.
 %   One row per inverse x region x band (x comparison of S.comparisons):
@@ -110,10 +112,14 @@ for k = k_src
     reg = median(median(ratio, 1, 'omitnan'), 3, 'omitnan');
     [~, lo] = sort(reg(:));
     lo = lo(1:min(5, K));
+    bound = '';                                   % the bound ratio <= 1 holds for the mean only
+    if ~strcmpi(S.scout_function, 'mean')
+        bound = sprintf(' (scout function ''%s'': the ratio is not bounded by 1)', S.scout_function);
+    end
     fprintf(['Region power check (%s): band power of the region signal / mean of its sources'' power, ' ...
-        'median over recordings and regions: %s; lowest regions: %s\n'], Lk.inverse, ...
+        'median over recordings and regions: %s; lowest regions: %s%s\n'], Lk.inverse, ...
         strjoin(compose('%s %.2f', bands(:), med(:)), ', '), ...
-        strjoin(compose('%s %.2f', string(Lk.units(lo))', reg(lo)'), ', '));
+        strjoin(compose('%s %.2f', string(Lk.units(lo))', reg(lo)'), ', '), bound);
     if S.figures
         try
             check_figure(S, Lk, squeeze(median(ratio, 1, 'omitnan')), bands, fullfile(out, 'figures'));

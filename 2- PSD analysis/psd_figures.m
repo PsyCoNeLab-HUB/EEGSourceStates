@@ -90,7 +90,7 @@ for k = 1:numel(L)
         end
     end
     if isfield(stats, 'clusters') && height(stats.clusters)
-        cluster_figures(S, T, L(k), Gr, stats.clusters, fig_dir);
+        cluster_figures(S, T, L(k), Gr, stats.clusters, res, fig_dir);
     end
 end
 end
@@ -346,7 +346,7 @@ cmap = interp1(linspace(0, 1, size(k, 1)), k, linspace(0, 1, 256));
 end
 
 %% ===== clusters =====
-function cluster_figures(S, T, Lk, Gr, Cl, fig_dir)
+function cluster_figures(S, T, Lk, Gr, Cl, res, fig_dir)
 for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
     units = split(Cl.units(i), "; ");          % names may hold spaces (regions)
     in = ismember(lower(string(Lk.units)), lower(units));
@@ -372,45 +372,9 @@ for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
         eff = sprintf('mean g %.2f', Cl.mean_effect(i));
     else
         if isempty(T), close(fig); continue; end
-        [ok, row] = ismember(string(Lk.ids), string(T.(S.id_column)));
-        x = nan(numel(y), 1);
-        x(ok) = double(T.(char(Cl.scale(i)))(row(ok)));
-        % the set's subjects and covariates: a correlation set, or a
-        % covariate set (the subjects of its correlation set, its covariates)
-        cs = S.correlations(strcmp({S.correlations.name}, Cl.test(i)));
-        covs = {};
-        if ~isempty(cs)
-            covs = cs.covariates;
-        elseif isfield(S, 'covariate_sets') && ~isempty(S.covariate_sets)
-            k = find(strcmp({S.covariate_sets.name}, Cl.test(i)), 1);
-            if ~isempty(k)
-                cs = S.correlations(strcmp({S.correlations.name}, S.covariate_sets(k).correlations));
-                covs = S.covariate_sets(k).covariates;
-            end
-        end
-        if ~isempty(cs)
-            tested = false(numel(y), 1);
-            tested(ok) = select_subjects(T(row(ok), :), cs(1).subjects);
-            x(~tested) = NaN;
-        end
-        adj = '';
-        if ~isempty(covs)                         % partial, as tested: both residualised on the covariates
-            try
-                cat_cov = {};
-                if isfield(S, 'categorical_covariates'), cat_cov = cellstr(S.categorical_covariates); end
-                Zc = covariate_matrix(T(row(ok), :), covs, cat_cov);
-                Z = nan(numel(y), size(Zc, 2));
-                Z(ok, :) = Zc;
-                use = ~isnan(x) & ~isnan(y) & all(~isnan(Z), 2);
-                D = [ones(nnz(use), 1), Z(use, :)];
-                x(use) = x(use) - D * (D \ x(use));
-                y(use) = y(use) - D * (D \ y(use));
-                x(~use) = NaN;
-                adj = sprintf(' (adjusted for %s)', strjoin(cellstr(covs), ', '));
-            catch
-                adj = ' (not adjusted)';
-            end
-        end
+        % the score and the cluster's mean as their correlation was tested: the
+        % set's subjects, and the covariates the test used (its Covariates)
+        [x, y, adj] = psd_partial_values(S, T, Lk.ids, Cl.scale(i), y, Cl.test(i), tested_covariates(res, Cl(i, :)));
         scatter(ax, x, y, 26, [0.2 0.2 0.2], 'filled', 'MarkerFaceAlpha', 0.7);
         xlabel(ax, [char(Cl.scale(i)) adj], 'Interpreter', 'none');
         eff = sprintf('mean partial r %.2f', Cl.mean_effect(i));
@@ -424,6 +388,24 @@ for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
     box(ax, 'on');
     exportgraphics(fig, fullfile(fig_dir, sprintf('cluster_%s_%d.png', Lk.name, i)), 'Resolution', 150);
     close(fig);
+end
+end
+
+function c = tested_covariates(res, cl)
+% the covariates of the test behind cluster CL (one row of the cluster
+% table): the Covariates of its rows in the correlation table of its family,
+% set and scale; missing when not found
+c = string(missing);
+if isempty(res), return; end
+r = res(string({res.family}) == cl.family & string({res.measure}) == cl.measure & string({res.band}) == cl.band);
+for k = 1:numel(r)
+    X = r(k).C;
+    if isempty(X) || height(X) == 0 || ...
+            ~all(ismember({'Covariates', 'CorrelationSet', 'Scale', 'cluster'}, X.Properties.VariableNames))
+        continue
+    end
+    j = find(X.CorrelationSet == cl.test & X.Scale == cl.scale & X.cluster == cl.cluster, 1);
+    if ~isempty(j), c = string(X.Covariates(j)); return; end
 end
 end
 
