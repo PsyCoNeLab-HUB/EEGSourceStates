@@ -70,7 +70,7 @@ ftElec = get_ftElec(S.montages{1});
 co = S.co;
 R = cell(n, 1);
 nw = 0;
-if S.parallel && ~isempty(ver('parallel')) && n > 8, nw = S.max_workers; end
+if S.parallel && parallel_available() && n > 8, nw = S.max_workers; end
 if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, n)); end   % S.max_workers, not the default pool size
 parfor (s = 1:n, nw)
     R{s} = one_recording(files{s}, scouts{s}, data{s}, S, co, back, front, ftElec);

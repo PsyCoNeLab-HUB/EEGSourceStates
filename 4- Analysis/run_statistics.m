@@ -573,8 +573,11 @@ end
 
 function [summary, families] = with_states_checks(summary, families, checks)
 % the column states_checks: the checks of the states (states_checks) on the
-% rows of their families, "" on the others (state-free, windows, static)
+% rows of their families, "" on the others (state-free, windows, static);
+% not added when no family is a state family and no states were checked
+% (a static-only run: the column would always be empty)
 state_family = @(f) ~cellfun(@isempty, regexp(cellstr(f), '^(microfeatures|GT|sequence|language)_', 'once'));
+if checks.Count == 0 && (~height(summary) || ~any(state_family(summary.family))), return; end
 summary.states_checks = strings(height(summary), 1);
 for i = find(state_family(summary.family))'
     if isKey(checks, char(summary.tag(i))), summary.states_checks(i) = checks(char(summary.tag(i))); end

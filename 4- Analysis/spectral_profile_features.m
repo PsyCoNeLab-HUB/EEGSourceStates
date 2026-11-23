@@ -80,8 +80,8 @@ end                                                    % it is, as psd_spectra
 V.code = file_fingerprint(cellfun(@which, {'spectral_profile_features', 'individual_alpha_frequency', ...
     'get_eeg_data', 'get_eeg_montage', 'get_ftElec', 'restingIAF', 'resting_iaf_pieces', 'ft_freqanalysis', 'process_fooof'}, ...
     'UniformOutput', false));                          % process_fooof: specparam
-V.optimiser = 'fminsearch';                            % specparam's optimiser: fmincon with the Optimization Toolbox
-if exist('fmincon') == 2 && license('test', 'Optimization_Toolbox'), V.optimiser = 'fmincon'; end %#ok<EXIST> (the fits differ)
+V.optimiser = 'fminsearch';                            % specparam's optimiser: fmincon when it is on the path,
+if exist('fmincon') == 2, V.optimiser = 'fmincon'; end %#ok<EXIST> as ft_freqanalysis picks it (by exist; the fits differ)
 keys = cell(n, 1);
 todo = false(n, 1);
 for s = 1:n

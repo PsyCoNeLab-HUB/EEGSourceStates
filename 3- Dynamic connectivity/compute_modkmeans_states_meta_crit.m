@@ -299,9 +299,10 @@ for b = 1:numel(bands)
                 fprintf('Surrogate test: %d phase-randomised datasets, %d states, %d restarts\n', ...
                     S.null_test.n_surrogates, K, S.null_test.reps);
                 t0 = tic;
-                rng_before = rng;                    % it seeds each clustering: the generator restored after
+                rng_before = rng;                    % it seeds each clustering: the generator restored after,
+                restore = onCleanup(@() rng(rng_before));   % also when it stops with an error
                 null_test = state_null_test(S, method, cfg, K, X, subs, inv{iv}, bands{b});
-                rng(rng_before);
+                clear restore
                 fprintf('Surrogate test: %.0f s\n', toc(t0));
                 save_vars(null_cache, {'null_test', 'null_key'}, {null_test, null_key});
             end

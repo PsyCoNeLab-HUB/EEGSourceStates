@@ -23,7 +23,8 @@ root = fileparts(fileparts(mfilename('fullpath')));
 addpath(root, fullfile(root, 'simulation'));
 S = static_test_settings();
 S.conn = {'wpli'};
-base = fullfile(tempdir, 'static_ground_truth');
+h = hash_text(root);                                 % a folder per checkout (two copies of the code
+base = fullfile(tempdir, ['static_ground_truth_' h(1:8)]);   % do not share it)
 tc.TestData.base = base;
 tc.TestData.run = S.run_name;
 evalc(['tc.TestData.planted = run_static_simulation(fullfile(base, ''planted''), ' ...

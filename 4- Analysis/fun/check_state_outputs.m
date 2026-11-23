@@ -108,7 +108,10 @@ for i = 1:numel(files)
 end
 sel = struct('groups', {S.groups}, 'group_column', S.group_column, 'id_column', S.id_column, ...
     'id_regexp', S.id_regexp, 'NCs', S.NCs, 'co', S.co, 'state_conn', S.state_conn);
-key = hash_text([strjoin(stamp, '|') jsonencode(sel) jsonencode(st)]);
+% and the stage 1 key of these settings (without a recording: settings,
+% code, toolboxes), so that a stage 1 setting changed in the same MATLAB
+% session, without stage 1 run again, is checked again
+key = hash_text([char(strjoin(stamp, '|')) jsonencode(sel) jsonencode(st) settings_key(S, '', inv, band)]);
 if isKey(checked, key), return; end
 ws = warning('off', 'all');                          % (stage1_outputs' warnings: said when the states were made)
 c = onCleanup(@() warning(ws));

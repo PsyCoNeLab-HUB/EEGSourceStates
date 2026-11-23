@@ -5,7 +5,8 @@
 # ../Toolboxes, where setup_toolboxes looks for them. MathWorks' actions
 # need no licence for a public repository. On Linux, a Python with
 # OpenMEEG's package (OPENMEEG_PYTHON) lets test_anatomy compute the
-# leadfield of a new cap. A second job runs the Python tests of the
+# leadfield of a new cap and test_tangential_gain check the shipped gain
+# along the tangents. A second job runs the Python tests of the
 # leadfield route (tests/python).
 name: tests
 on:
@@ -48,7 +49,7 @@ jobs:
       - name: Visual C++ 2010 runtime (Windows; FieldTrip's MEX files need it)
         if: runner.os == 'Windows'
         run: choco install vcredist2010 -y --no-progress
-      - name: Python with OpenMEEG (Linux; the leadfield of a new cap, test_anatomy)
+      - name: Python with OpenMEEG (Linux; test_anatomy, test_tangential_gain)
         if: runner.os == 'Linux'
         id: python
         uses: actions/setup-python@v5

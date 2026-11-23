@@ -5,7 +5,8 @@ function [folder, truth] = static_test_recordings(S)
 %   EEGLAB, EDF and BrainVision formats in turn, with participants.tsv,
 %   simulated once per computer in a temporary folder, and again when the
 %   simulator's code or this file changes (simulation_key.txt). No real data.
-folder = fullfile(tempdir, 'static_test_recordings');
+h = hash_text(char(S.root));                         % a folder per checkout: two copies of the code
+folder = fullfile(tempdir, ['static_test_recordings_' h(1:8)]);   % (e.g. both pipelines) do not share it
 key = simulation_key(S);
 keyfile = fullfile(folder, 'simulation_key.txt');
 if ~isfile(fullfile(folder, 'truth.mat')) || ~isfile(keyfile) || ~strcmp(strtrim(fileread(keyfile)), key)

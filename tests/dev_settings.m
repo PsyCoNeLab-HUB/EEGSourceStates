@@ -25,7 +25,8 @@ S.core_duration = 300;
 S.montages      = {'ASA_10-05_343'};   % each recording's labels at the template positions
 
 %% Subject table and groups
-S.subs_info     = fullfile(tempdir, 'EEGSourceStates_test_recordings', 'subjects.csv');   % example_recordings
+h = hash_text(char(S.root));
+S.subs_info     = fullfile(tempdir, ['EEGSourceStates_test_recordings_' h(1:8)], 'subjects.csv');   % example_recordings
 S.id_column     = 'ID';
 S.group_column  = 'group';
 S.groups        = {'control', 'patient'};

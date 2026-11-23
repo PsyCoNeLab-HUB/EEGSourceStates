@@ -84,7 +84,7 @@ fprintf('Surrogate variability: %d recordings, %d to compute\n', n, nnz(todo));
 idx = find(todo);
 f_todo = files(idx);  sc_todo = scouts(idx);  c_todo = cached(idx);  k_todo = keys(idx);  s_todo = subs(idx);   % sliced
 nw = 0;
-if S.parallel && ~isempty(ver('parallel')) && numel(idx) > 8, nw = S.max_workers; end
+if S.parallel && parallel_available() && numel(idx) > 8, nw = S.max_workers; end
 if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, numel(idx))); end   % S.max_workers, not the default pool size
 parfor (i = 1:numel(idx), nw)
     save_cache(c_todo{i}, one_recording(f_todo{i}, sc_todo{i}, S, co, ns, seed, recording_substream(s_todo{i})), k_todo{i});

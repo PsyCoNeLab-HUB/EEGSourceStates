@@ -527,6 +527,19 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   cut into more or shorter pieces (boundaries, removed stretches) has
   shorter durations with the same dynamics: `state_pieces.csv` gives the
   pieces per recording, with a warning when the groups differ.
+- **State features from windows keep the window bias.** The states are
+  clusters of short windows, so every feature computed from the windows'
+  matrices (each recording's mean matrix in a state and its graph metrics,
+  the language and network strengths of the states) carries the bias of
+  the window mean for phase measures (wPLI, ciPLV, PLV, PLI): positive
+  without coupling and following band power (`docs/static_mode.md`, "Which
+  matrix for phase measures"). The static analyses avoid it with the
+  whole-recording matrices (the default), the state features cannot: a
+  group difference in such a feature may be one in band power. Read it
+  with the band power of stage 2, given as a covariate if needed, and with
+  the whole-recording results. Coverage, duration, occurrence and the
+  sequence features count labels rather than matrix values (the labels
+  still come from the same windows).
 - **State maps are not validated.** The simulations recover which state
   each window is in (84–92% of the windows), not what the states look
   like: the recovered maps resembled the planted networks weakly, no
@@ -549,7 +562,8 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   it.
 - **Signed measures.** AEC and dwPLI can be negative. The graph and
   language features of the states use the positive part of each matrix
-  (the language features are not computed for dwPLI); the static
+  (for dwPLI stage 3 saves the language features, but stage 4 neither
+  tests nor reports them: their positive part is noise around 0); the static
   families use it for AEC, with a warning when more than 5% of the edges
   are negative in the median recording (`static_analysis:negative_edges`:
   that part grows with the noise of the estimate), but dwPLI's signed
@@ -646,7 +660,8 @@ simulated stand-ins with the same names, channels and sampling rate
 otherwise: no private data are needed. A test whose reference toolbox
 (PALM, PERMUTOOLS, ROInets, ...) is not installed is skipped, not failed;
 `docs/validation.md` says where to put them. The leadfield of a new cap
-(`test_anatomy`: minutes and about 7 GB of memory) is computed only when
+(`test_anatomy`: minutes and about 7 GB of memory) and the check of the
+shipped tangential gain (`test_tangential_gain`) are computed only when
 the environment variable `OPENMEEG_PYTHON` names a Python with OpenMEEG's
 package.
 

@@ -23,7 +23,8 @@ orientations, as in Brainstorm and MNE-Python: the 343-electrode cap's
 leadfield is shipped along the normals, so its gain along two tangents of
 each source is shipped too (`ftLeadfield_ASA_10-05_343_tangential.mat`,
 single precision; with the normal gain it gives the three orientations of
-a new BEM computation to 3e-8). Before 1.4.0 the depth weights came from
+a new BEM computation to 3e-8; `test_tangential_gain` computes eight
+sources again with OpenMEEG, when `OPENMEEG_PYTHON` is set). Before 1.4.0 the depth weights came from
 the gain along the normal alone (on the 61-channel cap they correlated
 0.88 with Brainstorm's, and each source's scale was 0.44 to 1.34 times
 Brainstorm's).
@@ -50,7 +51,18 @@ split-half reliability, the duration checks and the comparison of runs on
 synthetic data with known answers; `test_sequence_features` the sequence
 features of the states against a Python reference, eeg_microstates and mstsa, on
 planted structure and under the null (below, "Sequence features"); `tests/python` the checks of the
-leadfield tool.
+leadfield tool. `test_guards` and `test_state_guards` make the situation
+each stop and warning is there for and check that it is raised: a
+subject table as a tab-separated file with decimal commas, numbers read
+as missing values; a stage-1 output without its summary computed again,
+eLORETA's convergence read from FieldTrip and a warning when it had not
+converged; the PSD analysis with little data in its segments, a share of
+data used or of poor fits that differs between the groups, a fit range
+above the sampling rate allows; negative amplitude-correlation edges; a
+toolbox without a licence; states or static matrices made from other
+stage-1 outputs, which stop the statistics; groups with unequal numbers
+of windows; an unreadable stage-3 cache computed again; the language
+networks left out with dwPLI.
 
 The static-only mode has its own tests, on simulated recordings only
 (`tests/static_test_settings.m`, `tests/static_test_recordings.m`):
@@ -203,9 +215,9 @@ modules they name);
 Toolbox; `test_anatomy/test_make_anatomy_template` without Brainstorm's
 ICBM152 template, `test_anatomy/test_leadfield_of_a_changed_head` when
 OpenMEEG's programs are installed (the other route is then taken),
-`test_anatomy/test_leadfield_of_a_new_cap` unless the environment
-variable `OPENMEEG_PYTHON` names a Python with OpenMEEG's package
-(minutes and about 7 GB of memory);
+`test_anatomy/test_leadfield_of_a_new_cap` and `test_tangential_gain`
+unless the environment variable `OPENMEEG_PYTHON` names a Python with
+OpenMEEG's package (minutes and about 7 GB of memory for the first);
 `test_static_stage1/test_lcmv_kappa` when FieldTrip's own limit would
 keep the same components; `test_stage3/test_energy_entropy` without the
 optional NMF toolbox; and
@@ -228,12 +240,14 @@ repository's zip unpacked there), or put its folder on the MATLAB path:
 | `rand_index` (C. McComb) | `ClusteringPD-main`, or any folder on the path | `test_reference_statistics`: the adjusted Rand index of `k_stability` | github.com/cmccomb/rand_index (the copy checked came with ClusteringPD, Yassine et al.) |
 | statsmodels, wildboottest 0.3.2 (Python) | a virtual environment `<Toolboxes>/python-references` (`python3 -m venv python-references`, then `python-references/bin/pip install wildboottest==0.3.2 statsmodels`), else `python3` with them | `test_reference_statistics`: the HC3 t, the wild bootstrap | PyPI |
 
-Four other tests need files that a fresh install may lack:
-- `test_anatomy/test_leadfield_of_a_new_cap` needs a Python with
+Five other tests need files that a fresh install may lack:
+- `test_anatomy/test_leadfield_of_a_new_cap` and `test_tangential_gain`
+  need a Python with
   OpenMEEG's package (`pip install openmeeg numpy scipy`) named by the
   environment variable `OPENMEEG_PYTHON` (e.g.
   `setenv('OPENMEEG_PYTHON', '/path/to/python')` before `runtests`);
-  computing the leadfield takes minutes and about 7 GB of memory.
+  the new cap's leadfield takes minutes and about 7 GB of memory, the
+  eight sources of the tangential gain about a minute.
 - `test_anatomy/test_make_anatomy_template` needs Brainstorm's ICBM152
   anatomy template (`brainstorm3/defaults/anatomy/ICBM152`). Brainstorm's
   zip (neuroimage.usc.edu/brainstorm) has it; its git repository, which

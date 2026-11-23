@@ -22,7 +22,7 @@ mem = available_memory();
 by_memory = inf;
 if ~isnan(mem), by_memory = max(1, floor(0.7 * mem / per_worker)); end
 n_workers = min([nK, max_workers, by_memory]);
-if parallel && method.parallel && n_workers > 1 && ~isempty(ver('parallel'))
+if parallel && method.parallel && n_workers > 1 && parallel_available()
     pool = gcp('nocreate');
     if isempty(pool)
         pool = parpool('Processes', n_workers);       % one worker per number of states

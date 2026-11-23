@@ -21,7 +21,8 @@ function [folder, names, files] = example_recordings(S)
 %   patient, gender as sex, age to 0.01 year).
 names = {'sub-1448', 'sub-1971', 'sub-1989', 'sub-1999', 'sub-1824', 'sub-1983', 'sub-1990', 'sub-1998'};
 files = strcat(names, '_task-Rest_eeg_ready.set');
-tmp = fullfile(tempdir, 'EEGSourceStates_test_recordings');
+h = hash_text(char(S.root));                         % a folder per checkout (dev_settings, S.subs_info)
+tmp = fullfile(tempdir, ['EEGSourceStates_test_recordings_' h(1:8)]);
 if ~isfolder(tmp), mkdir(tmp); end
 write_subject_table(fullfile(tmp, 'subjects.csv'), names);
 persistent said

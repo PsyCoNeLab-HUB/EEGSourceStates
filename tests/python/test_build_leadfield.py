@@ -88,9 +88,8 @@ def test_vertices_as_brainstorm_writes_them():
 
 
 if __name__ == "__main__":
-    test_position_checks_are_errors()
-    test_distance_to_the_surface_not_its_vertices()
-    test_check_electrodes_by_label_or_position()
-    test_loc_read_column_wise()
-    test_vertices_as_brainstorm_writes_them()
-    print("5 tests passed")
+    # every test_* function of this file, found by name (a new test needs no list)
+    tests = [f for name, f in sorted(globals().items()) if name.startswith("test_") and callable(f)]
+    for t in tests:
+        t()
+    print(f"{len(tests)} tests passed")

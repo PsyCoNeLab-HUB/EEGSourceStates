@@ -27,7 +27,11 @@ function M = psd_measures(f, P, fit, o, iaf, iaf_opt)
 %   fit_r2             R^2 of the specparam model
 %   n_peaks            its number of peaks; peaks_at_limit true when it
 %              has the most specparam allows (fit.max_peaks, 3): further
-%              peaks were then left in the aperiodic fit
+%              peaks were then left in the aperiodic fit. A lower bound:
+%              specparam (Brainstorm's process_fooof) drops peaks at the
+%              edges or too close to another after its search, so a fit
+%              whose search reached the limit can end with fewer peaks and
+%              is not flagged
 %   alpha_frequency    the centre of the specparam peak with the largest
 %              Gaussian height (psd_specparam) inside
 %              iaf_opt.search (7-13 Hz); NaN without one. The centre of

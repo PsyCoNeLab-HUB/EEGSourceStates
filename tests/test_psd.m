@@ -4,7 +4,8 @@ function tests = test_psd
 %   - psd_welch against signals of known power (a sine, white noise) and
 %     pwelch;
 %   - psd_specparam and psd_measures against spectra of known exponent,
-%     offset and alpha peak; bands anchored on the IAF;
+%     offset and alpha peak; a peak narrower than two frequency bins is
+%     fitted no narrower; bands anchored on the IAF;
 %   - cluster_perm_test: a planted cluster found, none under the null, the
 %     signs apart, columns not tested left out; the same clusters, sums
 %     and p as FieldTrip's own clusterstat (the installed FieldTrip's
@@ -125,6 +126,23 @@ M1 = psd_measures(f, P, fit, o, 9.5, S.iaf);
 verifyEqual(tc, M1.edges(end, :), [7.5 11.5]);
 in = f >= 7.5 & f <= 11.5;
 verifyEqual(tc, 10 .^ M1.absolute(2, end), trapz(f(in), P(2, in)), 'RelTol', 1e-12);
+end
+
+function test_peak_width_floor_of_two_bins(tc)
+% a peak is at least two frequency bins wide (2 SD): on 0.5-Hz bins (2-s
+% segments) an alpha peak of SD 0.3 Hz on a 1/f spectrum is fitted with an
+% SD of at least 0.5 Hz, not near 0.3 Hz as Brainstorm's own lower limit
+% (0.5 Hz wide, SD 0.25) allows. The constrained fit (fmincon) keeps the
+% peak, at least that wide; the unconstrained one (fminsearch) drops a peak
+% fitted beyond the limits
+f = 1:0.5:45;
+P = 10 .^ (2 - 1.5 * log10(f) + 0.6 * exp(-(f - 10) .^ 2 / (2 * 0.3 ^ 2)));
+fit = psd_specparam(f, P, [2 40]);
+pk = fit.peaks{1};
+verifyGreaterThanOrEqual(tc, pk(:, 3), 0.5 - 1e-6);
+if strcmp(fit.optimisation, 'fmincon')
+    verifySize(tc, pk(abs(pk(:, 1) - 10) < 0.5, :), [1 3]);   % the alpha peak, kept
+end
 end
 
 function test_periodic_lines_and_rising_spectra(tc)

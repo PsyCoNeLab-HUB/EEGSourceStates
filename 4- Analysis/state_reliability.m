@@ -31,7 +31,7 @@ end
 co = S.co;
 centre = cell(numel(files), 1);  conn = cell(numel(files), 1);  window_s = nan(numel(files), 1);
 nw = 0;
-if S.parallel && ~isempty(ver('parallel')) && numel(files) > 8, nw = S.max_workers; end
+if S.parallel && parallel_available() && numel(files) > 8, nw = S.max_workers; end
 if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, numel(files))); end   % S.max_workers, not the default pool size
 parfor (s = 1:numel(files), nw)
     w = load(files{s}, 'cmats', 'info');

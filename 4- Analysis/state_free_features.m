@@ -42,7 +42,7 @@ function [G, C] = state_free_features(S, inv, band, tag)
 n = numel(files);
 R = cell(n, 1);
 nw = 0;
-if S.parallel && ~isempty(ver('parallel')) && n > 8, nw = S.max_workers; end
+if S.parallel && parallel_available() && n > 8, nw = S.max_workers; end
 if nw > 0 && isempty(gcp('nocreate')), parpool('Processes', min(nw, n)); end   % S.max_workers, not the default pool size
 co = S.co;
 parfor (s = 1:n, nw)
