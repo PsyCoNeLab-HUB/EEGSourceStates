@@ -94,9 +94,11 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - AEC windows of 6 s every 0.5 s: O'Neill et al. 2017.
 - Individual alpha frequency: Corcoran et al. 2018; IRASA, Wen & Liu
   2016; specparam, Donoghue et al. 2020.
-- Data rank (`connectivity.signal_rank`): the rule of MNE-Python,
-  Gramfort et al. 2013; the rounding of files of integers, a uniform noise
-  of variance q²/12 (Widrow & Kollár 2008).
+- Data rank (`connectivity.signal_rank`, `connectivity.channel_rank`): the rule of MNE-Python,
+  Gramfort et al. 2013 (channels of different steps: whitened by the
+  rounding noise's covariance, as MNE-Python's `compute_whitener`); the
+  rounding of files of integers, a uniform noise of variance q²/12
+  (Widrow & Kollár 2008).
 - Discontinuous EDF+ and BDF+ files (EDF+D, BDF+D: stage 1 stops on
   them): the header field of Kemp & Olivan 2003.
 

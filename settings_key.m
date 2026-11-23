@@ -246,9 +246,11 @@ if isfield(S, 'conn') && ismember('dwpli', cellstr(S.conn))
     end
 end
 % the rank that decides the symmetric orthogonalisation (connectivity.
-% signal_rank, MNE-Python's rule): part of the key of runs with it
+% signal_rank, MNE-Python's rule for 32-bit floats, bounded by the data
+% rank, which does not count each channel's rounding: channel_rank): part
+% of the key of runs with it
 if isfield(S, 'conn') && any(ismember({'aec_symorth', 'plv_symorth'}, cellstr(S.conn)))
-    V.rank_rule = 'mne_float32';
+    V.rank_rule = 'mne_float32+channel_rounding';
 end
 if isfield(S, 'iaf')                               % bands anchored on the IAF: its settings too
     for b = 1:numel(S.bands)

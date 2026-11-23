@@ -243,7 +243,8 @@ the same command redoes only what is missing. Up to date means made by
 the same code and settings from the same files (the content of every
 input file is hashed, the leadfield and the specparam optimiser
 included; not the sidecars and copies next to a recording that no reader
-reads: `.json`, `.tsv`, `.bak`, `.orig`, `.old`, `.tmp`, `~`), with every output asked for (the region time series of
+reads: `.json`, `.tsv`, `.bak`, `.orig`, `.old`, `.tmp`, `~`; BIDS sidecars
+are not read: the rate, labels, units and events are the file's own), with every output asked for (the region time series of
 `S.save_scouts` too); outputs of an earlier version of the code are
 recomputed. Outputs made with other settings are never replaced
 silently: stage 1 stops (another configuration of stage 1 needs its own
@@ -287,9 +288,11 @@ row per recording, with:
   counted, nor that of files of integers);
 - `quantisation_step`: for files of integers (EDF, BDF, BrainVision
   INT_16, or such a file converted to floats without further processing),
-  the step of their values in µV; its rounding is a noise in every
+  the step of their values in µV (the largest of the channels; the log
+  gives the range when they differ); its rounding is a noise in every
   channel, which would otherwise count as signal in a recording cleaned
-  and then saved as EDF;
+  and then saved as EDF; each channel's rounding is measured against its
+  own step;
 - `measures_nan`: measures that could not be computed for that recording;
 - `eloreta_iterations`, `eloreta_reldef`: eLORETA's iterations and the
   last relative change of its weights (about 3e-6 after FieldTrip's 21

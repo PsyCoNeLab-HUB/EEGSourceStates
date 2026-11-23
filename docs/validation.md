@@ -400,7 +400,15 @@ null dataset.
   the limit); as 24-bit BDF: the rank of the float file with either rule
   (`test_stage1/test_quantisation_step`,
   `test_static_estimators/test_signal_rank_of_integer_files`,
-  `test_static_stage1/test_data_rank`). The symmetric orthogonalisation
+  `test_static_stage1/test_data_rank`). Channels of different steps (an
+  auxiliary channel of a wider range labelled as EEG) are counted each
+  against its own step (`connectivity.channel_rank`): the covariance is
+  whitened by the rounding noise's covariance after the average
+  reference, P diag(q²/12) P, and its eigenvalues above 2 are counted (one
+  step for all: the rule above exactly). Rank 40 on 64 channels, one of
+  them on a 30 times larger step: 40, as many as MATLAB's generalised
+  eigenvalues `eig(A, B)` above 2; the largest step for every channel
+  counts fewer (`test_static_estimators/test_channel_rank_of_channels_of_different_steps`). The symmetric orthogonalisation
   counts the regions' rank with MNE's rule, at most the data rank; LCMV's
   `lcmv_kappa = 'rank'` is the data rank. A rank below `S.min_channels` gives a
   warning. Reused outputs keep the rank stored with them (before version

@@ -98,9 +98,38 @@ if wmne_depth(S, ftLeadfield)                       % wMNE's depth weights: each
             if ~isequal(lower(L3.label(:)), lower(ftLeadfield.label(:)))
                 error('get_ftHeadmodel_and_ftLeadfield:labels', '%s: its channels differ from %s''s', file_free, file_leadfield);
             end
+            % the same forward model as the normal file (which eLORETA and
+            % LCMV use): an earlier normal file is reused while its labels
+            % and positions fit (cap_leadfield_file), the free one may be
+            % computed now, with another OpenMEEG or head model
+            gap = free_normal_gap(L3.leadfield, ftLeadfield.leadfield, A.cortex);
+            if gap > 1e-5
+                error('get_ftHeadmodel_and_ftLeadfield:free_gain', ['%s and %s are not the same forward ' ...
+                    'model: the three-orientation gain projected on the cortex normals differs from the normal ' ...
+                    'gain by %.2g of its largest value (another OpenMEEG version or head model?). Move both ' ...
+                    'away to compute them again'], file_free, file_leadfield, gap);
+            end
             ftLeadfield.leadfield_free = L3.leadfield;
     end
 end
+end
+
+function gap = free_normal_gap(G3, G1, cortex_file)
+% the largest difference between the three-orientation gain projected on
+% the unit normals and the normal gain, over the largest normal gain (both
+% stored as single: about 1e-7 for the same forward model)
+C = load(cortex_file, 'VertNormals');
+n = C.VertNormals ./ vecnorm(C.VertNormals, 2, 2);
+Gn = double(cell2mat(G1(:)'));
+if numel(G3) ~= size(Gn, 2) || size(n, 1) ~= size(Gn, 2)
+    gap = Inf;
+    return
+end
+P = zeros(size(Gn));
+for i = 1:numel(G3)
+    P(:, i) = double(G3{i}) * n(i, :)';
+end
+gap = max(abs(P - Gn), [], 'all') / max(abs(Gn), [], 'all');
 end
 
 function tf = wmne_depth(S, L)

@@ -355,6 +355,50 @@ verifyEmpty(tc, strfind(printed, 'Computing the leadfield'));
 verifyEqual(tc, cell2mat(L2.leadfield), cell2mat(L.leadfield));
 end
 
+function test_free_cap_file_is_the_same_forward_model(tc)
+% wMNE with a cap given as a file takes each source's gain in three
+% orientations from the cap's free-orientation file, eLORETA and LCMV the
+% normal-orientation file (an earlier one is reused while its labels and
+% positions fit): the two must be one forward model. Files of 21 ASA
+% positions made from the shipped ASA leadfield (its normal gain and its
+% three-orientation gain) pass; a free file of another forward model
+% (its gain changed by 1%) stops with get_ftHeadmodel_and_ftLeadfield:free_gain
+S = tc.TestData.S;
+S.orientation = 'normal';  S.inv = {'eloreta', 'wmne'};
+S.results = fullfile(tc.TestData.tmp, 'free_cap');
+in = fullfile(S.root, '1- EEG source connectivity', 'inputs');
+names = {'Fp1', 'Fpz', 'Fp2', 'F7', 'F3', 'Fz', 'F4', 'F8', 'T7', 'C3', 'Cz', 'C4', 'T8', ...
+    'P7', 'P3', 'Pz', 'P4', 'P8', 'O1', 'Oz', 'O2'};
+ch = load(fullfile(in, 'channel_ASA_10-05_343_bs.mat'), 'Channel');
+[found, at] = ismember(lower(names), lower({ch.Channel.Name}));
+assertTrue(tc, all(found));
+cap = fullfile(tc.TestData.tmp, 'cap21_free.csv');
+fid = fopen(cap, 'w');
+fprintf(fid, 'label,x,y,z\n');
+elec_pos = zeros(numel(names), 3);
+for i = 1:numel(names)
+    elec_pos(i, :) = ch.Channel(at(i)).Loc(:, 1)';
+    fprintf(fid, '%s,%.17g,%.17g,%.17g\n', names{i}, elec_pos(i, :));
+end
+fclose(fid);
+[~, R] = get_ftHeadmodel_and_ftLeadfield('ASA_10-05_343', 'Desikan_Killiany_68', S);
+[~, rows] = ismember(lower(names), lower(R.label));
+labels = names(:);  src_pos = R.pos;
+G_normal = single(cell2mat(cellfun(@(g) g(rows, :), R.leadfield, 'UniformOutput', false)));
+G_free = single(cell2mat(cellfun(@(g) g(rows, :), R.leadfield_free, 'UniformOutput', false)));
+file_n = cap_leadfield_file(cap, false, S);
+file_f = cap_leadfield_file(cap, true, S);
+mkdir(fileparts(file_n));
+save(file_n, 'G_normal', 'labels', 'src_pos', 'elec_pos');
+save(file_f, 'G_free', 'labels', 'src_pos', 'elec_pos');
+[~, L] = get_ftHeadmodel_and_ftLeadfield(cap, 'Desikan_Killiany_68', S);
+verifyEqual(tc, cell2mat(L.leadfield_free), double(G_free));
+G_free = G_free * 1.01;
+save(file_f, 'G_free', 'labels', 'src_pos', 'elec_pos');
+verifyError(tc, @() get_ftHeadmodel_and_ftLeadfield(cap, 'Desikan_Killiany_68', S), ...
+    'get_ftHeadmodel_and_ftLeadfield:free_gain');
+end
+
 %% make_anatomy with Brainstorm's ICBM152 template: the shipped head
 function test_make_anatomy_template(tc)
 S = tc.TestData.S;

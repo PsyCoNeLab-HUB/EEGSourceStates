@@ -198,8 +198,8 @@ for m = 1:numel(S.montages)
                 % outputs without the data rank (equivalent code): the
                 % recording is read once more for it, and it is kept with them
                 try
-                    [X, ~, ~, ~, eeg] = channels_used(fullfile(data_path, sub), get_ftElec(montage), S);
-                    qc.data_rank = data_rank(X, eeg.info.quantisation_noise);
+                    [X, ~, ~, ~, ~, ~, ~, noise] = channels_used(fullfile(data_path, sub), get_ftElec(montage), S);
+                    qc.data_rank = data_rank(X, noise);
                     warn_rank(sub_name, qc.data_rank, size(X, 1), S.min_channels);
                     files = arrayfun(@(i, b) out(S.inv{i}, S.bands(b).name), I(:), B(:), 'UniformOutput', false);
                     for f = [files(isfile(files)); {iaf_file}]'
@@ -226,7 +226,7 @@ for m = 1:numel(S.montages)
         end
 
         %% load the EEG data, keep the montage's channels, without the flat ones
-        [X, labels, idx, rep, eeg, flat_labels, sd] = channels_used(fullfile(data_path, sub), ftElec, S);
+        [X, labels, idx, rep, eeg, flat_labels, sd, noise] = channels_used(fullfile(data_path, sub), ftElec, S);
         % sd_ratio, the largest channel SD over the median, flags a channel
         % much noisier than the rest
         qc.flat_channels = strjoin(string(flat_labels), ' ');
@@ -243,20 +243,9 @@ for m = 1:numel(S.montages)
                 sub, numel(labels), montage, S.min_channels, strjoin(eeg.label, ', '), ...
                 fullfile(S.toolboxes, 'brainstorm3', 'defaults', 'eeg', 'ICBM152'));
         end
-        % labels of another cap system (BioSemi A1..H32, EGI E1..E256,
-        % numbered channels) left out in larger number than the channels
-        % matched: the matches are coincidences (a BioSemi 256-channel cap
-        % has F1-F10, C1-C6, A1 and A2 at other places than their 10-20
-        % namesakes), and the positions would be wrong
-        other = rep.left_out(~cellfun(@isempty, regexpi(cellstr(rep.left_out), ...
-            '^(eeg)?[\s_-]*([a-h]\d{1,2}|e\d{1,3}|ch[\s_-]*\d{1,3}|\d{1,3})$', 'once')));
-        if isempty(S.channel_subset) && numel(other) > numel(labels)
-            error('run_pipeline:cap_labels', ['%s: %d of its channels have labels of another cap system (%s, ...) ' ...
-                'and only %d match montage %s by name (%s), probably by coincidence: their positions would be ' ...
-                'wrong. Set S.montages to the cap''s own channel file (docs/settings.md, Caps), or S.channel_subset ' ...
-                'to the matched channels if they are right'], sub, numel(other), strjoin(other(1:min(4, end)), ', '), ...
-                numel(labels), montage, strjoin(labels(1:min(8, end)), ', '));
-        end
+        % labels of another cap system matched by coincidence: a stop
+        % (check_cap_labels, the same rule in stages 2 and 4)
+        check_cap_labels(sub, rep.left_out, labels, montage, S, 'run_pipeline:cap_labels');
         % outside what the pipeline was validated on (60-61 cleaned channels,
         % no channel far noisier than the others): a warning
         if numel(labels) < 32
@@ -267,11 +256,15 @@ for m = 1:numel(S.montages)
             warning('run_pipeline:noisy_channel', ['%s: the noisiest channel has %.0f times the median channel SD: ' ...
                 'is the recording cleaned (bad channels removed or interpolated)?'], sub_name, qc.sd_ratio);
         end
-        qc.data_rank = data_rank(X, eeg.info.quantisation_noise);
+        qc.data_rank = data_rank(X, noise);
         qc.quantisation_step = eeg.info.quantisation_step;
         if isfinite(qc.quantisation_step)
-            fprintf(['%s: values on a step of %.3g µV (%s): their rounding is not counted in the data rank ' ...
-                '(%d)\n'], sub_name, qc.quantisation_step, eeg.info.quantisation_source, qc.data_rank);
+            steps = sprintf('%.3g', qc.quantisation_step);
+            if eeg.info.quantisation_step_min < qc.quantisation_step * (1 - 1e-6)   % channels of different steps
+                steps = sprintf('%.3g to %.3g', eeg.info.quantisation_step_min, qc.quantisation_step);
+            end
+            fprintf(['%s: values on a step of %s µV (%s): their rounding is not counted in the data rank ' ...
+                '(%d)\n'], sub_name, steps, eeg.info.quantisation_source, qc.data_rank);
         end
         warn_rank(sub_name, qc.data_rank, numel(labels), S.min_channels);
         [ftElec, ftLeadfield] = keep_channels(ftElec, ftLeadfield, idx);
@@ -513,7 +506,7 @@ end
 
 
 %%% ========== CHANNELS ========== %%%
-function [X, labels, idx, rep, eeg, flat_labels, sd] = channels_used(file, ftElec, S)
+function [X, labels, idx, rep, eeg, flat_labels, sd, noise] = channels_used(file, ftElec, S)
 % the recording's channels of the montage (get_eeg_data, get_eeg_montage);
 % flat channels (zero variance: a disconnected electrode, or the
 % reference) are left out when S.drop_flat_channels, so that they distort
@@ -522,14 +515,16 @@ function [X, labels, idx, rep, eeg, flat_labels, sd] = channels_used(file, ftEle
 % reference over the other channels is still consistent for data and
 % leadfield, but the reference site is lost as a sensor (docs/settings.md,
 % drop_flat_channels). flat_labels: the flat channels; sd: the SD of every
-% matched channel
+% matched channel; noise: the rounding noise of each channel of X
+% (get_eeg_data, eeg.rounding_noise)
 eeg = get_eeg_data(file, S, ftElec.label);
-[X, labels, idx, rep] = get_eeg_montage(eeg.data, eeg.label, ftElec.label, S.channel_subset);
+[X, labels, idx, rep, rows] = get_eeg_montage(eeg.data, eeg.label, ftElec.label, S.channel_subset);
+noise = eeg.rounding_noise(rows);
 sd = std(double(X), 0, 2);
 flat = sd <= 1e-6 * median(sd);
 flat_labels = labels(flat);
 if any(flat) && S.drop_flat_channels
-    X = X(~flat, :);  labels = labels(~flat);  idx = idx(~flat);
+    X = X(~flat, :);  labels = labels(~flat);  idx = idx(~flat);  noise = noise(~flat);
 end
 end
 
@@ -543,10 +538,11 @@ function r = data_rank(X, noise)
 % (and each pair of bridged channels) lowers it by one. Files of integers
 % (EDF, BDF, BrainVision INT_16, or such a file converted to floats
 % without further processing) round each value to a step, far above that
-% limit: noise is the variance of that rounding (get_eeg_data,
-% eeg.info.quantisation_noise), which does not count either, so that a
-% file cleaned and then saved as EDF keeps the rank of its cleaned data
-r = connectivity.signal_rank(X - mean(X, 1), noise);
+% limit: noise is the variance of that rounding in each channel
+% (get_eeg_data, eeg.rounding_noise; connectivity.channel_rank), which
+% does not count either, so that a file cleaned and then saved as EDF
+% keeps the rank of its cleaned data
+r = connectivity.channel_rank(X, noise);
 end
 
 function warn_rank(sub_name, r, n, min_channels)

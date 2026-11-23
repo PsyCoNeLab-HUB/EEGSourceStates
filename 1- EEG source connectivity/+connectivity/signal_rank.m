@@ -4,6 +4,13 @@ function r = signal_rank(X, noise)
 %   r = connectivity.signal_rank(X, noise): nor a rounding noise of
 %   variance noise in each signal (that of files of integers:
 %   get_eeg_data, eeg.info.quantisation_noise; 0 = none)
+%   r = connectivity.signal_rank(X, N), N the nSignals x nSignals
+%   covariance of the rounding noise (signals of different steps:
+%   connectivity.channel_rank): the generalised eigenvalues of the
+%   signals' covariance against N (the eigenvalues after whitening by N
+%   within its range, as MNE-Python's compute_whitener whitens) above 2
+%   are counted, and the count is bounded by the 32-bit float rule below.
+%   For N = noise * I this is the rule of a single variance exactly.
 %   The singular values of the centred signals above n * eps('single')
 %   times the largest, n the number of signals: the tolerance of
 %   MNE-Python's estimate_rank with tol = 'float32' (mne/rank.py,
@@ -32,10 +39,24 @@ function r = signal_rank(X, noise)
 %   largest) could count the rounding of recordings saved as 32-bit floats
 %   after cleaning as one more signal (tests/test_static_estimators.m,
 %   test_signal_rank_rule).
-if nargin < 2 || isempty(noise) || ~isfinite(noise), noise = 0; end
+if nargin < 2 || isempty(noise) || (isscalar(noise) && ~isfinite(noise)), noise = 0; end
 X = double(X);
 n = size(X, 1);
 Xc = X - mean(X, 2);
-e = eig(Xc * Xc' / max(1, size(Xc, 2)), 'vector');
-r = nnz(e > max((n * double(eps('single'))) ^ 2 * max(e), 2 * noise));
+C = Xc * Xc' / max(1, size(Xc, 2));
+e = eig(C, 'vector');
+tol = (n * double(eps('single'))) ^ 2 * max(e);
+if isscalar(noise)
+    r = nnz(e > max(tol, 2 * noise));
+    return
+end
+if ~isequal(size(noise), [n n]) || any(~isfinite(noise(:)))
+    error('signal_rank:noise', 'The noise covariance must be finite and %d x %d', n, n);
+end
+N = (double(noise) + double(noise)') / 2;
+[U, L] = eig(N, 'vector');
+in = L > max(L) * n * eps;                     % N's range (the average reference: one dimension less)
+W = U(:, in) ./ sqrt(L(in))';                  % whitening within it
+ew = eig(W' * C * W, 'vector');
+r = min(nnz(e > tol), nnz(ew > 2));
 end

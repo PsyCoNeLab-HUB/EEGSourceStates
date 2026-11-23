@@ -194,10 +194,12 @@ if ~isempty(back)
 end
 % the channels, read and referenced as stage 1 reads them
 eeg = get_eeg_data(data_file, S, ftElec.label);
-[X, labels] = get_eeg_montage(eeg.data, eeg.label, ftElec.label, S.channel_subset);
+[X, labels, ~, rep] = get_eeg_montage(eeg.data, eeg.label, ftElec.label, S.channel_subset);
 sd = std(double(X), 0, 2);
 flat = sd <= 1e-6 * median(sd);
 if any(flat) && S.drop_flat_channels, X = X(~flat, :);  labels = labels(~flat); end
+[~, stem] = fileparts(data_file);
+check_cap_labels(stem, rep.left_out, labels, S.montages{1}, S, 'window_measures:cap_labels');   % as stage 1
 X = double(X) - mean(double(X), 1);
 if ~isequal(eeg.segments, Sc.segments)
     error('window_measures:recording', '%s: the recording''s pieces differ from the saved region time series', data_file);

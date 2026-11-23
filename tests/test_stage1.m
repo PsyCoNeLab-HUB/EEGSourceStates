@@ -434,6 +434,58 @@ verifyEqual(tc, E.info.n_boundaries, 1);
 verifyLessThan(tc, abs(E.segments(1, 2) - 10.5 * fs), 2);
 end
 
+function test_bids_sidecars_are_not_read(tc)
+% a recording named as in BIDS (sub-*) with a sidecar <stem>.json that
+% gives another rate and an _events.tsv without the file's marker:
+% get_eeg_data reads the file's own rate and events ('readbids', 'no'), as
+% the input key assumes (settings_key leaves sidecars out of it);
+% FieldTrip's default ('ifmakessense') takes the sidecars
+S = tc.TestData.S;  S.core_duration = 30;  S.srate = [];  fs = tc.TestData.fs;
+hdr = ft_read_header(tc.TestData.set);
+dat = ft_read_data(tc.TestData.set);
+d = fullfile(tc.TestData.tmp, 'bids', 'sub-01', 'eeg');
+mkdir(d);
+vhdr = fullfile(d, 'sub-01_task-rest_eeg.vhdr');
+evt = struct('type', 'Bad Interval', 'value', 'Bad Min-Max', 'sample', 10 * fs + 1, 'duration', fs / 2, 'offset', 0);
+ft_write_data(vhdr, dat(:, 1:fs * 30), 'header', hdr, 'dataformat', 'brainvision_eeg', 'event', evt);
+fileWrite(fullfile(d, 'sub-01_task-rest_eeg.json'), sprintf('{"SamplingFrequency": %d, "TaskName": "rest"}', fs / 2));
+fileWrite(fullfile(d, 'sub-01_task-rest_events.tsv'), sprintf('onset\tduration\ttrial_type\n1.0\t0\tstimulus\n'));
+verifyEqual(tc, ft_read_header(vhdr).Fs, fs / 2);                 % FieldTrip's default: the sidecar's rate
+E = get_eeg_data(vhdr, S);
+verifyEqual(tc, E.srate, fs);
+verifyEqual(tc, E.info.srate_file, fs);
+verifyEqual(tc, E.info.bad_s, 0.5, 'AbsTol', 1e-9);                % the file's own marker
+verifyEqual(tc, E.onset_s(:)', [0, 10.5], 'AbsTol', 1e-9);
+end
+
+function test_cap_labels_of_another_system_stop(tc)
+% 20 channels with 10-20 names and 41 with labels of another cap system
+% (BioSemi D1..D32, H1..H9): the 20 matches are taken as coincidences and
+% the recording stops (check_cap_labels, run_pipeline:cap_labels), unless
+% S.channel_subset names the channels to use
+S = tc.TestData.S;  S.core_duration = 20;  S.stop_on_error = true;
+EEG = load(tc.TestData.set, '-mat');
+other = [compose('D%d', 1:32), compose('H%d', 1:9)];
+for k = 21:numel(EEG.chanlocs), EEG.chanlocs(k).labels = other{k - 20}; end
+d = fullfile(tc.TestData.tmp, 'biosemi_labels');
+mkdir(d);
+save(fullfile(d, 'biosemi_labels.set'), '-struct', 'EEG', '-mat');
+S.results = fullfile(tc.TestData.tmp, 'results_biosemi');
+try
+    evalc('run_pipeline(''biosemi_labels.set'', d, fullfile(S.results, ''Connectivity''), S)');
+    verifyFail(tc, 'no error');
+catch err
+    verifyEqual(tc, err.identifier, 'run_pipeline:cap_labels');
+    verifySubstring(tc, err.message, 'D1, D2, D3, D4');
+end
+matched = {EEG.chanlocs(1:20).labels};
+verifyError(tc, @() check_cap_labels('x', other, matched, 'EEGLAB_61', S, 'any:id'), 'any:id');
+S.channel_subset = matched;
+check_cap_labels('x', other, matched, 'EEGLAB_61', S, 'any:id');     % the channels named: no stop
+S.channel_subset = {};
+check_cap_labels('x', other(1:20), matched, 'EEGLAB_61', S, 'any:id');   % not more than the matches: no stop
+end
+
 %% Montage
 function test_channels_matched_by_label(tc)
 % file channels in another order, EDF-style names, old 10-20 names, an extra

@@ -13,6 +13,11 @@ function eeg = get_eeg_data(file, S, montage_labels)
 %   - any format FieldTrip reads (ft_read_header / ft_read_data /
 %     ft_read_event): EEGLAB .set (data inside or in a .fdt), EDF/BDF,
 %     BrainVision, FIF, EGI .mff (a folder), ...; continuous or epoched;
+%     the file itself only: BIDS sidecars (<stem>.json, _channels.tsv,
+%     _events.tsv) are not read ('readbids', 'no'), so the rate, labels,
+%     units and events are the file's own, and a changed sidecar can
+%     neither change the outputs nor be missed by their key (settings_key
+%     leaves sidecars out of a recording's fingerprint);
 %   - the data are in microvolts: channels whose unit is V, mV or nV are
 %     converted (FIF files are in V). The unit is FieldTrip's hdr.chanunit;
 %     for BrainVision the unit of each channel in the .vhdr (FieldTrip
@@ -64,7 +69,8 @@ function eeg = get_eeg_data(file, S, montage_labels)
 %                 non-finite (nan_channels), the units of the EEG channels
 %                 (unit) and the factors that made them µV (unit_scale),
 %                 the step on which the values of the EEG channels sit
-%                 (quantisation_step, µV, the largest; NaN when none),
+%                 (quantisation_step, µV, the largest, and
+%                 quantisation_step_min, the smallest; NaN when none),
 %                 where it was found (quantisation_source: 'header' for
 %                 EDF, BDF and BrainVision files of integers, 'values' for
 %                 a file of integers converted to floats without further
@@ -73,12 +79,16 @@ function eeg = get_eeg_data(file, S, montage_labels)
 %                 step^2 / 12, times S.resample / the file's rate when
 %                 resampled to a lower rate; 0 when none), which
 %                 run_pipeline's data rank does not count as signal
+%   eeg.rounding_noise  nChannels x 1: that variance for each channel, from
+%                 its own step (µV^2; 0 for a channel without a step), for
+%                 the data rank of channels of different steps
+%                 (connectivity.channel_rank)
 
 if nargin < 3, montage_labels = {}; end
 if ~isfield(S, 'bad_events'), S.bad_events = {'bad*'}; end
 fmt = ft_filetype(file);
 discontinuous_edf(file);
-hdr = ft_read_header(file);
+hdr = ft_read_header(file, 'readbids', 'no');            % the file's own header, not its BIDS sidecars
 fs0 = hdr.Fs;
 if ~isempty(S.srate) && abs(fs0 - S.srate) > 1e-6
     error('get_eeg_data:srate', '%s: sampling rate %g Hz, settings say %g Hz (set S.srate = [] to accept any rate)', ...
@@ -127,7 +137,7 @@ in_core = tf >= t0 - 1e-9 & tf < t1 - 1e-9;
 % events without duration; spans of bad events with a duration removed
 cuts = (1:nt - 1)' * ns;                                  % last sample of each epoch
 try
-    ev = ft_read_event(file, 'header', hdr);
+    ev = ft_read_event(file, 'header', hdr, 'readbids', 'no');   % the file's own events, not _events.tsv
 catch err
     ev = [];
     if ~isempty(S.boundary_events) || ~isempty(S.bad_events)
@@ -260,12 +270,20 @@ if isfinite(q)
 end
 q_noise = 0;
 if isfinite(q), q_noise = q ^ 2 / 12 * min(1, fs / fs0); end
+q_min = min([step(use); NaN], [], 'omitnan');
+% each channel's own rounding noise: channels of different steps (an
+% auxiliary channel of a wider range labelled as EEG) are counted each
+% with its own (connectivity.channel_rank)
+eeg.rounding_noise = zeros(numel(label), 1);
+has = isfinite(step);
+eeg.rounding_noise(has) = step(has) .^ 2 / 12 * min(1, fs / fs0);
 eeg.info = struct('file', [name ext], 'format', fmt, 'srate_file', fs0, 'srate', fs, ...
     'duration_file_s', n / fs0, 'analysed_s', size(eeg.data, 2) / fs, 'n_pieces', numel(pieces), ...
     'n_boundaries', nb_boundaries, 'n_epochs', nt, 'nan_s', nan_s, 'flat_s', flat_s, 'bad_s', bad_s, ...
     'n_bad_events', n_bad_events, 'nan_channels', {nan_channels}, ...
     'unit', strjoin(unique(unit(use)), ' '), 'unit_scale', unique(scale(use))', ...
-    'quantisation_step', q, 'quantisation_source', q_source, 'quantisation_noise', q_noise);
+    'quantisation_step', q, 'quantisation_step_min', q_min, 'quantisation_source', q_source, ...
+    'quantisation_noise', q_noise);
 end
 
 function q = header_step(fmt, hdr)

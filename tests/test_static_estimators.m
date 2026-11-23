@@ -228,6 +228,43 @@ verifyEqual(tc, connectivity.signal_rank(X, noise), 40);            % data witho
 verifyEqual(tc, connectivity.signal_rank(Xq, 0), 64);               % no noise given: MNE's rule alone
 end
 
+function test_channel_rank_of_channels_of_different_steps(tc)
+% the rank data of test_signal_rank_of_integer_files with one channel of a
+% 30 times wider range, saved on a 30 times larger step (an auxiliary
+% channel labelled as EEG): its step taken for every channel puts real
+% dimensions of the data under twice its noise; each channel's own step
+% (get_eeg_data, eeg.rounding_noise; connectivity.channel_rank) keeps rank
+% 40. The count equals that of MATLAB's generalised eigenvalues (eig(A, B))
+% of the covariance against the noise covariance, in the space the
+% average reference leaves; one step for every channel gives the rule of
+% a single noise variance exactly
+rs = RandStream('mrg32k3a', 'Seed', 12);
+[Q, ~] = qr(randn(rs, 64));
+X = Q(:, 1:40) * diag(sqrt(logspace(2, 0, 40))) * randn(rs, 40, 20000);
+step = 0.1 * ones(64, 1);  step(64) = 3;
+Xq = round(X ./ step) .* step;
+noise = step .^ 2 / 12;
+verifyEqual(tc, connectivity.channel_rank(Xq, noise), 40);
+verifyLessThan(tc, connectivity.signal_rank(Xq - mean(Xq, 1), max(noise)), 40);   % the largest step for all
+Y = Xq - mean(Xq, 1);  Yc = Y - mean(Y, 2);
+C = Yc * Yc' / size(Yc, 2);
+P = eye(64) - ones(64) / 64;
+B = null(ones(1, 64));                                    % the space the average reference leaves
+g = eig(B' * C * B, B' * P * diag(noise) * P * B);
+verifyEqual(tc, connectivity.channel_rank(Xq, noise), nnz(g > 2));
+verifyEqual(tc, connectivity.signal_rank(Y, P * diag(noise) * P), nnz(g > 2));
+% one step for all: the single-variance rule, also given per channel
+Xs = round(X / 0.1) * 0.1;
+verifyEqual(tc, connectivity.channel_rank(Xs, repmat(0.1 ^ 2 / 12, 64, 1)), ...
+    connectivity.signal_rank(Xs - mean(Xs, 1), 0.1 ^ 2 / 12));
+verifyEqual(tc, connectivity.channel_rank(Xs, repmat(0.1 ^ 2 / 12, 64, 1)), 40);
+verifyEqual(tc, connectivity.signal_rank(Xs - mean(Xs, 1), (0.1 ^ 2 / 12) * eye(64)), 40);
+% a channel without a step among channels with one: given the smallest step's noise
+Xm = Xq;  Xm(64, :) = X(64, :);  nm = noise;  nm(64) = 0;
+verifyEqual(tc, connectivity.channel_rank(Xm, nm), 40);
+verifyEqual(tc, connectivity.channel_rank(X, zeros(64, 1)), connectivity.signal_rank(X - mean(X, 1)));
+end
+
 function test_symmetric_orthogonalisation_data_rank(tc)
 % the regions' rank is at most the data rank of the channels (max_rank,
 % run_pipeline's data_rank, opts.data_rank): 5 regions of full rank but a

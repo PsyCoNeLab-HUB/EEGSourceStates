@@ -172,11 +172,12 @@ function r = measure(file, sub, S, todo)
 o = S.psd;
 ftElec = get_ftElec(S.montages{1});
 eeg = get_eeg_data(file, S, ftElec.label);
-[X, labels, idx] = get_eeg_montage(eeg.data, eeg.label, ftElec.label, S.channel_subset);
+[X, labels, idx, rep, rows] = get_eeg_montage(eeg.data, eeg.label, ftElec.label, S.channel_subset);
+noise = eeg.rounding_noise(rows);                    % each channel's rounding (connectivity.channel_rank)
 sd = std(double(X), 0, 2);
 flat = sd <= 1e-6 * median(sd);
 if any(flat) && S.drop_flat_channels                 % as stage 1 (run_pipeline, channels_used)
-    X = X(~flat, :);  labels = labels(~flat);  idx = idx(~flat);
+    X = X(~flat, :);  labels = labels(~flat);  idx = idx(~flat);  noise = noise(~flat);
 end
 if numel(labels) < S.min_channels
     error('psd_spectra:channels', ['%d channels match the cap %s (S.min_channels = %d). Labels that are ' ...
@@ -184,6 +185,7 @@ if numel(labels) < S.min_channels
         '(docs/settings.md, Caps)'], numel(labels), S.montages{1}, S.min_channels, ...
         fullfile(S.toolboxes, 'brainstorm3', 'defaults', 'eeg', 'ICBM152'));
 end
+check_cap_labels(sub, rep.left_out, labels, S.montages{1}, S, 'psd_spectra:cap_labels');   % as stage 1
 X = X - mean(X, 1);                                  % average reference, as stage 1
 fs = eeg.srate;
 if o.freq_range(2) >= fs / 2
@@ -211,7 +213,7 @@ end
 if todo(2)                                           % the regions: an error leaves the channels' spectra
     try
         S_inv = S;                                   % LCMV's kappa 'rank': the data rank, as stage 1's
-        S_inv.data_rank = connectivity.signal_rank(X, eeg.info.quantisation_noise);
+        S_inv.data_rank = connectivity.channel_rank(X, noise);
         [src, roi_labels, A, filt, vert, spread] = psd_source_signals(X, idx, fs, sub, S_inv);
         [Cx, fc] = psd_cross_spectra(X, fs, eeg.segments, o.segment, o.overlap, wide);
         keep_vertex = o.vertex_maps && ~S.anatomy_individual;

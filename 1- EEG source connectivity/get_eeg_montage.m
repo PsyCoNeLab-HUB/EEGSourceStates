@@ -1,4 +1,4 @@
-function [eeg, labels, idx_montage, report] = get_eeg_montage(eeg, eeg_labels, montage_labels, channel_subset)
+function [eeg, labels, idx_montage, report, rows] = get_eeg_montage(eeg, eeg_labels, montage_labels, channel_subset)
 %GET_EEG_MONTAGE Keep the channels of the recording that the montage knows, in the montage's order.
 %   [eeg, labels, idx_montage, report] = get_eeg_montage(eeg, eeg_labels, montage_labels, channel_subset)
 %   eeg             nChannels x nSamples, rows labelled by eeg_labels (from the file)
@@ -9,6 +9,8 @@ function [eeg, labels, idx_montage, report] = get_eeg_montage(eeg, eeg_labels, m
 %   labels          their montage labels; idx_montage their rows in the montage
 %   report          channels of the file left out, channels of the subset
 %                   missing, reference suffixes of the matched labels
+%   rows            the rows of the input eeg kept, in that order (eeg out =
+%                   eeg in (rows, :))
 %   Labels are matched, ignoring case, spaces, an
 %   'EEG' prefix and a '-REF'/'-LE'/'-AR'/'-M1' suffix (EDF style), with the
 %   old 10-20 names T3/T4/T5/T6 accepted for T7/T8/P7/P8 when the montage only
@@ -39,7 +41,8 @@ else
 end
 idx_montage = find(found);
 labels = montage_labels(idx_montage);
-eeg = eeg(loc(idx_montage), :);
+rows = loc(idx_montage);
+eeg = eeg(rows, :);
 report.left_out = eeg_labels(~ismember(1:numel(eeg_labels), loc(idx_montage)));
 suf = regexp(lower(strtrim(cellstr(eeg_labels(loc(idx_montage))))), ...
     ['[\s_-]+(' ref_suffixes ')$'], 'tokens', 'once');
