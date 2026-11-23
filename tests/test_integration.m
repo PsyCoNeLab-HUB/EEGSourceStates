@@ -171,8 +171,8 @@ verifyTrue(tc, ismember("all", Wr.group) && numel(unique(Wr.region)) > 1);
 verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Analysis', 'Network visualization', 'eloreta_beta1_wpli', ...
     'state_region_power_eloreta_beta1_wpli.png')));
 verifyTrue(tc, all(ismember("sequence_" + string(S.label_sets), M.family)));   % Markov and information features
-Gs = readtable(fullfile(out, 'eloreta_beta1_wpli', 'sequence_raw_group_comparison.csv'), 'TextType', 'string');
-verifyFalse(tc, any(Gs.Parameter == "NonStationarity"));             % computed, not tested
+Gs = readtable(fullfile(out, 'eloreta_beta1_wpli', ['sequence_' S.label_sets{1} '_group_comparison.csv']), 'TextType', 'string');
+verifyFalse(tc, any(Gs.Parameter == "NonStationarity"));             % not tested (raw labels: computed, descriptive)
 st = startsWith(M.family, ["microfeatures_", "GT_", "sequence_", "language_"]);   % the families of the states:
 verifyTrue(tc, any(st) && all(startsWith(M.states_checks(st), ["passed", "failed: "])));   % stage 3's checks
 verifyTrue(tc, all(ismissing(M.states_checks(~st)) | M.states_checks(~st) == ""));
