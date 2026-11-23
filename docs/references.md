@@ -144,7 +144,10 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Network-based statistic: Zalesky et al. 2010.
 - False discovery rate: Benjamini & Hochberg 1995; over families of
   tests: Benjamini & Bogomolov 2014.
-- Hedges' g: Hedges 1981.
+- Hedges' g: Hedges 1981; its bias-corrected and accelerated (BCa)
+  bootstrap interval: Efron 1987; DiCiccio & Efron 1996 (the formulas of
+  MATLAB's `bootci`), the acceleration over groups resampled separately,
+  Davison & Hinkley 1997.
 - Correlations, a studentised permutation test: DiCiccio & Romano 2017;
   the HC3 standard error: MacKinnon & White 1985; Long & Ervin 2000; the
   wild bootstrap: Davidson & Flachaire 2008; MacKinnon 2013; Roodman et
@@ -196,10 +199,13 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Custo A, Van De Ville D, Wells WM, Tomescu MI, Brunet D, Michel CM (2017). Electroencephalographic resting-state networks: source localization of microstates. *Brain Connect* 7:671–682. <https://doi.org/10.1089/brain.2016.0476>
 - Damaraju E, Allen EA, Belger A, Ford JM, McEwen S, Mathalon DH, et al. (2014). Dynamic functional connectivity analysis reveals transient states of dysconnectivity in schizophrenia. *NeuroImage Clin* 5:298–308. <https://doi.org/10.1016/j.nicl.2014.07.003>
 - Davidson R, Flachaire E (2008). The wild bootstrap, tamed at last. *J Econom* 146:162–169. <https://doi.org/10.1016/j.jeconom.2008.08.003>
+- Davison AC, Hinkley DV (1997). *Bootstrap Methods and their Application*. Cambridge University Press, Cambridge. <https://doi.org/10.1017/CBO9780511802843>
 - Desikan RS, Ségonne F, Fischl B, Quinn BT, Dickerson BC, Blacker D, et al. (2006). An automated labeling system for subdividing the human cerebral cortex on MRI scans into gyral based regions of interest. *NeuroImage* 31:968–980. <https://doi.org/10.1016/j.neuroimage.2006.01.021>
+- DiCiccio TJ, Efron B (1996). Bootstrap confidence intervals. *Stat Sci* 11:189–228. <https://doi.org/10.1214/ss/1032280214>
 - DiCiccio CJ, Romano JP (2017). Robust permutation tests for correlation and regression coefficients. *J Am Stat Assoc* 112:1211–1220. <https://doi.org/10.1080/01621459.2016.1202117>
 - Donoghue T, Haller M, Peterson EJ, Varma P, Sebastian P, Gao R, et al. (2020). Parameterizing neural power spectra into periodic and aperiodic components. *Nat Neurosci* 23:1655–1665. <https://doi.org/10.1038/s41593-020-00744-x>
 - Duprez J, Tabbal J, Hassan M, Modolo J, Kabbara A, Mheich A, et al. (2022). Spatio-temporal dynamics of large-scale electrophysiological networks during cognitive action control in healthy controls and Parkinson's disease patients. *NeuroImage* 258:119331. <https://doi.org/10.1016/j.neuroimage.2022.119331>
+- Efron B (1987). Better bootstrap confidence intervals. *J Am Stat Assoc* 82:171–185. <https://doi.org/10.1080/01621459.1987.10478410>
 - Efron B, Tibshirani RJ (1994). *An Introduction to the Bootstrap*. Chapman and Hall/CRC. <https://doi.org/10.1201/9780429246593>
 - Farahibozorg SR, Henson RN, Hauk O (2018). Adaptive cortical parcellations for source reconstructed EEG/MEG connectomes. *NeuroImage* 169:23–45. <https://doi.org/10.1016/j.neuroimage.2017.09.009>
 - Finn ES, Shen X, Scheinost D, Rosenberg MD, Huang J, Chun MM, et al. (2015). Functional connectome fingerprinting: identifying individuals using patterns of brain connectivity. *Nat Neurosci* 18:1664–1671. <https://doi.org/10.1038/nn.4135>

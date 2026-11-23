@@ -45,8 +45,11 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 %   Welch-Satterthwaite or Aspin-Welch degrees of freedom), p_unc, p_maxT
 %   (FWER across the K columns: the largest |z| of each permutation),
 %   g, g_ci_low, g_ci_high: the effect size of the difference tested, on
-%   the subjects of the test, with a percentile bootstrap CI (n_boot
-%   resamples within each group). Without covariates Hedges' g of the
+%   the subjects of the test, with a bias-corrected and accelerated (BCa)
+%   bootstrap CI (n_boot resamples within each group; bca_interval, as
+%   MATLAB's bootci, the acceleration from the jackknife over the
+%   subjects; in groups of 10-30 the percentile CI covered 90-95%, BCa
+%   93-96%: docs/validation.md). Without covariates Hedges' g of the
 %   values (hedges_g). With covariates the adjusted difference b1 over the
 %   pooled within-group SD of the raw values, times Hedges' exact J on
 %   nA + nB - 2 degrees of freedom: the effect size of the What Works
@@ -159,20 +162,23 @@ t = t(:);  df = df(:);
 end
 
 function [g, lo, hi] = hedges_g_boot(a, b, nboot, seed)
-% Hedges' g of b - a (hedges_g) and its percentile bootstrap CI
+% Hedges' g of b - a (hedges_g) and its BCa bootstrap CI (bca_interval):
+% subjects resampled within each group; the acceleration from the
+% jackknife, each subject of either group left out in turn, within its
+% group (strata)
 g = hg(a, b);
 lo = NaN;  hi = NaN;
-if nboot > 0
+if nboot > 0 && isfinite(g)
     rs = RandStream('mrg32k3a', 'Seed', seed);
     gb = zeros(nboot, 1);
     for i = 1:nboot
         gb(i) = hg(a(randi(rs, numel(a), numel(a), 1)), b(randi(rs, numel(b), numel(b), 1)));
     end
-    gb = gb(isfinite(gb));
-    if ~isempty(gb)
-        q = prctile(gb, [2.5, 97.5]);
-        lo = q(1);  hi = q(2);
-    end
+    na = numel(a);  nb = numel(b);
+    gj = zeros(na + nb, 1);
+    for i = 1:na, gj(i) = hg(a([1:i - 1, i + 1:na]), b); end
+    for i = 1:nb, gj(na + i) = hg(a, b([1:i - 1, i + 1:nb])); end
+    [lo, hi] = bca_interval(g, gb, gj, 0.05, [ones(na, 1); 2 * ones(nb, 1)]);
 end
 end
 
@@ -181,9 +187,11 @@ g = hedges_g(b, a);                           % b - a: the effect of the group i
 end
 
 function [g, lo, hi] = adjusted_g_boot(y, X1, b, nboot, seed)
-% the adjusted g (adjusted_g) and its percentile bootstrap CI: subjects
-% resampled within each group, in the order of hedges_g_boot (the same
-% resamples as the raw g's), the model refitted on each resample
+% the adjusted g (adjusted_g) and its BCa bootstrap CI (bca_interval):
+% subjects resampled within each group, in the order of hedges_g_boot (the
+% same resamples as the raw g's), the model refitted on each resample and
+% on each subject left out (the jackknife of the acceleration, within its
+% group)
 g = adjusted_g(y, X1, b);
 lo = NaN;  hi = NaN;
 if nboot > 0 && ~isnan(g)
@@ -194,10 +202,14 @@ if nboot > 0 && ~isnan(g)
         k = [ia(randi(rs, numel(ia), numel(ia), 1)); ib(randi(rs, numel(ib), numel(ib), 1))];
         gb(i) = adjusted_g(y(k), X1(k, :), b(k));
     end
-    gb = gb(isfinite(gb));
-    if numel(gb) >= nboot / 2
-        q = prctile(gb, [2.5, 97.5]);
-        lo = q(1);  hi = q(2);
+    if nnz(isfinite(gb)) >= nboot / 2
+        n = numel(y);
+        gj = nan(n, 1);
+        for i = 1:n
+            k = [1:i - 1, i + 1:n];
+            gj(i) = adjusted_g(y(k), X1(k, :), b(k));
+        end
+        [lo, hi] = bca_interval(g, gb, gj, 0.05, double(b(:)));
     end
 end
 end

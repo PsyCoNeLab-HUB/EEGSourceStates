@@ -599,27 +599,54 @@ SD of the raw values, times Hedges' exact J on nA + nB − 2 degrees of
 freedom, as the What Works Clearinghouse handbook defines the effect size
 of an ANCOVA (version 5.0, 2022, appendix E: the covariate-adjusted
 difference, the unadjusted SD, Hedges' small-sample factor), with a
-percentile bootstrap CI (2,000 resamples within each group, the model
-refitted on each); `g_unadjusted` is the raw g with its CI. Both are on
+bias-corrected and accelerated (BCa) bootstrap CI (2,000 resamples
+within each group, the model refitted on each; the acceleration from the
+jackknife, each subject left out in turn, within its group:
+`bca_interval`, the formulas of MATLAB's `bootci`, Efron 1987; DiCiccio &
+Efron 1996; Davison & Hinkley 1997); `g_unadjusted` is the raw g with
+its CI. Both are on
 the scale of the raw values; over the residual SD instead, g grows
 without bound as the covariates explain more of the feature (1.08 for a
 difference the covariate mostly explained, in a test). Without
 covariates both are Hedges' g. Checks: `g` equals `hedges_g`
-times `fitlm`'s b1 over the raw difference of the means (1e-10).
-Simulation (age as covariate, uniform over 30 years, group B 5 years
-older on average, age raising the feature by 0.05 SD per year, 1,000
-datasets, 1,000 resamples each; the target is δ over the within-group SD
-of the raw values, 1.09):
+times `fitlm`'s b1 over the raw difference of the means (1e-10);
+`bca_interval` equals `bootci`'s BCa interval on the same resamples
+(1e-12) and, with the groups as strata, uses the exact acceleration of a
+difference of means. Simulation (age as covariate, uniform over 30
+years, group B 5 years older on average, age raising the feature by
+0.05 SD per year, 1,000 datasets, 1,000 resamples each; the target is δ
+over the within-group SD of the raw values, 1.09):
 
-| Groups | true δ (target) | adjusted g, mean (SD) | 95% CI covers the target | raw g, mean |
-|---|---|---|---|---|
-| 20 + 20 | 0.5 (0.459) | 0.464 (0.316) | 0.932 | 0.684 |
-| 10 + 30 | 0.8 (0.734) | 0.742 (0.374) | 0.923 | 0.963 |
-| 30 + 30 | 0 (0) | 0.006 (0.257) | 0.941 | 0.232 |
+| Groups | true δ (target) | adjusted g, mean (SD) | 95% CI covers the target | CI width, mean | raw g, mean |
+|---|---|---|---|---|---|
+| 20 + 20 | 0.5 (0.459) | 0.464 (0.316) | 0.951 | 1.27 | 0.684 |
+| 10 + 30 | 0.8 (0.734) | 0.742 (0.374) | 0.942 | 1.46 | 0.963 |
+| 30 + 30 | 0 (0) | 0.006 (0.257) | 0.956 | 0.99 | 0.232 |
 
 The raw g mixes the group difference with the age difference between the
-groups; the adjusted g does not. The percentile CI covers slightly less
-than 95% in groups of 10–30 (`tools/validation/adjusted_g_coverage.m`).
+groups; the adjusted g does not. The percentile CI that the pipeline gave
+before version 1.4.0 covered 0.932, 0.923 and 0.941 on the same
+resamples (`tools/validation/adjusted_g_coverage.m`).
+
+Without covariates, three 95% intervals of Hedges' g on the same
+resamples (`tools/validation/g_interval_coverage.m`; 2,000 datasets per
+case, 2,000 resamples; Monte Carlo SE of a coverage 0.005); the
+noncentral t interval is exact for normal values with equal variances
+(`tools/validation/nct_g_interval.m`, a reference only):
+
+| Groups | δ (target) | values | percentile | BCa (the pipeline) | noncentral t | CI width, mean: percentile, BCa, noncentral t |
+|---|---|---|---|---|---|---|
+| 20 + 20 | 0.5 | normal | 0.928 | 0.950 | 0.947 | 1.29, 1.28, 1.24 |
+| 10 + 30 | 0.8 | normal | 0.919 | 0.940 | 0.953 | 1.47, 1.46, 1.46 |
+| 30 + 30 | 0 | normal | 0.946 | 0.958 | 0.954 | 1.03, 1.03, 1.00 |
+| 10 + 30 | 0.5 (0.382) | normal, the group of 10 twice as variable | 0.903 | 0.934 | 0.849 | 2.02, 2.01, 1.43 |
+| 20 + 20 | 0.5 | skewed (χ² with 4 df) | 0.920 | 0.942 | 0.941 | 1.29, 1.28, 1.24 |
+
+The percentile interval covered less than 95% in small or unequal groups
+(0.90–0.93); BCa came closest to 95% in every case (0.934–0.958). The
+noncentral t interval assumes equal variances: with the smaller group
+twice as variable it was too narrow and covered 0.849. It also has no
+form with covariates, so the pipeline gives BCa with and without them.
 
 ### Multiple testing: the max-statistic family test
 

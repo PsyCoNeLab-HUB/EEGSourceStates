@@ -8,8 +8,8 @@ function adjusted_g_coverage(n_sim, n_boot)
 %   of docs/validation.md, with the current
 %   perm_ancova_maxT of this repository (its g with covariates: the
 %   adjusted difference over the pooled within-group SD of the raw values,
-%   times Hedges' J, with a percentile bootstrap CI; g_unadjusted: Hedges'
-%   g of the raw values).
+%   times Hedges' J, with a BCa bootstrap CI, bca_interval; g_unadjusted:
+%   Hedges' g of the raw values).
 %   Data: age as covariate, uniform over 30 years (20-50) plus 5 years in
 %   group B, raising the feature by 0.05 per year; a group difference
 %   delta; within-group SD 1. Three cases: 20 + 20 with delta 0.5, 10 + 30

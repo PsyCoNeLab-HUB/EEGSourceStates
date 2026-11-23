@@ -21,7 +21,7 @@ Needs MATLAB with the Statistics and Machine Learning Toolbox;
 (FieldTrip for the channel neighbours). The external references are
 optional arguments: PALM for `palm_comparison`, PERMUTOOLS for check A of
 `family_maxT_checks`; without them those parts are skipped with a note.
-`correlation_test_table` and `adjusted_g_coverage` use `parfor` on a
+`correlation_test_table`, `adjusted_g_coverage`, `g_interval_coverage` and `nbs_null` use `parfor` on a
 parallel pool that is already open (`parpool`); they never open one, and
 without one (or without the Parallel Computing Toolbox) they run serially,
 with the same results.
@@ -33,6 +33,7 @@ with the same results.
 | `correlation_test_check.m` | the same section: the permutations of r against the studentised slope at n = 40, with and without a heteroscedastic feature and a covariate (no table) | 2,000 datasets per case, 499 permutations | under 1 min |
 | `r_permutation_test_alternative.m` | the column "r, permutations" of that table: the permutation test of r, an alternative the pipeline does not use (called by the two scripts above) | | |
 | `adjusted_g_coverage.m` | "Effect size with covariates": the table | 1,000 datasets per case, 1,000 bootstrap resamples | about 1 min |
+| `g_interval_coverage.m` | "Effect size with covariates": the coverage of the percentile, BCa and noncentral t intervals of Hedges' g without covariates | 2,000 datasets per case, 2,000 bootstrap resamples | about 3 min |
 | `family_maxT_checks.m` | "Multiple testing: the max-statistic family test": the checks A (against PERMUTOOLS), B1–B3 (calibration under the null) and C (the Simes–FDR rule against the max-statistic rule) | A 5 datasets, 19,999 permutations; B1, B2 1,000 studies, 499 permutations; B3 400 runs, 199 permutations; C 20 datasets per scenario, 9,999 permutations | about 25 min (C alone about 23) |
 | `palm_comparison.m` | "Where the methods come from": G, df and p of `perm_ancova_maxT` against PALM ("On the same data PALM and the pipeline agree ...") | 20,000 permutations | about 5 min |
 | `maxT_unequal_groups_null.m` | "Where the methods come from": the rows "z ... (the pipeline)" of the table of family-wise error with unequal groups | 2,000 datasets, 499 permutations | under 1 min |

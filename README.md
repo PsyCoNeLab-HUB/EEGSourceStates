@@ -374,7 +374,8 @@ reading any state result:
    - `p_bb` = `p_maxT_family` × families / families selected
      (Benjamini–Bogomolov), and `significant` = 1 when `p_bb` ≤ `S.alpha`;
    - `q_fdr`, the FDR q within the family, describes; it decides nothing.
-   Read the effect size `g` and its CI with every p, and each group's
+   Read the effect size `g` and its CI (bias-corrected and accelerated
+   bootstrap) with every p, and each group's
    mean and SD (`mean_A`, `sd_A`, `mean_B`, `sd_B`). With covariates,
    `diff` is the adjusted difference and `g` its effect size (over the
    pooled SD of the raw values); `g_unadjusted` is the raw values' g. A
@@ -687,6 +688,11 @@ seeds and sizes (`tools/validation/README.md`).
   orientations, as in Brainstorm's minimum norm and MNE-Python, not from
   its gain along the normal (`docs/validation.md`), so wMNE's outputs
   differ from version 1.3.0's; eLORETA's and LCMV's do not.
+- Version 1.4.0 gives the bias-corrected and accelerated (BCa) bootstrap
+  CI of `g` and `g_unadjusted`, not the percentile CI, which covered as
+  little as 90% instead of 95% in groups of 10–30 (`docs/validation.md`,
+  Effect size with covariates): their CIs differ from version 1.3.0's,
+  `g` itself does not.
 
 ## More detail
 
