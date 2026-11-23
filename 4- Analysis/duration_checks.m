@@ -53,6 +53,7 @@ end
 opts = struct('n_perm', 10000, 'seed', 1, 'outlier_iqr', 3);
 if isfield(S, 'n_perm'), opts.n_perm = S.n_perm; end
 if isfield(S, 'seed'), opts.seed = S.seed; end
+if isfield(S, 'group_test'), opts.null = S.group_test; end
 D = table();  O = table();
 for c = 1:numel(S.comparisons)
     cmp = S.comparisons(c);

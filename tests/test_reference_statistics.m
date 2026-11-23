@@ -10,7 +10,8 @@ function tests = test_reference_statistics
 %     freedom equal PALM's v statistic and -savedof output, and p_unc and
 %     p_maxT (z with each permutation's own df, -twotail) agree with PALM's
 %     within Monte Carlo error; also for a column with missing values;
-%     t_to_z equals PALM's palm_gtoz;
+%     the same with sign flips (opts.null 'sign_flip', S.group_test)
+%     against PALM's -ise; t_to_z equals PALM's palm_gtoz;
 %   - perm_ancova_maxT with covariates: the adjusted group difference
 %     equals fitlm's coefficient, and the adjusted g is that coefficient
 %     over the pooled SD of the raw values times Hedges' J on nA + nB - 2
@@ -122,6 +123,45 @@ ok = ~isnan(Y(:, 3));
 P = run_palm(tc, Y(ok, 3), [ones(nnz(ok), 1), double(isB(ok)), age(ok)], isB(ok), N);
 verifyEqual(tc, R.t(3), P.G, 'AbsTol', 1e-4);
 verifyEqual(tc, R.df(3), P.df, 'AbsTol', 1e-4);
+verifyEqual(tc, R.p_unc(3), P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
+end
+
+function test_sign_flips_against_palm(tc)
+% S.group_test 'sign_flip' (opts.null): G and df as above, p_unc and
+% p_maxT against PALM with -ise (independent and symmetric errors: the
+% residuals of the model without the group times random signs, then the
+% full model refitted; Freedman-Lane, PALM's default) within Monte Carlo
+% error; without and with a covariate, groups of unequal size and spread,
+% and a column with missing values (its subjects' signs of the same draws)
+pf = reference_folder(tc, 'palm.m', 'PALM-master');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture(pf));
+rs = RandStream('mrg32k3a', 'Seed', 24);
+nA = 12;  nB = 18;  n = nA + nB;
+isB = [false(nA, 1); true(nB, 1)];
+age = 20 + 40 * rand(rs, n, 1);
+Y = randn(rs, n, 5) .* (1 + 1.5 * isB) + 0.03 * age;      % group B 2.5 x the SD
+Y(:, 1) = Y(:, 1) + 1.2 * isB;
+Y(:, 2) = 4 * Y(:, 2);
+N = 10000;
+o = struct('n_perm', N, 'seed', 5, 'n_boot', 0, 'null', 'sign_flip');
+for cov = [false, true]
+    X = [ones(n, 1), double(isB)];  Z = [];
+    if cov, X = [X, age]; Z = age; end %#ok<AGROW>
+    R = perm_ancova_maxT(Y, isB, Z, o);
+    P = run_palm(tc, Y, X, isB, N, '-ise');
+    verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4);
+    verifyEqual(tc, R.df, P.df, 'AbsTol', 1e-4);
+    verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
+    verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+end
+Rp = perm_ancova_maxT(Y, isB, age, rmfield(o, 'null'));  % the permutations: other draws, other p
+verifyEqual(tc, Rp.t, R.t);
+verifyNotEqual(tc, Rp.p_unc, R.p_unc);
+Y([1:4, nA + (1:6)], 3) = NaN;
+R = perm_ancova_maxT(Y, isB, age, o);
+ok = ~isnan(Y(:, 3));
+P = run_palm(tc, Y(ok, 3), [ones(nnz(ok), 1), double(isB(ok)), age(ok)], isB(ok), N, '-ise');
+verifyEqual(tc, R.t(3), P.G, 'AbsTol', 1e-4);
 verifyEqual(tc, R.p_unc(3), P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
 end
 
@@ -554,10 +594,11 @@ end
 assumeNotEmpty(tc, folder, sprintf('%s (%s) not found: reference check skipped', file, repo));
 end
 
-function P = run_palm(tc, Y, X, isB, N)
+function P = run_palm(tc, Y, X, isB, N, varargin)
 % PALM (the downloaded copy) on CSV files: the contrast of the group column,
 % the two groups as variance groups (so its v statistic), -twotail,
-% -savedof; PALM's defaults otherwise (Freedman-Lane, Ridgway partitioning)
+% -savedof; PALM's defaults otherwise (Freedman-Lane, Ridgway partitioning,
+% permutations); varargin: more options (e.g. '-ise', sign flips only)
 d = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
 writematrix(Y, fullfile(d, 'y.csv'));
 writematrix(X, fullfile(d, 'x.csv'));
@@ -566,7 +607,8 @@ writematrix(1 + double(isB), fullfile(d, 'vg.csv'));
 o = fullfile(d, 'r'); %#ok<NASGU>
 p0 = path;  restore = onCleanup(@() path(p0)); %#ok<NASGU>   % palm adds its own folders
 evalc(['palm(''-i'', fullfile(d, ''y.csv''), ''-d'', fullfile(d, ''x.csv''), ''-t'', fullfile(d, ''c.csv''), ', ...
-       '''-vg'', fullfile(d, ''vg.csv''), ''-n'', N, ''-twotail'', ''-savedof'', ''-o'', o, ''-seed'', 11, ''-quiet'')']);
+       '''-vg'', fullfile(d, ''vg.csv''), ''-n'', N, ''-twotail'', ''-savedof'', ''-o'', o, ''-seed'', 11, ''-quiet'', ', ...
+       'varargin{:})']);
 rd = @(suffix) readmatrix(fullfile(d, ['r_dat_vstat' suffix]));
 P.G = reshape(rd('.csv'), [], 1);
 P.p_unc = reshape(rd('_uncp.csv'), [], 1);

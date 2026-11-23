@@ -10,7 +10,9 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 %   isB   n x 1 logical, the group whose difference is reported: effects are
 %         (isB) - (~isB)
 %   Z     n x q covariates ([] for none)
-%   opts  .n_perm, .seed, .n_boot (bootstrap of the effect sizes; 0 = no CI)
+%   opts  .n_perm, .seed, .n_boot (bootstrap of the effect sizes; 0 = no CI),
+%         .null: 'permutation' (default) or 'sign_flip' (the pipeline
+%         passes S.group_test), below
 %
 %   Without covariates: Welch t; group labels are permuted.
 %   With covariates: ANCOVA y = b0 + b1*group + Z*c (both groups in one
@@ -19,6 +21,21 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 %   is liberal when the groups differ in size and variance);
 %   Freedman-Lane permutation: residuals of the reduced model y ~ Z are
 %   permuted and the full model refitted.
+%   opts.null = 'sign_flip': the residuals of the reduced model (y ~ 1
+%   without covariates) are multiplied by random signs, one per subject and
+%   draw, instead of permuted, and the full model refitted (Freedman-Lane
+%   with sign flipping: PALM's -ise, independent and symmetric errors;
+%   Winkler et al. 2014, NeuroImage 92:381, Table 2 and section "Sign
+%   flipping"). Each subject keeps its own residual, so a group whose
+%   values spread more keeps its spread in every draw: with symmetric
+%   values the null stays near alpha when the groups differ in size and
+%   spread, where permutations, which need exchangeable subjects, reject
+%   too often over many correlated columns (docs/validation.md, "Sign
+%   flips and permutations under the null"). With skewed values (as
+%   connectivity edges are) the sign flips' symmetric null is wrong, and
+%   with unequal groups they can reject more often than permutations,
+%   which stay exact when the groups differ only in their mean. 2^n sign
+%   patterns (half of them mirror images: the same |z|).
 %   The statistic of the data and of every permutation is converted to z
 %   with its own Aspin-Welch (Welch-Satterthwaite without covariates)
 %   degrees of freedom (welch_G, t_to_z) before the p-values are counted,
@@ -68,7 +85,12 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 if nargin < 3, Z = []; end
 isB = logical(isB(:));
 rs = RandStream('mrg32k3a', 'Seed', opts.seed);
-[~, P] = sort(rand(rs, n, opts.n_perm), 1);       % one permutation of all subjects per column of P
+flip = isfield(opts, 'null') && strcmpi(opts.null, 'sign_flip');
+if flip
+    F = 2 * (rand(rs, n, opts.n_perm) > 0.5) - 1;   % one sign per subject and draw, the same in every column
+else
+    [~, P] = sort(rand(rs, n, opts.n_perm), 1);   % one permutation of all subjects per column of P
+end
 
 t_obs = nan(1, K);  dfw = nan(1, K);  Zp = nan(opts.n_perm, K);
 nA = zeros(1, K); nB = nA; mA = nan(1, K); mB = mA; sA = mA; sB = mA; dif = mA; g = mA; glo = mA; ghi = mA;
@@ -82,11 +104,16 @@ for j = 1:K
     mA(j) = mean(y(~b));  mB(j) = mean(y(b));
     sA(j) = std(y(~b));  sB(j) = std(y(b));
     if var(y) == 0, continue; end                 % constant: nothing to test
-    ord = restrict_permutations(P, ok);
+    if ~flip, ord = restrict_permutations(P, ok); end
     if isempty(Z)
         dif(j) = mB(j) - mA(j);
         [t_obs(j), dfw(j)] = welch_t(y, b);
-        [Tj, dfj] = welch_t(y(ord), b);
+        if flip                                   % the residuals of the mean, times the signs (PALM -ise)
+            m = mean(y);
+            [Tj, dfj] = welch_t(m + (y - m) .* F(ok, :), b);
+        else
+            [Tj, dfj] = welch_t(y(ord), b);
+        end
     else
         Zj = Z(ok, :);
         X0 = [ones(numel(y), 1), Zj];
@@ -100,7 +127,11 @@ for j = 1:K
         [t_obs(j), dif(j), dfw(j)] = welch_G(y, X1, c, b);
         fit0 = X0 * (X0 \ y);
         r0 = y - fit0;
-        Ystar = fit0 + r0(ord);                  % Freedman-Lane
+        if flip
+            Ystar = fit0 + r0 .* F(ok, :);       % Freedman-Lane with sign flips (PALM -ise)
+        else
+            Ystar = fit0 + r0(ord);              % Freedman-Lane
+        end
         [Tj, ~, dfj] = welch_G(Ystar, X1, c, b);
     end
     Zp(:, j) = t_to_z(Tj(:), dfj(:));            % each permutation on its own degrees of freedom (PALM)

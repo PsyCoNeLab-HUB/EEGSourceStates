@@ -45,7 +45,7 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   of `S.conn` by default):
   - the feature families of `S.static_families`, each tested between the
     groups (Welch t, or ANCOVA with the Welch-type G and Freedman–Lane
-    permutations, `S.covariates`) and against clinical scores
+    permutations, `S.covariates`; or sign flips, `S.group_test`) and against clinical scores
     (`S.correlations`): `global` (`Strength`, the mean node strength;
     `ClustCoeff`, the mean weighted clustering coefficient; `CPL`, the
     characteristic path length with lengths 1/weight; BCT's definitions on
@@ -75,7 +75,7 @@ run_statistics(S);     % the static analyses, in results/Statistics/<S.run_name,
   - the edges (`compute_NBS_analysis.m`): the network-based statistic of
     every comparison (NBS 1.2's `NBSstats` on the Welch-type G of every
     edge as z on its own degrees of freedom, as PALM, with Freedman–Lane
-    permutations, primary threshold `S.nbs.thresh` on z, both
+    permutations (or sign flips, `S.group_test`), primary threshold `S.nbs.thresh` on z, both
     directions; p = (1 + b)/(1 + permutations), and `p_both` = 2p, the one
     to compare with alpha), where the edge differences concentrate
     (network enrichment against random and rotated (spin) network labels,

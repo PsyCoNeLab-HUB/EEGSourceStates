@@ -43,10 +43,12 @@ end
 
 function o = omitted_defaults()
 % the settings that settings_key, states_settings and settings_snapshot
-% leave out when they have this value
+% leave out when they have this value, and those that earlier versions did
+% not have, with the value that does what they did (S.group_test, 1.4.0)
 o = struct('scout_function', 'mean', 'bad_events', {{'bad*'}}, 'lcmv_kappa', [], ...
     'measure_windows', struct(), 'k_fixed', [], 'sequence_features', true, ...
-    'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'individual_bands', false);
+    'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'individual_bands', false, ...
+    'group_test', 'permutation');
 end
 
 function c = file_names(c)

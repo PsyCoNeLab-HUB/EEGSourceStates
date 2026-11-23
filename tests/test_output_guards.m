@@ -46,7 +46,8 @@ end
 function test_settings_left_out_with_their_default(tc)
 % settings that the key and the states leave out when they have their
 % default value: a change from or to the default counts; S.measure_windows
-% is compared as a whole
+% is compared as a whole; S.group_test, absent from outputs made before it,
+% is 'permutation' there
 A = struct('conn', {{'wpli'}});
 B = A;  B.scout_function = 'pca';
 verifyEqual(tc, settings_changes(A, B), {'scout_function'});
@@ -65,6 +66,10 @@ C = B;  C.measure_windows = struct('aec_orth', struct('window_length', 2));
 verifyEqual(tc, settings_changes(B, C), {'measure_windows'});
 C.measure_windows = struct('wpli', struct('window_length', 2));
 verifyEmpty(tc, settings_changes(B, C));
+B = A;  B.group_test = 'permutation';               % outputs made before S.group_test: permutations
+verifyEmpty(tc, settings_changes(A, B));
+B.group_test = 'sign_flip';
+verifyEqual(tc, settings_changes(A, B), {'group_test'});
 end
 
 function test_stage1_settings_without_code(tc)

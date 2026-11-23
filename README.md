@@ -430,6 +430,7 @@ defaults, are in `docs/settings.md`.
 | `S.subs_info`, `S.id_column`, `S.group_column`, `S.groups` | `participants.tsv`, `participant_id`, `group`, control/patient | the subject table |
 | `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns), covariates, correlation sets |
 | `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'wild_bootstrap'` | or `'spearman'` (ranks: for skewed scores); or `'permutation'` (exact when feature and score are independent, but above alpha below about 100 recordings when the spread of a feature changes with the score) |
+| `S.group_test` | `'permutation'` | or `'sign_flip'`: the null of every group comparison (feature families, PSD clusters, NBS). Permutations are exact when the groups differ only in their mean, skewed or not; sign flips also when a group is more variable, but only for symmetric values |
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
 | `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `full`; `global` | static connectivity: measures, matrices (`'full'`: each measure over the whole recording; `'window_mean'`: the mean of each measure's windows, also in a static-only run, biased upwards for phase measures and following band power (stage 4 warns once per run); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
 | `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive) |
@@ -593,7 +594,15 @@ sites: maps, backfit and coverage, no window-by-window comparison).
     0.07 at 0.05 (10 vs 25), possibly more in larger families when the
     groups' columns also differ in correlation; Freedman–Lane permutations with
     covariates are slightly liberal at strong imbalance (about 0.055 at
-    0.05) (`docs/validation.md`, Unequal groups).
+    0.05) (`docs/validation.md`, Unequal groups). The NBS is more
+    affected: with a group 3 times as variable its family-wise error was
+    0.19 at 0.05 (10 vs 30). `S.group_test = 'sign_flip'` (the
+    residuals times random signs, PALM's `-ise`) holds these near 0.05
+    when the values are symmetric, but rejects too often when they are
+    skewed, as connectivity edges are (NBS with equally variable groups
+    of 10 and 30: 0.12, permutations 0.045), so permutations stay
+    the default (`docs/validation.md`, Sign flips and permutations under
+    the null).
   - A family can be selected only when 1/(`S.n_perm` + 1) ≤ `S.alpha` /
     families; the log says how many permutations a run needs. The decision
     inside a family is family-wise: an effect spread thinly over many

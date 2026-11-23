@@ -8,7 +8,8 @@ function [R, outlier] = duration_rank_summary(duration, coverage, inA, strata, o
 %   strata    each recording's stratum (site, dataset; text or numbers), or
 %             '' / [] / one level for none; recordings without a stratum are
 %             left out when there are strata
-%   opts      .n_perm (10000), .seed, .outlier_iqr (3)
+%   opts      .n_perm (10000), .seed, .outlier_iqr (3), .null ('permutation'
+%             or 'sign_flip': the null of p_beyond_coverage, perm_ancova_maxT)
 %   R, one table row:
 %     N_A, N_B, median_A, iqr_A, median_B, iqr_B
 %     hl_shift      Hodges-Lehmann shift: median of the differences A - B
@@ -29,7 +30,7 @@ function [R, outlier] = duration_rank_summary(duration, coverage, inA, strata, o
 %                   durations differ beyond coverage: the group term of the
 %                   ANCOVA duration ~ group + coverage + coverage^2 (+ stratum
 %                   indicators), as stage 4 tests (perm_ancova_maxT: Welch-type
-%                   G, Freedman-Lane permutations): the adjusted difference A - B
+%                   G, Freedman-Lane permutations or sign flips): the adjusted difference A - B
 %                   (s), over the pooled residual SD, and its p. Residuals
 %                   of duration on coverage fitted without the group would
 %                   remove part of the group difference too when coverage
@@ -37,7 +38,7 @@ function [R, outlier] = duration_rank_summary(duration, coverage, inA, strata, o
 %                   of 0.80 came out as 0.60, power 0.54 against 0.63)
 %   outlier   logical, one per recording (false for those left out)
 if nargin < 5, opts = struct(); end
-def = struct('n_perm', 10000, 'seed', 1, 'outlier_iqr', 3);
+def = struct('n_perm', 10000, 'seed', 1, 'outlier_iqr', 3, 'null', 'permutation');
 for f = fieldnames(def)', if ~isfield(opts, f{1}), opts.(f{1}) = def.(f{1}); end, end
 duration = double(duration(:));  coverage = double(coverage(:));  inA = logical(inA(:));
 n = numel(duration);
@@ -100,7 +101,7 @@ if use_strata, Z = [Z, double(sid == 2:max(sid))]; end
 X = [ones(numel(y), 1), Z];
 res = y - X * (X \ y);
 R.r2_on_coverage = 1 - sum(res .^ 2) / sum((y - mean(y)) .^ 2);
-A = perm_ancova_maxT(y, a, Z, struct('n_perm', opts.n_perm, 'seed', opts.seed, 'n_boot', 0));
+A = perm_ancova_maxT(y, a, Z, struct('n_perm', opts.n_perm, 'seed', opts.seed, 'n_boot', 0, 'null', opts.null));
 R.diff_beyond_coverage = A.diff;
 if isfinite(A.diff)                           % over the residual SD of the same model (no J)
     X1 = [ones(numel(y), 1), double(a), Z];

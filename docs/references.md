@@ -140,7 +140,9 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 
 **Stage 4, statistics**
 - Permutation tests, z of the Welch t: Winkler et al. 2014; with
-  covariates, Freedman & Lane 1983; the max-statistic over a family:
+  covariates, Freedman & Lane 1983; sign flips (`S.group_test =
+  'sign_flip'`, independent and symmetric errors): Winkler et al. 2014;
+  the max-statistic over a family:
   Westfall & Young 1993; maxima over tests of different degrees of
   freedom: Alberton et al. 2020.
 - Network-based statistic: Zalesky et al. 2010.

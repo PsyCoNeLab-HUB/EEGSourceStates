@@ -120,7 +120,8 @@ out). Regions: the atlas's.
 tests are the channels or regions:
 
 - every comparison of `S.comparisons`: Welch t, or ANCOVA with
-  `S.covariates` and Freedman-Lane permutations, the statistic of the data
+  `S.covariates` and Freedman-Lane permutations (or sign flips,
+  `S.group_test`), the statistic of the data
   and of every permutation turned into z on its own Welch-Satterthwaite
   (Aspin-Welch with covariates) degrees of freedom, as PALM does (its
   `fastv` and `palm_gtoz`; Winkler et al. 2014); the effect size `g` and

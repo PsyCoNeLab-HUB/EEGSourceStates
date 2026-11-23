@@ -24,8 +24,11 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %     defined on the table (S.comparisons), not by fixed indices;
 %   - group comparison of every feature and state (perm_ancova_maxT):
 %     Welch t without covariates, ANCOVA with the Welch-type G statistic
-%     (each group's residual variance on its own) and
-%     Freedman-Lane permutations with covariates (S.covariates);
+%     (each group's residual variance on its own) with covariates
+%     (S.covariates); its null from Freedman-Lane permutations
+%     (S.group_test 'permutation', the default) or from random signs of
+%     the residuals of the model without the group ('sign_flip', PALM's
+%     -ise);
 %     each statistic converted to z with its own Welch-Satterthwaite or
 %     Aspin-Welch degrees of freedom in the data and in every permutation,
 %     as PALM does (t_to_z), and the max-statistic across the states of a
@@ -169,12 +172,14 @@ for k = 1:numel(S.comparisons)
             zf = Zf_all(char(f));
             [Zf, names_f] = usable_covariates([Zf, zf.z(sel)], [names_f, {zf.name}], cmp.name + ": " + f, double(inA(sel)));
         end
+        null = "sign flips";
+        if strcmp(S.group_test, 'permutation'), null = "permutations"; end
         if isempty(Zf)
-            test = "Welch t, permutations";
+            test = "Welch t, " + null;
         else
-            test = "ANCOVA (" + strjoin(string(names_f), ", ") + "), Welch-type G, Freedman-Lane permutations";
+            test = "ANCOVA (" + strjoin(string(names_f), ", ") + "), Welch-type G, Freedman-Lane " + null;
         end
-        po = struct('n_perm', S.n_perm, 'seed', S.seed, 'n_boot', 2000);
+        po = struct('n_perm', S.n_perm, 'seed', S.seed, 'n_boot', 2000, 'null', S.group_test);
         [R, D] = perm_ancova_maxT(Y(sel, :), inA(sel), Zf, po);
         [fmax, z_obs] = add_to_family_max(fmax, D);
         R = R(:, {'state', 'diff', 't', 'df', 'p_unc', 'p_maxT', 'g', 'g_ci_low', 'g_ci_high', 'g_unadjusted', ...

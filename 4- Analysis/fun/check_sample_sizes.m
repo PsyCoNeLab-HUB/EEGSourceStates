@@ -30,7 +30,11 @@ function report = check_sample_sizes(S, ids)
 %     own degrees of freedom (as PALM) the p-values
 %     stayed at or below their level in a simulation of 8 against 30
 %     recordings with 3 times the SD (the raw statistics gave up to about
-%     twice too many below 0.01; docs/validation.md, "Unequal groups");
+%     twice too many below 0.01; docs/validation.md, "Unequal groups"),
+%     but the family-wise error of a family's max-statistic and of the
+%     NBS rose above alpha; sign flips (S.group_test 'sign_flip') hold
+%     them for symmetric values only ("Sign flips and permutations under
+%     the null");
 %   - a warning naming the numeric covariates not in
 %     S.categorical_covariates with 3 to 5 distinct whole values (a site
 %     coded 1, 2, 3 enters as one straight line, not as categories);
@@ -40,6 +44,10 @@ function report = check_sample_sizes(S, ids)
 %     (run_statistics:wild_bootstrap_draws) when a correlation set has so
 %     few recordings n that its 2^(n - 1) distinct draws are fewer than
 %     S.n_perm (p values no finer than about 1 / 2^(n - 1));
+%   - with S.group_test 'sign_flip', a warning
+%     (run_statistics:sign_flip_draws) when a comparison has so few
+%     recordings that its 2^(n - 1) distinct sign patterns are fewer than
+%     S.n_perm;
 %   - the IDs of the table matched to recordings ignoring case or leading
 %     zeros (read_subject_table);
 %   - a warning (run_statistics:bands_skipped) for each band anchored on
@@ -101,10 +109,20 @@ for k = 1:numel(S.comparisons)
     if ~isempty(note), fprintf('    %s\n', note); end
     if ok && max(nA, nB) >= 3 * min(nA, nB)
         fprintf(['    groups of %d and %d (one at least 3 times the other): with unequal variances too, the groups ' ...
-            'are not exchangeable. In a simulation of such groups (10 and 25, 3 times the SD, 5 columns) each ' ...
-            'test''s p held its level, but the family-wise error of the max-statistic (p_maxT, family_p, on ' ...
-            'which the selection rests) was 0.07 at 0.05, and it may be higher in larger families: read the ' ...
-            'family results with the group SDs (docs/validation.md, "Unequal groups")\n'], nA, nB);
+            'are not exchangeable. In simulations of such groups (the smaller with 3 times the SD), with ' ...
+            'permutations each test''s p held its level, but the family-wise error of the max-statistic ' ...
+            '(p_maxT, family_p, on which the selection rests) was 0.07 at 0.05 (10 and 25, 5 columns; it may ' ...
+            'be higher in larger families) and that of the NBS 0.19 (10 and 30). Sign flips ' ...
+            '(S.group_test = ''sign_flip'') hold both near 0.05 for symmetric values, not for skewed ones. ' ...
+            'Read the family results with the group SDs (docs/validation.md, "Unequal groups", "Sign flips ' ...
+            'and permutations under the null")\n'], nA, nB);
+    end
+    if ok && strcmp(S.group_test, 'sign_flip') && 2 ^ (nA + nB - 1) < S.n_perm
+        warning('run_statistics:sign_flip_draws', ['Comparison %s: %d recordings, so the sign flips have only ' ...
+            '2^(n - 1) = %d distinct draws (up to their sign) for %d draws asked: its p values are no finer than ' ...
+            'about 1 / %d. S.group_test = ''permutation'' is finer, exact for exchangeable recordings, but rejects ' ...
+            'too often when a smaller group is more variable'], c.name, nA + nB, 2 ^ (nA + nB - 1), S.n_perm, ...
+            2 ^ (nA + nB - 1));
     end
     report(end + 1, :) = {"comparison", string(c.name), sprintf('%d + %d', nA, nB), need, ok}; %#ok<AGROW>
     if ~ok

@@ -226,6 +226,14 @@ S.correlation_test = 'Permutation';
 verifyEqual(tc, check_settings(S).correlation_test, 'permutation');
 S.correlation_test = 'bootstrap';
 verifyError(tc, @() check_settings(S), 'check_settings:correlation_test');
+S = tc.TestData.S;                                      % S.group_test: 'permutation' by default
+verifyEqual(tc, check_settings(S).group_test, 'permutation');
+S = rmfield(S, 'group_test');
+verifyEqual(tc, check_settings(S).group_test, 'permutation');
+S.group_test = "Sign_Flip";
+verifyEqual(tc, check_settings(S).group_test, 'sign_flip');
+S.group_test = 'flip';
+verifyError(tc, @() check_settings(S), 'check_settings:group_test');
 end
 
 function test_signed_state_measure_warning_names_the_clustering(tc)

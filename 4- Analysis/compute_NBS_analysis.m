@@ -18,8 +18,14 @@ function [R, E] = compute_NBS_analysis(S, D, k, T, nodes, Gatlas, out, which_sta
 %     Welch's t without covariates; NBSglm's pooled-variance t is liberal
 %     with unequal groups) as z on its own Aspin-Welch degrees of
 %     freedom, in the data and in every permutation (t_to_z, as PALM),
-%     with Freedman-Lane permutations (as
-%     NBSglm), primary threshold S.nbs.thresh (3.1, on z), component size = number
+%     its null from the residuals of the model without the group, permuted
+%     (S.group_test 'permutation', the default: Freedman-Lane, as NBSglm)
+%     or times random signs, one per recording and draw ('sign_flip':
+%     PALM's -ise, Winkler et al. 2014), the same draw for every edge
+%     (with a group more variable than the other, permutations gave a
+%     family-wise error up to 0.19 at 0.05 with normal values, sign flips
+%     0.03-0.05; with skewed values (10 + 30) sign flips gave 0.12 even with equally
+%     variable groups, permutations 0.045: docs/validation.md), primary threshold S.nbs.thresh (3.1, on z), component size = number
 %     of edges ('extent') or summed statistic above threshold
 %     ('intensity'), both contrasts A > B and B > A, S.nbs.perms
 %     permutations with a fixed seed; every component reported with
@@ -81,7 +87,7 @@ for c = 1:numel(S.comparisons)
     if numel(names) ~= 2, names = ["A"; "B"]; end
     contrasts = {sprintf('%s > %s', names(1), names(2)), 1; sprintf('%s > %s', names(2), names(1)), -1};
     cvec = [0; 1; zeros(size(X, 2) - 2, 1)];
-    G = welch_perm_stats(X, y(sel, :), cvec, inA(sel), S.nbs.perms, S.seed);
+    G = welch_perm_stats(X, y(sel, :), cvec, inA(sel), S.nbs.perms, S.seed, S.group_test);
     for d = 1:2
         nbs_size = 'Extent';
         if strcmpi(S.nbs.size, 'intensity'), nbs_size = 'Intensity'; end   % NBSstats: exact, case-sensitive
@@ -129,20 +135,28 @@ ids = D.ids; roi_labels = D.roi_labels; settings_nbs = S.nbs; covariates = zname
 save(fullfile(out, ['NBS_' which_static '.mat']), 'nbs', 'ids', 'roi_labels', 'settings_nbs', 'covariates', 'measure');
 end
 
-function T = welch_perm_stats(X, Y, c, grp, perms, seed)
+function T = welch_perm_stats(X, Y, c, grp, perms, seed, null)
 % (perms + 1) x edges, as NBSglm's test_stat: the Welch-type G of contrast c
 % (welch_G) as z on its own Aspin-Welch degrees of freedom (t_to_z, as
-% PALM) for the data (first row) and for perms Freedman-Lane
-% permutations (residuals of the model without the contrasted column)
+% PALM) for the data (first row) and for perms draws of the residuals of
+% the model without the contrasted column (Freedman-Lane): times random
+% signs, one per recording ('sign_flip', PALM's -ise), or permuted
+% ('permutation'); the same draw for every edge
 X0 = X(:, c == 0);
 fit0 = X0 * (X0 \ Y);
 r0 = Y - fit0;
 rs = RandStream('mrg32k3a', 'Seed', seed);
+n = size(Y, 1);
 T = zeros(perms + 1, size(Y, 2));
 [g, ~, df] = welch_G(Y, X, c, grp);
 T(1, :) = t_to_z(g, df);
 for i = 1:perms
-    [g, ~, df] = welch_G(fit0 + r0(randperm(rs, size(Y, 1)), :), X, c, grp);
+    if strcmp(null, 'sign_flip')
+        Ystar = fit0 + r0 .* (2 * (rand(rs, n, 1) > 0.5) - 1);
+    else
+        Ystar = fit0 + r0(randperm(rs, n), :);
+    end
+    [g, ~, df] = welch_G(Ystar, X, c, grp);
     T(i + 1, :) = t_to_z(g, df);
 end
 T(isnan(T)) = 0;                                 % as NBSglm: an undefined edge is not suprathreshold

@@ -493,8 +493,9 @@ the first argument of each is the number of simulations).
   values per state (the permutations restricted to each state's
   recordings by cycle walking, which gives each state uniform
   permutations): family-wise error 5.4%. The cluster mass test over
-  neighbouring channels, with FieldTrip's rules: family-wise error 4.2%
-  ("Where the methods come from"). Group comparisons with balanced or moderately unequal
+  neighbouring channels, with FieldTrip's rules: family-wise error 5.1%
+  with groups of equal size and spread ("Where the methods come from";
+  unequal spread: "Sign flips and permutations under the null"). Group comparisons with balanced or moderately unequal
   groups, with or without covariates: p < 0.05 in 4.7–5.8% of null tests.
 - **Guards** (each covered by a test in `tests/`). A measure is never a
   covariate of itself (the IAF with `S.covariates = {'age', 'IAF'}`):
@@ -534,12 +535,117 @@ share of p below each level:
 | ANCOVA (Welch-type G, Freedman–Lane, age), z on its df (the pipeline) | 0.044 | 0.0070 | 0.0045 | 0.0008 |
 | Welch t, raw | 0.059 | 0.018 | 0.0099 | 0.0026 |
 | ANCOVA, raw G | 0.062 | 0.020 | 0.011 | 0.0026 |
-| Welch t, sign flips (an alternative that does not help) | 0.049 | 0.014 | 0.0088 | 0.0036 |
+| Welch t, sign flips (`S.group_test = 'sign_flip'`), z on its df | 0.048 | 0.013 | 0.0085 | 0.0035 |
+| ANCOVA, sign flips, z on its df | 0.048 | 0.014 | 0.0084 | 0.0027 |
 
-(`tools/validation/unequal_groups_table.m` gives the rows of the
-pipeline; the other rows are alternatives it does not use.) The check of
-sample sizes notes every comparison whose larger group is at least 3
-times the smaller, with the group SDs in the tables.
+(`tools/validation/unequal_groups_table.m` gives the rows with z, with
+permutations and with sign flips; the raw rows are alternatives the
+pipeline does not use.) The check of sample sizes notes every comparison
+whose larger group is at least 3 times the smaller, with the group SDs
+in the tables.
+
+### Sign flips and permutations under the null
+
+`S.group_test` sets the null of every group comparison: the feature
+families, the PSD clusters and the NBS.
+
+- `'permutation'` (the default): the residuals of the model without the
+  group are permuted between the recordings (Freedman–Lane; without
+  covariates, the group labels). Exact when the recordings are
+  exchangeable: the two groups' values differ at most in their mean,
+  whatever their shape, skewed or not. A group more variable than the
+  other breaks this. The z of each draw on its own degrees of freedom
+  (above) repairs one test, but not quite the maximum over a family, and
+  not the NBS, whose components grow from many edges at once.
+- `'sign_flip'`: the same residuals times random signs, one per
+  recording and draw, the same for every column (PALM's `-ise`,
+  independent and symmetric errors; Winkler et al. 2014). Valid when each
+  recording's residual is symmetric around zero, whatever its variance: a
+  more variable group does no harm, skewed values do. n recordings give
+  2^(n − 1) distinct draws (up to their sign); stage 4 warns when these
+  are fewer than `S.n_perm` (`run_statistics:sign_flip_draws`).
+
+`perm_ancova_maxT` with sign flips agrees with PALM's `-ise`
+(`test_reference_statistics`: G and df equal, p_unc and p_maxT within
+Monte Carlo error, with and without a covariate, and for a column with
+missing values); the NBS draws its signs the same way
+(`compute_NBS_analysis`). Both nulls on the same datasets, no group
+difference:
+
+| Test (normal values) | Permutations (default) | Sign flips |
+|---|---|---|
+| One test, 8 + 30, the 8 with 3 × the SD: p < 0.05, < 0.01, < 0.005, < 0.001 | 0.041, 0.0070, 0.0045, 0.0006 | 0.048, 0.013, 0.0085, 0.0035 |
+| The same, age as covariate | 0.044, 0.0070, 0.0045, 0.0008 | 0.048, 0.014, 0.0084, 0.0027 |
+| Max-T over 5 columns, 10 + 25, the 10 with 3 × the SD: family-wise error at 0.05 | 0.072 | 0.053 |
+| The same, age as covariate | 0.070 | 0.050 |
+
+(8,000 and 2,000 datasets; "Unequal groups" above and "Where the methods
+come from" below.)
+
+The PSD cluster test (`cluster_perm_test`, FieldTrip's rules) and the
+max-T over the channels, on 54 spatially correlated channels of the
+default cap (FieldTrip's neighbours), 4,000 datasets per case, 1,000
+draws: family-wise error at 0.05 (95% CI about ± 0.007;
+`tools/validation/cluster_test_null.m`; skewed: standardised chi-square
+with 4 degrees of freedom, skewness 1.41):
+
+| Case | Clusters: permutations (default) | Clusters: sign flips | Max-T over channels: permutations | Max-T: sign flips |
+|---|---|---|---|---|
+| 25 + 25, normal | 0.051 | 0.052 | 0.052 | 0.052 |
+| 10 + 30, the 10 with 3 × the SD, normal | 0.097 | 0.054 | 0.093 | 0.048 |
+| 10 + 30, the 10 with 3 × the SD, age as covariate, normal | 0.089 | 0.051 | 0.092 | 0.045 |
+| 25 + 25, skewed | 0.050 | 0.052 | 0.050 | 0.050 |
+| 10 + 30, skewed | 0.050 | 0.061 | 0.047 | 0.066 |
+| 10 + 30, the 10 with 1.5 × the SD, skewed | 0.065 | 0.077 | 0.086 | 0.079 |
+| 10 + 30, the 10 with 3 × the SD, skewed | 0.107 | 0.090 | 0.185 | 0.099 |
+
+Both hold 0.05 with groups of equal spread, normal or skewed, equal in
+size or not, except sign flips with skewed values in unequal groups
+(0.061 and 0.066). With a smaller group three times as variable,
+permutations gave 0.09–0.10 and sign flips about 0.05 with normal
+values; with skewed values and unequal spread both exceeded 0.05, the
+max-T of permutations most (0.185).
+
+The NBS (`compute_NBS_analysis`: primary threshold 3.1 on z, component
+extent, 999 draws; 68 regions, the edges of a recording correlated), 400
+datasets per case: share of datasets with a component of p_both ≤ 0.05
+(Monte Carlo SE 0.011; `tools/validation/nbs_null.m`):
+
+| Case | Permutations (default) | Sign flips |
+|---|---|---|
+| 20 + 20, normal | 0.037 | 0.040 |
+| 20 + 20, age as covariate, normal | 0.072 | 0.065 |
+| 20 + 20, A with 3 × the SD, normal | 0.077 | 0.045 |
+| 10 + 30, the 10 with 3 × the SD, normal | 0.185 | 0.033 |
+| 10 + 30, the 10 with 3 × the SD, age as covariate, normal | 0.152 | 0.048 |
+| 20 + 20, skewed | 0.065 | 0.062 |
+| 20 + 20, A with 3 × the SD, skewed | 0.223 | 0.145 |
+| 10 + 30, skewed | 0.045 | 0.120 |
+| 10 + 30, the 10 with 1.5 × the SD, skewed | 0.085 | 0.182 |
+| 10 + 30, the 10 with 3 × the SD, skewed | 0.295 | 0.195 |
+
+The NBS is the most sensitive to a group more variable than the other:
+its components grow from many edges at once. Sign flips hold it with
+normal values whatever the spread, but with skewed values they reject
+too often even when the two groups are equally variable (0.120 for
+10 + 30, where permutations give 0.045). With a covariate that differs
+between the groups (age, 5 years more in one group, with an effect on
+every edge) both were slightly above 0.05 (0.065 and 0.072).
+
+Real connectivity edges are skewed. In the whole-recording matrices of
+real resting-state recordings (two groups, 60 and 78 recordings,
+eLORETA, six bands), each edge's values over the recordings of a group
+had a median skewness (over the edges) of 1.1 to 1.7 for wPLI and 0.4 to
+1.7 for the orthogonalised AEC, by band and group, and the two groups
+were about equally variable: the median ratio of their SDs was 0.87 to
+1.14, its 10th and 90th percentiles within 0.68 and 1.52. The PSD
+measures of the same recordings: absolute (log) power about symmetric
+(median skewness −0.10 to 0.08, channels and regions), relative and
+periodic power skewed (0.22 to 0.99), the groups again about equally
+variable (median SD ratio 0.92 to 1.05). That is the case in which
+permutations are exact and sign flips are not, hence the default. Sign
+flips are the better choice when one group is clearly more variable and
+the values are about symmetric.
 
 ### Correlations: the studentised slope
 
@@ -794,10 +900,10 @@ them:
 The cluster test with FieldTrip's rules (cluster masses are sums of z),
 under the null (spatially correlated channels on 54 positions of the
 default cap, FieldTrip's neighbours, 25 + 25 recordings, 1,000
-permutations, 2,000 datasets): a cluster with p ≤ 0.05 in 4.2% of the
-datasets (83 of 2,000; 95% CI 3.3–5.1%), with at least one cluster formed
-in about 76% of them: calibrated, slightly conservative, as doubling p
-makes it (`tools/validation/cluster_test_null.m`).
+permutations, 4,000 datasets): a cluster with p ≤ 0.05 in 5.1% of the
+datasets (95% CI 4.4–5.8%): calibrated (`tools/validation/cluster_test_null.m`,
+which also runs unequal groups, skewed values and sign flips: "Sign flips
+and permutations under the null").
 
 The other statistics of the pipeline (stage 4, the state checks) are
 checked against verified implementations in
@@ -808,6 +914,7 @@ checked against verified implementations in
 | Welch t (`perm_ancova_maxT`, no covariates) | MATLAB `ttest2`, Vartype unequal | equal (1e-10) |
 | Its permutation p, uncorrected and max-T | PERMUTOOLS `permuttest2` (Welch t, max correction), 20,000 permutations each | within 0.02 (Monte Carlo) |
 | Welch t and Welch-type G with a covariate, their degrees of freedom, Freedman–Lane permutation p (`perm_ancova_maxT`, `welch_G`) | PALM (commit 7c00e18): v statistic, groups as variance groups, `-twotail`, `-savedof`, 10,000 permutations; a column with missing values against PALM on its subjects | G and df equal (PALM writes 4 decimals); p_unc and p_maxT within 4.5 Monte Carlo SD |
+| Sign flips (`S.group_test = 'sign_flip'`): p_unc and p_maxT of `perm_ancova_maxT`, without and with a covariate, a column with missing values | PALM (commit 7c00e18) with `-ise` (independent and symmetric errors), the options above | G and df equal; p within 4.5 Monte Carlo SD |
 | `t_to_z` | PALM `palm_gtoz` | equal (1e-10) |
 | ANCOVA group difference (with covariates, a missing value) | MATLAB `fitlm` | equal (1e-10) |
 | Partial r, Pearson and Spearman (`perm_partial_corr_maxT`) | MATLAB `corr`, `partialcorr`; PERMUTOOLS `permucorr` (no covariates) | equal (1e-12); Spearman ranks the covariates too, as `partialcorr` |
@@ -835,10 +942,14 @@ SD, 5 columns, 2 with missing values, 2,000 datasets, 499 permutations):
 | z, no covariates (the pipeline) | 0.072 (0.061–0.084) | 0.042–0.050 |
 | raw G, age as covariate | 0.115 (0.101–0.129) | 0.059–0.071 |
 | z, age as covariate (the pipeline) | 0.070 (0.059–0.081) | 0.045–0.054 |
+| z, no covariates, sign flips (`S.group_test = 'sign_flip'`) | 0.053 (0.044–0.064) | 0.045–0.053 |
+| z, age as covariate, sign flips | 0.050 (0.041–0.060) | 0.041–0.052 |
 
-Each column's p holds its level; the family-wise error of the
-max-statistic, on which `p_maxT`, `family_p` and the selection of
-families rest, does not quite (0.07). One permutation of the subjects
+Each column's p holds its level; with permutations the family-wise error
+of the max-statistic, on which `p_maxT`, `family_p` and the selection of
+families rest, does not quite (0.07); sign flips hold it, for values
+symmetric around their group's mean ("Sign flips and permutations under
+the null"). One permutation of the subjects
 is shared by every column, so the permuted columns keep the pooled
 covariance of the two groups, not the covariance the smaller, more
 variable group gives the real statistics: when the groups differ in
@@ -847,8 +958,9 @@ can be liberal, and more so in larger families (not simulated here).
 On the same data PALM and the pipeline agree: G and df equal, p_maxT of
 the strongest column 0.040 and 0.042 (20,000 permutations each). Scripts:
 `tools/validation/palm_comparison.m` (PALM's folder as its second
-argument) and `tools/validation/maxT_unequal_groups_null.m` (the rows of
-the pipeline; the raw rows are alternatives it does not use).
+argument) and `tools/validation/maxT_unequal_groups_null.m` (the rows
+with z, both nulls; the raw rows are alternatives the pipeline does not
+use).
 
 ### Sequence features
 

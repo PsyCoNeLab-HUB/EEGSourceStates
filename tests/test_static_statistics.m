@@ -238,7 +238,8 @@ function test_leverage_and_skipped_bands(tc)
 % permutation test can reject too often with an extreme score and a
 % spread that changes with it), not with the wild bootstrap or Spearman;
 % the wild bootstrap warns when its distinct draws are fewer than S.n_perm;
-% recordings left out of an anchored band are counted per group
+% recordings left out of an anchored band are counted per group; the sign
+% flips of a comparison warn when their distinct draws are fewer than S.n_perm
 d = tempname;  mkdir(fullfile(d, 'Connectivity'));  c = onCleanup(@() rmdir(d, 's'));
 ids = "s" + (1:30)';
 skipped = strings(30, 1);  skipped([1 2 4 6]) = "alpha_iaf";  skipped(28) = "alpha_iaf theta_iaf";
@@ -288,6 +289,19 @@ writetable(table(ids + "_rest.set", repmat("ok", 30, 1), skipped, 'VariableNames
 lastwarn('');  evalc('check_sample_sizes(S)');  msg = lastwarn();
 verifySubstring(tc, msg, 'Band alpha_iaf: left out of 5 recording(s)');
 verifySubstring(tc, msg, 'SZ - HV: 4 of 15 and 1 of 15');               % s2, s4, s6, s28; s1
+skipped(:) = "";                                     % the sign flips: 30 recordings, 2^29 distinct draws
+writetable(table(ids + "_rest.set", repmat("ok", 30, 1), skipped, 'VariableNames', {'file', 'status', 'bands_skipped'}), ...
+    summary);
+S.group_test = 'sign_flip';  S.n_perm = 2 ^ 30;
+verifyWarning(tc, @() check_sample_sizes(S), 'run_statistics:sign_flip_draws');
+lastwarn('');  evalc('check_sample_sizes(S)');  msg = lastwarn();
+verifySubstring(tc, msg, '2^(n - 1) = 536870912');
+S.n_perm = 2 ^ 29;
+lastwarn('');  evalc('check_sample_sizes(S)');  [~, id] = lastwarn();
+verifyNotEqual(tc, id, 'run_statistics:sign_flip_draws');
+S.group_test = 'permutation';  S.n_perm = 2 ^ 30;
+lastwarn('');  evalc('check_sample_sizes(S)');  [~, id] = lastwarn();
+verifyNotEqual(tc, id, 'run_statistics:sign_flip_draws');
 end
 
 function test_subject_table_text_and_missing_codes(tc)

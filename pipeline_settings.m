@@ -240,6 +240,13 @@ S.covariates    = {'age'};      % group comparisons: ANCOVA with these covariate
                                 % control) is left out, with a warning; a measure is never a covariate of itself
 S.categorical_covariates = {};  % numeric covariates that code categories (e.g. a site coded 1, 2, 3):
                                 % indicators, one per value but the smallest, instead of one straight line
+S.group_test    = 'permutation';   % null of every group comparison (the feature families, the PSD
+                                % clusters, the NBS): 'permutation' (Freedman-Lane: exact when the groups'
+                                % values differ only in their mean, skewed or not; above alpha when a group is
+                                % more variable, most in the NBS) or 'sign_flip' (the residuals of the model
+                                % without the group times random signs, one per recording and draw: PALM's
+                                % -ise; near alpha when the groups differ in spread if the values are
+                                % symmetric, above it when they are skewed; docs/validation.md)
 % Correlations of every feature with clinical scores, in the subjects
 % selected, with covariates partialled out of feature and score. None by
 % default; for example, every column whose name starts with PANSS_, in the
