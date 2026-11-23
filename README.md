@@ -542,9 +542,10 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   sequence features count labels rather than matrix values (the labels
   still come from the same windows).
 - **State maps are not validated.** The simulations recover which state
-  each window is in (84–92% of the windows), not what the states look
-  like: the recovered maps resembled the planted networks weakly, no
-  better than with the channels shuffled (`docs/validation.md`,
+  each window is in (84–92% of the windows in the six-recording test, 89%
+  in the 16 + 16 study), not what the states look like: the recovered maps
+  resembled the planted networks weakly (r 0.08–0.32 per state, against
+  −0.21 to 0.03 with the channel labels shuffled; `docs/validation.md`,
   Simulations). Read a state's strongest network (the figures,
   `state_network_contrast`) as a description; its network-label tests
   (random and spin nulls) ask only whether the edges that define the

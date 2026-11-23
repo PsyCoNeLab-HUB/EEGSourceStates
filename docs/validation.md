@@ -317,9 +317,19 @@ null dataset.
   states was 0.70–0.93, and stability chose three in six seeds and two
   (two states merged) in four, never more; with the channel labels
   shuffled, 39–47% of the windows (ARI 0.01–0.05) and no stable number of
-  states (at most 0.09). 16 + 16 recordings (`run_simulation_study`):
-  0.91 of the windows labelled correctly, time in each state r 0.98–0.99
-  with the truth, the planted group difference found (q = 0.003). A grid
+  states (at most 0.09). 16 + 16 recordings of 182 s on the 61-channel
+  cap (`run_simulation_study`): stability chose three states (0.95; four
+  nearly as stable, 0.93), 89% of the windows got their planted state
+  (chance 34%; ARI 0.69), time in each state r 0.98–0.99 with the truth,
+  the surrogate and continuum tests gave their smallest p (0.05 with 19
+  nulls), and the planted group difference in time spent in state 2 was
+  found (g = 1.43, q = 0.002); the planted correlation with a score
+  (r = 0.60, 16 patients) was estimated at r = 0.61 (p = 0.035) but did
+  not survive the correction (q = 0.67), and correlations null by
+  construction had p < 0.05 in 4.4% of 520 tests. The recovered maps
+  resembled the planted networks weakly (r 0.08–0.32 per state); the same
+  files with their channel labels shuffled gave r −0.21 to 0.03, 36% of
+  the windows (chance 33%; ARI 0.003) and a stability of 0.19. A grid
   of 180 simulated datasets (8 + 8 recordings): the
   stability and the surrogate test's relative excess tracked how well the
   states were recovered (r 0.92 and 0.91); without states, a number of
