@@ -340,16 +340,23 @@ null dataset.
 - **Static-only mode** (`test_static_ground_truth`).
   16 + 16 recordings of 60 s, DMN coupling 0.30 against 0.45: the
   measured within-DMN wPLI followed each recording's planted coupling
-  (r = 0.77); the group difference was found (g = 1.78, q = 0.002; 0.005
-  after the selection of families), but not confined to the DMN: the
-  salience–DMN block differed more (g = 2.29) and 17 other blocks were
-  significant, and the one NBS component (64 edges, in the planted
-  direction) had 32% of its regions in the DMN (source leakage,
-  `docs/static_mode.md`); the score correlated r = 0.67 with within-DMN wPLI in the
-  patients (0.60 planted; q = 0.07). The null dataset (equal coupling, no
-  correlation): within-DMN g = 0.47, q = 0.58, no significant block, no
-  NBS component. The whole-recording matrices equal the windowed
-  functions over the whole stretch (`test_static_estimators`, 1e-10).
+  (r = 0.77); the group difference was found (g = 1.78, family-wise
+  p = 0.0025; 0.005 after the selection of families), but not confined to
+  the DMN: the salience–DMN block differed more (g = 2.29), 8 other blocks
+  were significant, and the NBS component (37 edges, in the planted
+  direction, none in the other) had 31% of its regions in the DMN (source
+  leakage, `docs/static_mode.md`). The score correlated r = 0.67 with
+  within-DMN wPLI in the patients (0.60 planted; p = 0.002 by the wild
+  bootstrap) but not after the correction over its family of 28 network
+  blocks (family-wise p = 0.55): with 16 subjects the bootstrap's null
+  differs between blocks, and blocks with a wider null set the maximum
+  (the max-statistic stays valid but loses power). The three global
+  graph metrics, which follow the same coupling, did correlate (|r|
+  0.62–0.68, family-wise p ≤ 0.008). The null dataset (equal coupling, no
+  correlation): within-DMN g = 0.47 (family-wise p = 0.98), no
+  significant test in the run (0 of 214), no NBS component. The
+  whole-recording matrices equal the windowed functions over the whole
+  stretch (`test_static_estimators`, 1e-10).
 - **The OpenNeuro example** (`examples/settings_openneuro.m`). The release
   code runs it end to end. This shows that the code runs on real
   recordings; it does not validate the methods, which the tests, the

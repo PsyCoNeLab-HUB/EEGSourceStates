@@ -13,7 +13,7 @@ function tests = test_static_ground_truth
 %   network is involved. It is not confined to that network: source leakage
 %   carries the DMN regions' lagged driver into neighbouring regions, so
 %   most network blocks differ too (e.g. within_DMN g 1.8,
-%   between_SAL_DMN g 2.3, 17 other blocks significant) and an NBS
+%   between_SAL_DMN g 2.3, 8 other blocks significant) and an NBS
 %   component spans several networks.
 tests = functiontests(localfunctions);
 end
