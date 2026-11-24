@@ -524,6 +524,23 @@ edges = lines(arrayfun(@(l) l.LineWidth ~= 3, lines));
 verifyEqual(tc, numel(edges), 2);                       % the NaN edge is not drawn
 verifyEqual(tc, sortrows(cell2mat(arrayfun(@(l) l.Color(1:3), edges, 'UniformOutput', false))), ...
     sortrows([ec.positive; ec.negative]), 'AbsTol', 1e-12);
+for mode = ["signed", "weight"]                            % the brain views: every region keeps its
+    fig3 = figure('Visible', 'off');                      % network's colour, whatever the edges' colours
+    c3 = onCleanup(@() close(fig3));
+    ax3 = axes(fig3);
+    G = struct('vertices', [0 0 0; 1 0 0; 0 1 0; 0 0 1], 'faces', [1 2 3; 1 2 4; 1 3 4; 2 3 4]);
+    xyz = [nodes2.x_mni, nodes2.y_mni, nodes2.z_mni];
+    glass_brain(ax3, G, xyz, A, network_colours(drawn), 'top', char(mode));
+    dots3 = findobj(ax3, 'Type', 'scatter');
+    verifyEqual(tc, dots3.CData, network_colours(drawn), 'AbsTol', 1e-12, char(mode));
+    if mode == "signed"
+        e3 = findobj(ax3, 'Type', 'line');
+        verifyEqual(tc, numel(e3), 2);                    % the NaN edge is not drawn
+        verifyEqual(tc, sortrows(cell2mat(arrayfun(@(l) l.Color(1:3), e3, 'UniformOutput', false))), ...
+            sortrows([ec.positive; ec.negative]), 'AbsTol', 1e-12);
+    end
+    clear c3
+end
 note = ['Each half of a circle is one hemisphere; its regions are grouped by their own network ' ...
     'and ordered front to back, so mirrored positions need not hold the same region.'];
 note = [note ' ' note];                                 % longer than the figure is wide on any screen

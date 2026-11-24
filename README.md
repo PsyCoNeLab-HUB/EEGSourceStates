@@ -404,7 +404,8 @@ reading any state result:
 5. The connectograms and brain views of the states in `Network
    visualization/` (`BNS_circular_*`, `BNS_brain_*`), and those of the
    NBS components: one colour per network (the shipped Yeo-7 colours;
-   other networks' colours kept apart); the legend under each gives the
+   other networks' colours kept apart; each region keeps its network's
+   colour in every view, also where the edges are coloured by sign); the legend under each gives the
    networks' full names, the edge colours and, under the connectograms,
    the key of the region labels.
 

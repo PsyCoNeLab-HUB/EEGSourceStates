@@ -25,9 +25,9 @@ ec = edge_colours();
 for e = 1:numel(w)
     s = abs(w(e)) / wmax;
     if strcmp(mode, 'signed')
-        rgb = ec.positive;
-        if w(e) < 0, rgb = ec.negative; end
-        c = [rgb, 0.3 + 0.6 * s];
+        c = ec.positive;                              % the edge's colour (rgb stays the regions')
+        if w(e) < 0, c = ec.negative; end
+        c = [c, 0.3 + 0.6 * s];
     else
         c = [repmat(0.7 - 0.6 * s, 1, 3), 0.35 + 0.55 * s];
     end
