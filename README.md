@@ -624,8 +624,8 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   - Exploratory, outside that adjustment: the NBS (`p_both` is corrected
     over the edges of one comparison only: 30 NBS at 0.05 give about 1.5
     false components; `q_run`, Benjamini–Hochberg over the components of
-    every NBS of the run, in each `NBS_<matrix>.csv` and
-    `NBS/components.csv`) and the network enrichment. The PSD clusters
+    every NBS of the run, in each `NBS_<matrix>.csv`, also one without
+    components, and `NBS/components.csv`) and the network enrichment. The PSD clusters
     are decided like the other tests, in the adjustment over families
     (`cluster_p_bb`); their Benjamini–Hochberg `cluster_q` is descriptive.
   - The permutation p values have a floor of 1/(`S.n_perm` + 1): with

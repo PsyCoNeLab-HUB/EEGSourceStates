@@ -276,6 +276,33 @@ verifyEqual(tc, height(Q0), 0);
 verifyEmpty(tc, txt);
 end
 
+function test_nbs_q_one_component(tc)
+% a run with one component in all and a file without components (header
+% only), in both orders (NBS_full.csv is read before
+% NBS_window_mean.csv): the single q_run equals its p_both (0.03) and the
+% header-only file gets the column, with no rows
+vars = {'comparison', 'contrast', 'component', 'n_edges', 'n_nodes', 'p', 'p_both', 'regions'};
+one = table("P - C", "P > C", 1, 12, 9, 0.015, 0.03, "a; b", 'VariableNames', vars);
+none = cell2table(cell(0, numel(vars)), 'VariableNames', vars);
+files = {'NBS_full.csv', 'NBS_window_mean.csv'};
+for order = 1:2
+    d = fullfile(tc.TestData.out, sprintf('nbs_one_component_%d', order));
+    mkdir(fullfile(d, 'eloreta_alpha_wpli'));
+    writetable(one, fullfile(d, 'eloreta_alpha_wpli', files{order}));
+    writetable(none, fullfile(d, 'eloreta_alpha_wpli', files{3 - order}));
+    [txt, Q] = evalc('nbs_run_q(d, 0.05)');
+    verifySubstring(tc, txt, 'NBS over the run: 1 component(s) in 2 analysis file(s); 1 with q_run <= 0.05');
+    verifyEqual(tc, height(Q), 1);
+    verifyEqual(tc, Q.file, string(files{order}));
+    verifyEqual(tc, Q.q_run, 0.03, 'AbsTol', 1e-12);
+    A = readtable(fullfile(d, 'eloreta_alpha_wpli', files{order}));
+    verifyEqual(tc, A.q_run, 0.03, 'AbsTol', 1e-12);
+    E = readtable(fullfile(d, 'eloreta_alpha_wpli', files{3 - order}));
+    verifyEqual(tc, height(E), 0);
+    verifyTrue(tc, ismember('q_run', E.Properties.VariableNames));
+end
+end
+
 %% Families counted before the tests (family_units, set_scales)
 function test_family_units_correlation_sets(tc)
 % a correlation set is one family however many numeric columns it

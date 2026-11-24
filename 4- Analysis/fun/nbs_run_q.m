@@ -26,7 +26,7 @@ at = 0;
 for k = 1:numel(d)
     m = height(T{k});
     if ~ismember('p_both', T{k}.Properties.VariableNames), continue; end
-    T{k}.q_run = q(at + 1:at + m);
+    T{k}.q_run = reshape(q(at + 1:at + m), m, 1);   % a column, also when the run has one component and m = 0
     at = at + m;
     writetable(T{k}, fullfile(d(k).folder, d(k).name));
     [~, folder] = fileparts(d(k).folder);
