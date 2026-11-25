@@ -220,7 +220,7 @@ end
 % comparisons and correlations, as a feature without states
 iaf_file = fullfile(S.results, 'Connectivity', 'iaf.csv');
 if S.iaf_used && isfile(iaf_file)
-    o = detectImportOptions(iaf_file);
+    o = detectImportOptions(iaf_file, 'FileType', 'text', 'Delimiter', ',');   % run_all writes commas
     o = setvartype(o, intersect({'recording', 'ID', 'IAF_source', 'IAF_flag'}, o.VariableNames), 'string');
     I = readtable(iaf_file, o);
     I = I(~isnan(I.IAF), :);

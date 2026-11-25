@@ -230,10 +230,11 @@ function test_nbs_q_over_the_run(tc)
 % Benjamini-Hochberg over the components of every NBS of a run (all its
 % NBS_<matrix>.csv, in every folder): p_both 0.03 0.2 (alpha) and 0.004
 % (theta) give, by hand, 3 p / rank = 0.012 (0.004), 0.045 (0.03), 0.2:
-% q_run 0.045 0.2 and 0.012 written into each file. A file without
-% p_both and a table of edges (not NBS_*) are left as they are; an NBS
-% without components (header only, as compute_NBS_analysis writes it)
-% adds none but gets the column; a second call replaces q_run
+% q_run 0.045 0.2 and 0.012 written into each file. A file with
+% components but no p_both (with a warning) and a table of edges (not
+% NBS_*) are left as they are; an NBS without components (header only, as
+% compute_NBS_analysis writes it) adds none but gets the column; a second
+% call replaces q_run
 d = fullfile(tc.TestData.out, 'nbs_run');
 mkdir(fullfile(d, 'eloreta_alpha_wpli'));  mkdir(fullfile(d, 'eloreta_beta_wpli'));  mkdir(fullfile(d, 'eloreta_theta_wpli'));
 vars = {'comparison', 'contrast', 'component', 'n_edges', 'n_nodes', 'p', 'p_both', 'regions'};
@@ -246,8 +247,11 @@ writetable(table("P - C", "P > C", 1, 'VariableNames', {'comparison', 'contrast'
     fullfile(d, 'eloreta_beta_wpli', 'NBS_full.csv'));
 writetable(table("P - C", "P > C", 1, 30, 14, 0.002, 0.004, "e; f", 'VariableNames', vars), ...
     fullfile(d, 'eloreta_theta_wpli', 'NBS_full.csv'));
+lastwarn('');
 [txt, Q] = evalc('nbs_run_q(d, 0.05)');
 verifySubstring(tc, txt, 'NBS over the run: 3 component(s) in 4 analysis file(s); 2 with q_run <= 0.05');
+[~, id] = lastwarn();
+verifyEqual(tc, id, 'nbs_run_q:no_p_both');                % the beta file: one component, no p_both
 verifyEqual(tc, height(Q), 3);
 verifyEqual(tc, Q.Properties.VariableNames(1:2), {'folder', 'file'});
 verifyEqual(tc, sortrows(Q(:, {'folder', 'p_both', 'q_run'}), 'p_both'), ...
@@ -267,13 +271,44 @@ verifyEqual(tc, sortrows(Q2.q_run), [0.012; 0.045; 0.2], 'AbsTol', 1e-12);
 A = readtable(fullfile(d, 'eloreta_alpha_wpli', 'NBS_full.csv'));
 verifyEqual(tc, nnz(startsWith(A.Properties.VariableNames, 'q_run')), 1);
 verifyEqual(tc, height(nbs_run_q(fullfile(d, 'none'), 0.05)), 0);   % no NBS folder
-d0 = fullfile(tc.TestData.out, 'nbs_run_without_p');      % no p_both anywhere: nothing, silently
+d0 = fullfile(tc.TestData.out, 'nbs_run_without_p');      % no p_both anywhere: no q, only the warning
 mkdir(fullfile(d0, 'a'));
 writetable(table("P - C", "P > C", 1, 'VariableNames', {'comparison', 'contrast', 'component'}), ...
     fullfile(d0, 'a', 'NBS_full.csv'));
+lastwarn('');
 [txt, Q0] = evalc('nbs_run_q(d0, 0.05)');
 verifyEqual(tc, height(Q0), 0);
-verifyEmpty(tc, txt);
+verifyFalse(tc, contains(txt, 'NBS over the run'));
+[~, id] = lastwarn();
+verifyEqual(tc, id, 'nbs_run_q:no_p_both');
+end
+
+function test_nbs_q_delimiter_given(tc)
+% an NBS file with more spaces (labels, region lists) than commas: the
+% automatic detection of readtable (R2024b, R2026a) takes the space as the
+% delimiter and line 2 as the header, so the file had no p_both and its
+% components were left out of q_run without a message. Read with the
+% comma given, all 4 + 1 components count. By hand: p_both sorted 0.0208
+% 0.0548 0.1176 0.5711 1, times 5 / rank: q 0.104 0.137 0.196 0.713875 1
+vars = {'comparison', 'contrast', 'component', 'n_edges', 'n_nodes', 'p', 'p_both', 'regions'};
+d = fullfile(tc.TestData.out, 'nbs_spaces');
+mkdir(fullfile(d, 'eloreta_theta_wpli'));
+f = fullfile(d, 'eloreta_theta_wpli', 'NBS_full.csv');
+writetable(table(repmat("P - C", 4, 1), repmat("P > C", 4, 1), (1:4)', [2; 11; 1; 5], [3; 9; 2; 6], ...
+    [0.2855; 0.0104; 0.6293; 0.0588], [0.5711; 0.0208; 1; 0.1176], ...
+    ["a L; b R; c R"; "d L; d R; e L; e R; f R; g L; g R; h R; i L"; "j R; k R"; "l R; m L; m R; h L; i R; n R"], ...
+    'VariableNames', vars), f);
+writetable(table("P - C", "P > C", 1, 6, 7, 0.0274, 0.0548, "a L; o R", 'VariableNames', vars), ...
+    fullfile(d, 'eloreta_theta_wpli', 'NBS_window_mean.csv'));
+lastwarn('');
+[txt, Q] = evalc('nbs_run_q(d, 0.05)');
+verifySubstring(tc, txt, 'NBS over the run: 5 component(s) in 2 analysis file(s); 0 with q_run <= 0.05');
+[~, id] = lastwarn();
+verifyEmpty(tc, id);                                       % no renamed headers, no file left out
+verifyEqual(tc, sort(Q.q_run), [0.104; 0.137; 0.196; 0.713875; 1], 'AbsTol', 1e-12);
+A = readtable(f, 'FileType', 'text', 'Delimiter', ',', 'TextType', 'string');
+verifyEqual(tc, A.q_run, [0.713875; 0.104; 1; 0.196], 'AbsTol', 1e-12);
+verifyEqual(tc, A.regions(2), "d L; d R; e L; e R; f R; g L; g R; h R; i L");
 end
 
 function test_nbs_q_one_component(tc)

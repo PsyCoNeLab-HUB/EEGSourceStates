@@ -90,12 +90,13 @@ minutes = toc(t) / 60;
 
 % what was found
 out = analysis_dir(S);
+rd = @(f) readtable(f, 'FileType', 'text', 'Delimiter', ',', 'TextType', 'string');   % the pipeline's tables: commas, not guessed
 measure = S.static_measures{1};
 if ismember('wpli', S.static_measures), measure = 'wpli'; end
 tag = sprintf('%s_%s_%s', S.inv{1}, S.bands(1).name, measure);
 sdir = fullfile(out, 'Statistical analysis', tag);
 ndir = fullfile(out, 'NBS', tag);
-G = readtable(fullfile(sdir, 'static_networks_full_group_comparison.csv'), 'TextType', 'string');
+G = rd(fullfile(sdir, 'static_networks_full_group_comparison.csv'));
 feat = "within_" + string(p.network);
 rep.planted = struct('network', p.network, 'coupling', p.coupling, 'n_per_group', p.n_per_group, ...
     'band_hz', p.band, 'planted_r', p.planted_r);
@@ -105,18 +106,18 @@ rep.group_effect = G(G.Parameter == feat, {'Parameter', 'g', 't', 'p_unc', 'p_ma
 [~, ib] = max(abs(G.g));
 rep.best_block = G(ib, {'Parameter', 'g', 'q_fdr'});
 rep.other_blocks = G(G.significant & G.Parameter ~= feat, {'Parameter', 'g', 'p_bb'});
-F = readtable(fullfile(sdir, 'features_full.csv'), 'TextType', 'string');
+F = rd(fullfile(sdir, 'features_full.csv'));
 v = F(F.feature == feat, :);
 [ok, row] = ismember(truth.ids, v.id);
 rep.coupling_r = corr(truth.coupling(ok), v.value(row(ok)));
 E = table();
 ef = fullfile(ndir, 'enrichment_full.csv');
 if isfile(ef)
-    E = readtable(ef, 'TextType', 'string');
+    E = rd(ef);
     E = E(E.network_a == string(p.network) & E.network_b == string(p.network), :);
 end
 rep.enrichment = E;
-N = readtable(fullfile(ndir, 'NBS_full.csv'), 'TextType', 'string');
+N = rd(fullfile(ndir, 'NBS_full.csv'));
 N = N(N.p_both < S.alpha, :);
 inside = nan(height(N), 1);
 for i = 1:height(N)
@@ -128,7 +129,7 @@ rep.nbs = N;
 C = table();
 cf = fullfile(sdir, 'static_networks_full_correlations.csv');
 if isfile(cf)
-    C = readtable(cf, 'TextType', 'string');
+    C = rd(cf);
     C = C(C.Parameter == feat, {'Scale', 'r', 'p_unc', 'p_maxT_family', 'p_bb', 'significant'});
 end
 rep.correlation = C;

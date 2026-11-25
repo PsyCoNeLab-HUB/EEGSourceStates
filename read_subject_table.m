@@ -130,7 +130,7 @@ if ~isfile(f)
     end
     return
 end
-o = detectImportOptions(f);
+o = detectImportOptions(f, 'FileType', 'text', 'Delimiter', ',');   % the pipeline writes commas
 o = setvartype(o, intersect({'recording', 'ID', 'IAF_source', 'IAF_flag'}, o.VariableNames), 'string');
 I = readtable(f, o);
 cols = setdiff(I.Properties.VariableNames, [{'recording', 'ID'}, T.Properties.VariableNames], 'stable');

@@ -126,7 +126,7 @@ rep.group_effect = table();  rep.n_group_tests = 0;  rep.n_group_significant_fdr
 f = fullfile(st, 'microfeatures_smoothed_group_comparison.csv');
 if ~isfile(f), f = fullfile(st, 'microfeatures_raw_group_comparison.csv'); end   % raw labels only (dwPLI states)
 if isfile(f)
-    G = readtable(f, 'TextType', 'string');
+    G = readtable(f, 'FileType', 'text', 'Delimiter', ',', 'TextType', 'string');   % commas, not guessed
     rep.group_effect = G(G.Parameter == "Coverage" & G.state == m2, :);
     rep.n_group_tests = height(G);
     rep.n_group_significant_fdr = nnz(G.q_fdr < S.alpha);
@@ -138,7 +138,7 @@ rep.planted_corr = table();  rep.n_null_corr = 0;  rep.null_corr_significant = 0
 f = fullfile(st, 'microfeatures_smoothed_correlations.csv');
 if ~isfile(f), f = fullfile(st, 'microfeatures_raw_correlations.csv'); end
 if isfile(f)                                % none with too few subjects per group
-    Cr = readtable(f, 'TextType', 'string');
+    Cr = readtable(f, 'FileType', 'text', 'Delimiter', ',', 'TextType', 'string');
     rep.planted_corr = Cr(Cr.Scale == "PSYRATS_AudHall_Scale" & Cr.Parameter == "Coverage" & Cr.state == m2, :);
     null = Cr.Scale ~= "PSYRATS_AudHall_Scale";
     rep.n_null_corr = nnz(null);

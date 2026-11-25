@@ -9,13 +9,23 @@ function Q = nbs_run_q(nbs_dir, alpha)
 %   and Q, one row per component (folder, file and the file's columns).
 %   The NBS stays exploratory, outside the adjustment over families of the
 %   other analyses: p_both controls the error of one analysis, q_run the
-%   false discoveries among the components of all of them.
+%   false discoveries among the components of all of them. A file with
+%   components but no p_both is left out, with a warning.
 Q = table();
 if ~isfolder(nbs_dir), return; end
 d = dir(fullfile(nbs_dir, '**', 'NBS_*.csv'));
 T = cell(numel(d), 1);
 for k = 1:numel(d)
-    T{k} = readtable(fullfile(d(k).folder, d(k).name), 'TextType', 'string');
+    f = fullfile(d(k).folder, d(k).name);
+    % comma-separated, header on line 1 (compute_NBS_analysis): given, not
+    % guessed, since guessing can take the spaces of the text columns (the
+    % region lists) as the delimiter and another line as the header
+    T{k} = readtable(f, 'FileType', 'text', 'Delimiter', ',', 'NumHeaderLines', 0, ...
+        'ReadVariableNames', true, 'TextType', 'string');
+    if height(T{k}) > 0 && ~ismember('p_both', T{k}.Properties.VariableNames)
+        warning('nbs_run_q:no_p_both', '%s has %d component(s) but no p_both column: left out of q_run', ...
+            f, height(T{k}));
+    end
 end
 p = cell2mat(cellfun(@(t) pboth(t), T, 'UniformOutput', false));
 if isempty(p)

@@ -1124,7 +1124,10 @@ writetable(table(["P - C"; "P - C"], [12; 5], [0.004; 0.03], 'VariableNames', {'
 writetable(table("P - C", 7, 0.2, 'VariableNames', {'comparison', 'edges', 'p_both'}), ...
     fullfile(d, 'eloreta_theta_wpli', 'NBS_full.csv'));
 writetable(table("P - C", 'VariableNames', {'comparison'}), fullfile(d, 'eloreta_theta_wpli', 'NBS_window_mean.csv'));
+lastwarn('');
 [~, Q] = evalc('nbs_run_q(d, 0.05)');
+[~, id] = lastwarn();
+verifyEqual(tc, id, 'nbs_run_q:no_p_both');                % the window-mean file: a row, no p_both
 verifyEqual(tc, height(Q), 3);
 verifyEqual(tc, sort(Q.q_run), sort(fdr_bh([0.004; 0.03; 0.2])), 'AbsTol', 1e-12);
 X = readtable(fullfile(d, 'eloreta_alpha_wpli', 'NBS_full.csv'));
