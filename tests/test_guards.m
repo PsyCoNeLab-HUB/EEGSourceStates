@@ -14,7 +14,8 @@ function tests = test_guards
 %     the data used or of poor specparam fits that differs between the
 %     groups, a fit range above 0.35 x the sampling rate;
 %   - the statistics: negative edges of an amplitude correlation;
-%   - setup_toolboxes: a toolbox without a licence.
+%   - setup_toolboxes: a toolbox without a licence; Brainstorm's own
+%     process_fooof before FieldTrip's copy on the path.
 %   Stage 1 runs once, on two recordings of static_test_recordings (static
 %   only, eLORETA, wPLI and orthogonalised AEC); the PSD analysis on ten
 %   recordings simulated here (100 Hz, sensor level). Warnings that the code
@@ -414,4 +415,44 @@ function remove_licence(d, ws)
 rmpath(d);
 clear('license');
 warning(ws);
+end
+
+function test_brainstorm_specparam_first_on_the_path_stops(tc)
+% Brainstorm's whole folder on the path, as when Brainstorm was started in
+% the session: its own process_fooof (a stand-in, in Brainstorm's folder
+% layout) comes before FieldTrip's copy. setup_toolboxes stops when the run
+% fits specparam (the PSD analysis), naming the copy found and the folder to
+% take off the path, and goes on when the run makes no such fit
+bst = fullfile(tc.TestData.tmp, 'standin', 'brainstorm3');
+d = fullfile(bst, 'toolbox', 'process', 'functions');
+mkdir(d);
+writelines(["function varargout = process_fooof(varargin) %#ok<STOUT>"
+    "% stand-in for a test: Brainstorm's own copy, first on the path"
+    "error('test_guards:standin', 'stand-in of Brainstorm''s process_fooof');"
+    "end"], fullfile(d, 'process_fooof.m'));
+addpath(d);
+c = onCleanup(@() remove_standin_fooof(d));
+found = which('process_fooof');
+verifyTrue(tc, endsWith(found, fullfile('standin', 'brainstorm3', 'toolbox', 'process', 'functions', ...
+    'process_fooof.m')));                           % the stand-in comes first
+S = static_test_settings();
+S.parallel = false;
+verifyTrue(tc, S.psd.run);                          % the PSD analysis fits specparam
+err = MException('test_guards:none', 'setup_toolboxes did not stop');
+try
+    quiet(@() setup_toolboxes(S));
+catch err
+end
+verifyEqual(tc, err.identifier, 'setup_toolboxes:specparam');
+verifySubstring(tc, err.message, found);
+verifySubstring(tc, err.message, sprintf('rmpath(genpath(''%s''))', fileparts(fileparts(fileparts(fileparts(found))))));
+S.psd.run = false;                                  % no fit: no PSD analysis, no spectral profile
+S.spectral_profile = false;                         % (static_test_settings: none), no IAF specparam check
+S.iaf.checks = {'irasa'};
+quiet(@() setup_toolboxes(S));
+end
+
+function remove_standin_fooof(d)
+rmpath(d);
+clear('process_fooof');
 end

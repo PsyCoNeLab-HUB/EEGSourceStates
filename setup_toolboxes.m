@@ -34,7 +34,12 @@ function S = setup_toolboxes(S)
 %   On Windows, stops with the remedy when FieldTrip's MEX files cannot be
 %   loaded (they need Microsoft's Visual C++ 2010 runtime). Warns when the
 %   Signal Processing or the Statistics and Machine Learning Toolbox has no
-%   licence (setup_toolboxes:licence).
+%   licence (setup_toolboxes:licence). Stops (setup_toolboxes:specparam)
+%   when the run fits specparam (the PSD analysis, the spectral profile, the
+%   IAF's specparam check) and a process_fooof other than FieldTrip's copy
+%   comes first on the path: Brainstorm's own, there when Brainstorm's whole
+%   folder is (Brainstorm started in the session, or its folders in the
+%   saved path), whose other options would make every fit fail.
 if nargin < 1, S = pipeline_settings(); end
 S = check_settings(S);
 tb = S.toolboxes;
@@ -93,6 +98,7 @@ global ft_default %#ok<GVMIS>
 ft_default.checksize = 1e7;
 ft_default.showcallinfo = 'no';
 ft_default.trackcallinfo = 'no';
+specparam_check(S, psd_iaf);           % FieldTrip's copy of Brainstorm's specparam, not Brainstorm's own
 
 % signal_entropy (only with S.energy_entropy, a feature of the states): found,
 % not put on the path (see above); a static-only run does not use it
@@ -189,6 +195,46 @@ if ~isempty(miss)
     warning('setup_toolboxes:licence', ['No licence found for the %s, which the pipeline needs ' ...
         '(README, section 1): the first call of its functions will stop the run.'], strjoin(miss, ' and the '));
 end
+end
+
+function specparam_check(S, psd_iaf)
+% The spectral fits (specparam: Brainstorm's process_fooof) use FieldTrip's
+% copy, in its external/brainstorm, as FieldTrip's ft_freqanalysis does:
+% both read its options, and the pipeline was validated with it. When
+% Brainstorm's whole folder is on the path (Brainstorm started in this
+% MATLAB session, or its folders in the saved path or startup.m), its own
+% process_fooof (toolbox/process/functions) comes first, and FieldTrip does
+% not add its copy, since it finds one. That copy has other options (no
+% 'peaktype' in Brainstorm 3.250107), so every fit fails, one recording
+% after another (the PSD analysis, the spectral profile, the IAF's
+% specparam check). Stopped here, before any recording, when the run makes
+% such fits. No process_fooof on the path: FieldTrip adds its copy at the
+% first fit.
+iaf_fits = (S.iaf_used || psd_iaf || S.spectral_profile) && ismember('specparam', S.iaf.checks);
+if ~(S.psd.run || S.spectral_profile || iaf_fits), return; end
+found = which('process_fooof');
+if isempty(found), return; end
+ft = fullfile(fileparts(which('ft_defaults')), 'external', 'brainstorm');
+here = fileparts(found);
+plain = @(p) regexprep(strrep(char(p), '\', '/'), '/+$', '');   % one folder, whichever separators
+if strcmp(plain(here), plain(ft)) || (ispc && strcmpi(plain(here), plain(ft))), return; end
+[up, f3] = fileparts(here);
+[up, f2] = fileparts(up);
+[bst, f1] = fileparts(up);
+if strcmp(f1, 'toolbox') && strcmp(f2, 'process') && strcmp(f3, 'functions')   % Brainstorm's own copy
+    msg = sprintf(['Brainstorm''s whole folder is on the MATLAB path (Brainstorm started in this session, or its ' ...
+        'folders in the saved path or startup.m): its own process_fooof (%s) comes before FieldTrip''s copy (%s). ' ...
+        'Restart MATLAB without starting Brainstorm (and take its folders out of the saved path or startup.m), ' ...
+        'or, for this session: rmpath(genpath(''%s'')) (its warnings about folders not on the path are harmless). ' ...
+        'The pipeline adds the two Brainstorm folders it uses itself (toolbox/math and toolbox/core, from ' ...
+        'S.toolbox_paths.brainstorm or S.toolboxes)'], found, ft, bst);
+else
+    msg = sprintf(['%s comes before FieldTrip''s copy of process_fooof (%s) on the MATLAB path. Take its folder ' ...
+        'off the path: rmpath(''%s'')'], found, ft, here);
+end
+error('setup_toolboxes:specparam', ['%s.\nThe spectral fits (specparam) use FieldTrip''s copy of Brainstorm''s ' ...
+    'process_fooof, as FieldTrip''s ft_freqanalysis does: with another copy every fit of the PSD analysis, the ' ...
+    'spectral profile and the IAF''s specparam check would fail (README, section 2).'], msg);
 end
 
 function fieldtrip_mex_check()
