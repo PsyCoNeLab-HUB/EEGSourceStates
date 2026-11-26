@@ -30,6 +30,10 @@ function V = psd_vertex_maps(S, L, out)
 %   without S.anatomy_individual; otherwise, or when the spectra were
 %   computed without S.psd.vertex_maps, nothing is written (a message says
 %   why).
+%   The log gets a line before the sources' spectra are read and, as the
+%   figures are drawn, a line per figure (its number, file and seconds):
+%   each shows every source in every band, which can take a while on a
+%   computer without a graphics card.
 V = struct([]);
 o = S.psd;
 if ~o.vertex_maps, return; end
@@ -51,6 +55,7 @@ for k = find(strcmp({L.level}, 'source'))
     nr = numel(Lk.stems);
     vals = struct();
     nv = [];
+    fprintf('Vertex maps (%s): reading the sources'' spectra of %d recordings\n', Lk.inverse, nr);
     for i = 1:nr
         c = fullfile(S.results, 'PSD', 'spectra', 'source', [Lk.stems{i} '.mat']);
         w = load(c, 'r');
@@ -170,6 +175,10 @@ seq = parula(256);
 div = diverging_map();
 bands = Vk.bands;
 n_r = numel(Vk.correlations);
+n_fig = numel(meas) * (sum(arrayfun(@(G) 1 + ~isempty(G.(meas{1}).g), Vk.groups)) + (n_r <= 10) * n_r);
+fprintf('Vertex maps (%s): drawing %d figure(s), every source in %d band(s) (a line per figure)\n', ...
+    Vk.inverse, n_fig, numel(bands));
+n_done = 0;
 for m = meas
     for G = Vk.groups                                 % (no comparisons: one group, all recordings)
         mu = double(G.(m{1}).mean);
@@ -182,11 +191,17 @@ for m = meas
             stem = [stem '_' safe(G.name)];
             what = sprintf('group means and Hedges'' g (%s)', G.name);
         end
+        tf = tic;
         draw(geo, P, heads, g, bands, views, names, seq, div, unit_label(m{1}), 'Hedges'' g', ...
             sprintf('%s, %s power of every source: %s; descriptive, not tested', Vk.inverse, m{1}, what), ...
             fullfile(fig_dir, [stem '.png']));
-        if ~isempty(g), brains_3d(geo, g, bands, div, sprintf('%s, %s power: Hedges'' g (%s; descriptive)', ...
-                Vk.inverse, m{1}, G.name), fullfile(fig_dir, [stem '.fig'])); end
+        n_done = drawn(n_done, n_fig, [stem '.png'], tf);
+        if ~isempty(g)
+            tf = tic;
+            brains_3d(geo, g, bands, div, sprintf('%s, %s power: Hedges'' g (%s; descriptive)', ...
+                Vk.inverse, m{1}, G.name), fullfile(fig_dir, [stem '.fig']));
+            n_done = drawn(n_done, n_fig, [stem '.fig'], tf);
+        end
     end
     if n_r > 10
         if strcmp(m{1}, meas{1})
@@ -197,12 +212,20 @@ for m = meas
     for C = Vk.correlations
         rname = 'r';
         if strcmpi(C.type, 'spearman'), rname = 'Spearman r'; end
+        file = sprintf('vertex_%s_%s_r_%s_%s.png', m{1}, Vk.inverse, safe(C.set), safe(C.scale));
+        tf = tic;
         draw(geo, {}, {}, double(C.(m{1})), bands, views, names, seq, div, '', rname, ...
             sprintf('%s, %s power of every source: %s with %s (%s, n = %d; descriptive, not tested)', Vk.inverse, ...
-            m{1}, rname, C.scale, C.set, C.n), fullfile(fig_dir, sprintf('vertex_%s_%s_r_%s_%s.png', m{1}, ...
-            Vk.inverse, safe(C.set), safe(C.scale))));
+            m{1}, rname, C.scale, C.set, C.n), fullfile(fig_dir, file));
+        n_done = drawn(n_done, n_fig, file, tf);
     end
 end
+end
+
+function n = drawn(n, n_fig, file, t)
+% a line of the log per figure: its number, file and the seconds it took
+n = n + 1;
+fprintf('  [%d/%d] %s (%.0f s)\n', n, n_fig, file, toc(t));
 end
 
 function draw(geo, P, heads, E, bands, views, names, seq, div, plabel, elabel, ttl, file)

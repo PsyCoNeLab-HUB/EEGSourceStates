@@ -362,7 +362,7 @@ with a message, and steps 1 to 5 are unchanged.
 
 | File | Content |
 |---|---|
-| `psd_log.txt`, `provenance_psd.mat` | the log (channels left out, failures, the tests), the settings, recordings, families and summary |
+| `psd_log.txt`, `provenance_psd.mat` | the log (channels left out, failures, the tests, a line as each part of the figures and each map of every source is drawn), the settings, recordings, families and summary |
 | `recordings.csv` | one row per recording: status, rate, seconds analysed, seconds and share inside the Welch segments (`used_s`, `used_share`), pieces, Welch segments, channels, IAF (and its flag), the strongest narrow line (`line_hz`, `line_ratio`, `line_channels`: see Line noise), the bands whose periodic power starts less than 2 Hz above the start of the fit (`near_fit_start`: see Reading the measures), and per level the median specparam R², the shares of fits with R² below 0.9 and with 3 peaks (`fit_r2_low_<level>`, `peaks_at_limit_<level>`) and, with `S.psd.min_r2`, of fits left out (`fit_excluded_<level>`), the share of channels/regions with an alpha peak and the number whose spectrum rises over the fit range (`rising_<level>`); the muscle index `hf_temporal` (log10 of the share of 30–45 Hz in the 1–45 Hz power of the temporal channels' mean spectrum, as the spectral profile's; descriptive) |
 | `values_<level>_<measure>.csv` | the measures: one row per recording, a column per band and channel or region (`alpha__O1`) or per channel or region (exponent, offset, alpha frequency, `alpha_cog` (not tested), fit R²) |
 | `psd_values.mat` | the same and the spectra (recording × channel/region × frequency), for other plots |

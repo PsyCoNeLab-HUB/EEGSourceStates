@@ -44,6 +44,11 @@ function psd_figures(S, L, stats, fig_dir)
 %       cluster figures of the clusters significant within their family
 %       only; the same file names. Exploratory: about S.alpha x F of the F
 %       families reach it by chance
+%   The log gets a line as each part is drawn (each level's spectra and box
+%   plots, each measure's maps, the cluster figures: the files written and
+%   the minutes they took) and the total, since drawing, above all the
+%   cortex maps in 3-D, can take a while on a computer without a graphics
+%   card.
 if ~isfolder(fig_dir), mkdir(fig_dir); end
 wf_dir = fullfile(fig_dir, 'within_family');
 for f = [dir(fullfile(fig_dir, '*.png')); dir(fullfile(fig_dir, '*.fig')); dir(fullfile(wf_dir, '*.png')); ...
@@ -59,6 +64,10 @@ try
 catch
 end
 cmap = diverging_map();
+fprintf(['PSD figures: %d level(s), in %s (a line as each part is drawn; the cortex maps, also saved in 3-D, ' ...
+    'take longest)\n'], numel(L), fig_dir);
+t_all = tic;  tp = tic;  nf = 0;                  % progress: the time and the files of the last line
+dirs = {fig_dir, wf_dir};
 for k = 1:numel(L)
     Gr = psd_groups(S, T, L(k));
     geo = cortex_geometry(S, L(k));
@@ -71,6 +80,7 @@ for k = 1:numel(L)
             box_figure(L(k), Gr(c), 'other', o, fig_dir);
         end
     end
+    [nf, tp] = progress(sprintf('%s: spectra and box plots', L(k).name), dirs, nf, tp);
     if isempty(stats.res), continue; end
     res = stats.res(strcmp({stats.res.level}, L(k).name));
     for m = map_measures(o)
@@ -115,6 +125,7 @@ for k = 1:numel(L)
                 map_figure(L(k), geo, within_panels(P), cmap, ttl, rname, fullfile(wf_dir, file), true);
             end
         end
+        [nf, tp] = progress(sprintf('%s: maps of %s', L(k).name, map_title(m{1})), dirs, nf, tp);
     end
     if isfield(stats, 'clusters') && height(stats.clusters)
         Cl = stats.clusters;
@@ -124,8 +135,10 @@ for k = 1:numel(L)
             w = here & ~Cl.cluster_significant & cluster_within_family(Cl, res, S.alpha);
             cluster_figures(S, T, L(k), Gr, Cl, res, wf_dir, find(w), true);
         end
+        [nf, tp] = progress(sprintf('%s: cluster figures', L(k).name), dirs, nf, tp);
     end
 end
+fprintf('PSD figures: %d file(s) in %.1f min\n', nf, toc(t_all) / 60);
 if within || isfolder(wf_dir)                     % its README.txt, or the folder removed when empty
     fams = table();
     if isfield(stats, 'families'), fams = stats.families; end
@@ -133,6 +146,18 @@ if within || isfolder(wf_dir)                     % its README.txt, or the folde
     if within, kind = 'psd'; end
     within_family_note(wf_dir, kind, S.alpha, fams);
 end
+end
+
+function [n, t] = progress(what, dirs, n, t)
+% a line of the log as each part is drawn: the files written since the last
+% line (.png and the 3-D .fig, in the figures folder and within_family) and
+% the minutes they took
+m = 0;
+for d = dirs
+    m = m + numel(dir(fullfile(d{1}, '*.png'))) + numel(dir(fullfile(d{1}, '*.fig')));
+end
+fprintf('  %s: %d file(s), %.1f min\n', what, m - n, toc(t) / 60);
+n = m;  t = tic;
 end
 
 
