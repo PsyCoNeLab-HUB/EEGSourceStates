@@ -25,6 +25,11 @@ function M = psd_measures(f, P, fit, o, iaf, iaf_opt)
 %   Per unit:
 %   exponent, offset   the aperiodic fit (log10 P = offset - exponent log10 f)
 %   fit_r2             R^2 of the specparam model
+%   fit_excluded       true when o.min_r2 (S.psd.min_r2) is set and fit_r2 is
+%              below it: the measures of the fit (exponent, offset,
+%              periodic, alpha_frequency, alpha_cog) are then NaN and
+%              alpha_peak false, so a poor fit is not tested; absolute and
+%              relative power do not depend on the fit and are kept
 %   n_peaks            its number of peaks; peaks_at_limit true when it
 %              has the most specparam allows (fit.max_peaks, 3): further
 %              peaks were then left in the aperiodic fit. A lower bound:
@@ -71,7 +76,7 @@ total = band_power(f, P, o.total(1), o.total(2));
 M = struct('absolute', nan(n, nb), 'relative', nan(n, nb), 'periodic', nan(n, nb), ...
     'exponent', fit.exponent, 'offset', fit.offset, 'fit_r2', fit.r2, 'alpha_frequency', nan(n, 1), ...
     'alpha_peak', false(n, 1), 'alpha_cog', nan(n, 1), 'edges', edges, 'left_out', left_out, ...
-    'n_peaks', cellfun(@(p) size(p, 1), fit.peaks(:)), 'peaks_at_limit', false(n, 1));
+    'n_peaks', cellfun(@(p) size(p, 1), fit.peaks(:)), 'peaks_at_limit', false(n, 1), 'fit_excluded', false(n, 1));
 if isfield(fit, 'max_peaks'), M.peaks_at_limit = M.n_peaks >= fit.max_peaks; end
 M.n_peaks(isnan(fit.r2(:))) = NaN;                 % no fit
 flat = log10(P) - fit.ap;                          % NaN outside the fit range
@@ -102,6 +107,12 @@ for c = 1:n
     if sum(above(c, :)) >= 0.05 * sum(P(c, in))
         M.alpha_cog(c) = sum(f(in) .* above(c, :)) / sum(above(c, :));
     end
+end
+if isfield(o, 'min_r2') && ~isempty(o.min_r2)        % fits below the R^2 asked for: their measures left out
+    poor = fit.r2(:) < o.min_r2;
+    M.fit_excluded = poor;
+    M.exponent(poor) = NaN;  M.offset(poor) = NaN;  M.periodic(poor, :) = NaN;
+    M.alpha_frequency(poor) = NaN;  M.alpha_cog(poor) = NaN;  M.alpha_peak(poor) = false;
 end
 end
 

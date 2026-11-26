@@ -128,6 +128,45 @@ in = f >= 7.5 & f <= 11.5;
 verifyEqual(tc, 10 .^ M1.absolute(2, end), trapz(f(in), P(2, in)), 'RelTol', 1e-12);
 end
 
+function test_fits_below_min_r2_left_out(tc)
+% S.psd.min_r2: the measures of a poor fit NaN, the band powers kept
+S = tc.TestData.S;
+f = 1:0.25:45;
+ap = 2 - 1.5 * log10(f);
+P = [10 .^ (ap + 0.6 * exp(-(f - 10) .^ 2 / 2)); 10 .^ (ap + 0.5 * exp(-(f - 10.5) .^ 2 / 2)); 10 .^ ap];
+fit = psd_specparam(f, P, [2 40]);
+fit.r2 = [0.95; 0.5; 0.85];                                   % the second fit poor
+verifyEmpty(tc, S.psd.min_r2);                                % default: every fit used
+M = psd_measures(f, P, fit, S.psd, NaN, S.iaf);
+verifyFalse(tc, any(M.fit_excluded));
+o = S.psd;  o.min_r2 = 0.8;
+G = psd_measures(f, P, fit, o, NaN, S.iaf);
+verifyEqual(tc, G.fit_excluded, [false; true; false]);
+for name = {'exponent', 'offset', 'alpha_frequency', 'alpha_cog'}
+    verifyTrue(tc, isnan(G.(name{1})(2)), name{1});
+    verifyEqual(tc, G.(name{1})([1 3]), M.(name{1})([1 3]), name{1});
+end
+verifyTrue(tc, all(isnan(G.periodic(2, :))));
+verifyFalse(tc, G.alpha_peak(2));
+verifyTrue(tc, M.alpha_peak(2));
+verifyEqual(tc, G.periodic([1 3], :), M.periodic([1 3], :));
+verifyEqual(tc, G.absolute, M.absolute);                      % not from the fit: kept
+verifyEqual(tc, G.relative, M.relative);
+verifyEqual(tc, G.fit_r2, M.fit_r2);
+for v = {1, 0, -0.2, 'a', [0.5 0.6], NaN}                    % between 0 and 1, or []
+    S2 = S;  S2.psd = struct('min_r2', v);
+    verifyError(tc, @() check_settings(S2), 'check_settings:psd');
+end
+S2 = S;  S2.psd = struct('min_r2', 0.8);
+verifyEqual(tc, getfield(check_settings(S2), 'psd', 'min_r2'), 0.8); %#ok<GFLD>
+% a run made before the setting existed: [] the same, a value a change
+A = struct('psd', struct('n_perm', []));
+verifyEmpty(tc, settings_changes(A, struct('psd', struct('n_perm', [], 'min_r2', []))));
+verifyEqual(tc, settings_changes(A, struct('psd', struct('n_perm', [], 'min_r2', 0.8))), {'psd.min_r2'});
+verifyEqual(tc, settings_changes(struct('psd', struct('min_r2', 0.8)), A), {'psd.min_r2'});
+verifyEmpty(tc, settings_changes(struct('min_r2', 0.8), struct()));   % only as a field of S.psd
+end
+
 function test_peak_width_floor_of_two_bins(tc)
 % a peak is at least two frequency bins wide (2 SD): on 0.5-Hz bins (2-s
 % segments) an alpha peak of SD 0.3 Hz on a 1/f spectrum is fitted with an

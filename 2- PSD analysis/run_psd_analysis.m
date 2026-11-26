@@ -369,7 +369,7 @@ for k = 1:numel(names)
     M = struct('absolute', nan(nr, K, nb), 'relative', nan(nr, K, nb), 'periodic', nan(nr, K, nb), ...
         'exponent', nan(nr, K), 'offset', nan(nr, K), 'fit_r2', nan(nr, K), 'alpha_frequency', nan(nr, K), ...
         'alpha_peak', false(nr, K), 'alpha_cog', nan(nr, K), 'edges', nan(nr, nb, 2), ...
-        'n_peaks', nan(nr, K), 'peaks_at_limit', false(nr, K));
+        'n_peaks', nan(nr, K), 'peaks_at_limit', false(nr, K), 'fit_excluded', false(nr, K));
     left = false(nr, nb);                            % bands not computed (psd_measures, left_out)
     chk = [];                                        % the regions: both spectra's measures (psd_region_check)
     if strcmp(lev{k}, 'source')
@@ -407,7 +407,8 @@ for k = 1:numel(names)
         pow(i, :, :) = P;
         flat(i, :, :) = log10(P) - fit.ap;
         for f = {'absolute', 'relative', 'periodic'}, M.(f{1})(i, :, :) = m.(f{1}); end
-        for f = {'exponent', 'offset', 'alpha_frequency', 'alpha_peak', 'alpha_cog', 'n_peaks', 'peaks_at_limit'}
+        for f = {'exponent', 'offset', 'alpha_frequency', 'alpha_peak', 'alpha_cog', 'n_peaks', 'peaks_at_limit', ...
+                'fit_excluded'}
             M.(f{1})(i, :) = m.(f{1});
         end
         M.fit_r2(i, :) = m.fit_r2;
@@ -421,6 +422,10 @@ for k = 1:numel(names)
     fprintf(['%s: %d recordings, %d %s; median specparam R^2 %.3f, below 0.9 in %.0f%% of the fits, ' ...
         'the most peaks (3) in %.0f%%\n'], names{k}, nr, K, unit_word(lev{k}), median(M.fit_r2(:), 'omitnan'), ...
         100 * mean(M.fit_r2(~isnan(M.fit_r2)) < 0.9), 100 * mean(M.peaks_at_limit(~isnan(M.fit_r2))));
+    if ~isempty(o.min_r2)
+        fprintf('%s: %.0f%% of the fits below R^2 = %g left out (their exponent, offset, periodic power, alpha frequency)\n', ...
+            names{k}, 100 * mean(M.fit_excluded(~isnan(M.fit_r2))), o.min_r2);
+    end
 end
 if isempty(L), error('psd:none', 'No recording has spectra (see the messages above)'); end
 end
@@ -490,10 +495,20 @@ for k = 1:numel(L)                                   % fit quality, alpha peaks,
     Q.(['fit_r2_low_' L(k).name]) = w;
     w = nan(n, 1);  w(L(k).rec) = sum(L(k).M.peaks_at_limit, 2) ./ sum(~isnan(L(k).M.fit_r2), 2);
     Q.(['peaks_at_limit_' L(k).name]) = w;
+    if isempty(o.min_r2)
+        tested = 'their exponent, offset, periodic power and alpha frequency are tested whatever the fit';
+    else                                             % S.psd.min_r2: the poor fits left out, counted
+        w = nan(n, 1);  w(L(k).rec) = sum(L(k).M.fit_excluded, 2) ./ sum(~isnan(L(k).M.fit_r2), 2);
+        Q.(['fit_excluded_' L(k).name]) = w;
+        tested = sprintf(['fits below R^2 = %g left out (S.psd.min_r2; recordings.csv: fit_excluded_%s), ' ...
+            'so groups with poorer fits lose more values'], o.min_r2, L(k).name);
+        group_share(S, stems, w, L(k).name, sprintf(['the share of its %s whose fit measures are left out ' ...
+            '(specparam R^2 below S.psd.min_r2 = %g)'], unit_word(L(k).level), o.min_r2), ...
+            ['recordings.csv: fit_excluded_' L(k).name], 'psd:fit_excluded_groups');
+    end
     group_share(S, stems, Q.(['fit_r2_low_' L(k).name]), L(k).name, ...
         sprintf('the share of its %s whose specparam R^2 is below 0.9', unit_word(L(k).level)), ...
-        ['recordings.csv: fit_r2_low_' L(k).name '; their exponent, offset, periodic power and alpha ' ...
-        'frequency are tested whatever the fit'], 'psd:fit_groups');
+        ['recordings.csv: fit_r2_low_' L(k).name '; ' tested], 'psd:fit_groups');
     Q.(['alpha_peak_share_' L(k).name]) = a;
     Q.(['rising_' L(k).name]) = u;
     if any(u > 0)

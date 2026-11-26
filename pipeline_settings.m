@@ -372,6 +372,9 @@ S.psd = struct( ...
     ...                             % region_power_check.csv compares the two
     'vertex_maps', true, ...        % maps of every source's band power (descriptive, not tested; the
     ...                             % shipped or one common head only)
+    'min_r2', [], ...               % [] = every specparam fit used; e.g. 0.8: the exponent, offset, periodic power
+    ...                             % and alpha frequency of a channel or region whose fit has a lower R^2 are
+    ...                             % left out (NaN; recordings.csv: fit_excluded_<level>)
     'cluster', struct('run', true, 'alpha', 0.05), ...   % cluster test over neighbouring channels and regions
     'n_perm', []);                  % permutations of its statistics ([] = S.n_perm)
                                     % Cluster test: cluster-forming threshold two-sided p < 0.05 of each one's t.

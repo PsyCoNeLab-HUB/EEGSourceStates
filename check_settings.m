@@ -768,7 +768,7 @@ def = struct('run', true, 'levels', {{'sensor', 'source'}}, ...
     'total', [1 30], 'measures', {{'absolute', 'relative', 'periodic', 'aperiodic', 'alpha_frequency'}}, ...
     'segment', 4, 'overlap', 0.5, 'freq_range', [1 45], 'fit_range', [2 40], ...
     'cluster', struct('run', true, 'alpha', 0.05), 'n_perm', [], 'region_spectra', 'signal', ...
-    'vertex_maps', true, 'power_line', '50');  % (a struct array value is one field: not split)
+    'vertex_maps', true, 'power_line', '50', 'min_r2', []);  % (a struct array value is one field: not split)
 if ~isfield(S, 'psd') || isempty(S.psd), S.psd = struct(); end
 if ~isstruct(S.psd) || ~isscalar(S.psd)
     error('check_settings:psd', 'S.psd is a struct (pipeline_settings.m, section "PSD analysis")');
@@ -868,6 +868,10 @@ if ~(islogical(o.vertex_maps) || isequal(o.vertex_maps, 0) || isequal(o.vertex_m
     error('check_settings:psd', 'S.psd.vertex_maps is true (maps of every source''s band power) or false');
 end
 o.vertex_maps = logical(o.vertex_maps);
+if ~(isempty(o.min_r2) || (is_num(o.min_r2) && o.min_r2 > 0 && o.min_r2 < 1))
+    error('check_settings:psd', ['S.psd.min_r2: [] (every fit used) or the R^2 below which a fit''s exponent, ' ...
+        'offset, periodic power and alpha frequency are left out (NaN), between 0 and 1 (e.g. 0.8)']);
+end
 pl = o.power_line;
 if isnumeric(pl) && isscalar(pl) && ismember(pl, [50 60]), pl = sprintf('%d', pl); end
 if ~(ischar(pl) || (isstring(pl) && isscalar(pl))) || ~ismember(lower(char(pl)), {'50', '60', 'none'})

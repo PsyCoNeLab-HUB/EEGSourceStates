@@ -307,7 +307,8 @@ row per recording, with:
 **Stage 2 (power spectra).** In `results/PSD/<run>/`:
 1. `recordings.csv`: every recording should be `ok`, with a specparam fit
    R² above about 0.9 (`fit_r2_low_<level>`: the share of its fits below
-   0.9, which are tested all the same); `used_share`, the share of the
+   0.9, which are tested all the same unless `S.psd.min_r2` leaves them
+   out, `fit_excluded_<level>`); `used_share`, the share of the
    analysed seconds inside the Welch segments (pieces shorter than
    `S.psd.segment` are not used; a warning below half); `line_hz` and `line_ratio` name a narrow line
    (mains or equipment) in the mean sensor spectrum, flagged from a ratio
@@ -441,7 +442,7 @@ defaults, are in `docs/settings.md`.
 | `S.group_test` | `'permutation'` | or `'sign_flip'`: the null of every group comparison (feature families, PSD clusters, NBS). Permutations are exact when the groups differ only in their mean, skewed or not; sign flips also when a group is more variable, but only for symmetric values |
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
 | `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `full`; `global` | static connectivity: measures, matrices (`'full'`: each measure over the whole recording; `'window_mean'`: the mean of each measure's windows, also in a static-only run, biased upwards for phase measures and following band power (stage 4 warns once per run); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
-| `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive) |
+| `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true; `min_r2` `[]` (every fit used) | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive); `min_r2` leaves out the fit measures of poor specparam fits |
 | `S.run_name`, `S.analysis_name`, `S.replace_outputs` | none, none, `false` | name of the run folder of stages 3 and 4 and of the PSD folder; a variant of the statistics next to the existing ones (`Analysis_<name>`); outputs made with other settings are kept and the run stops, unless `S.replace_outputs = true` (one `S.results` folder per configuration of stage 1) |
 | `S.parallel`, `S.max_workers` | on, 8 | parallel computing (at most the computer's workers) |
 

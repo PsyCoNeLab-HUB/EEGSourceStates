@@ -7,7 +7,8 @@ function d = settings_changes(A, B, prefix)
 %   left out of these structs when they have their default value (the
 %   scout function 'mean', an empty S.k_fixed, ...: omitted_defaults
 %   below): when only one of the two has such a field, it is compared with
-%   that default. Any other field that only one of the two has is not
+%   that default (fields of nested structs too: 'psd.min_r2'). Any other
+%   field that only one of the two has is not
 %   counted: a setting added by a later version takes its default, which
 %   is what the earlier version did. S.measure_windows is compared as a
 %   whole (its fields are measures). Empty values ([], '', {}) are equal.
@@ -16,7 +17,7 @@ function d = settings_changes(A, B, prefix)
 %   (and its content, montages_files) since 1.4.0, by its path before.
 if nargin < 3, prefix = ''; end
 d = cell(1, 0);
-omitted = omitted_defaults();
+[omitted, nested] = omitted_defaults();
 f = union(fieldnames(A), fieldnames(B), 'stable');
 for i = 1:numel(f)
     name = [prefix f{i}];
@@ -27,6 +28,9 @@ for i = 1:numel(f)
         b = B.(f{i});
     elseif isempty(prefix) && isfield(omitted, f{i})   % left out with its default value
         if inA, a = A.(f{i}); b = omitted.(f{i}); else, a = omitted.(f{i}); b = B.(f{i}); end
+    elseif ~isempty(prefix) && any(strcmp(nested(:, 1), name))   % a nested one
+        v = nested{strcmp(nested(:, 1), name), 2};
+        if inA, a = A.(f{i}); b = v; else, a = v; b = B.(f{i}); end
     else
         continue                                    % a setting of another version
     end
@@ -41,10 +45,12 @@ for i = 1:numel(f)
 end
 end
 
-function o = omitted_defaults()
+function [o, nested] = omitted_defaults()
 % the settings that settings_key, states_settings and settings_snapshot
 % leave out when they have this value, and those that earlier versions did
-% not have, with the value that does what they did (S.group_test, 1.4.0)
+% not have, with the value that does what they did (S.group_test, 1.4.0);
+% nested: the same for fields of nested structs, by their full name
+nested = {'psd.min_r2', []};
 o = struct('scout_function', 'mean', 'bad_events', {{'bad*'}}, 'lcmv_kappa', [], ...
     'measure_windows', struct(), 'k_fixed', [], 'sequence_features', true, ...
     'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'individual_bands', false, ...
