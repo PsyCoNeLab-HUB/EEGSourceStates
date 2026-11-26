@@ -5,7 +5,8 @@ function tests = test_static_integration
 %   file formats, participants.tsv), stage 1 in the alpha band with wPLI
 %   and orthogonalised AEC, the statistics with few permutations (both by
 %   run_full_pipeline, which also checks its options and errors), the PSD
-%   step (stage 2) in two bands; the stage 1 outputs are kept in a temporary folder between runs (they are
+%   step (stage 2) in two bands, then both again as features only
+%   (S.statistical_analysis = false); the stage 1 outputs are kept in a temporary folder between runs (they are
 %   recomputed when the code or the settings change).
 tests = functiontests(localfunctions);
 end
@@ -414,6 +415,69 @@ for f = {'spectra_sensor_patient_control.png', 'map_source_eloreta_absolute_pati
         'map_sensor_relative_patient_control.png', 'boxplots_sensor_absolute_patient_control.png'}
     verifyTrue(tc, isfile(fullfile(out, 'figures', f{1})), f{1});
 end
+end
+
+function test_features_only(tc)
+% S.statistical_analysis = false (features only), the statistics and the
+% PSD analysis: over the main outputs it stops (other settings); with
+% S.analysis_name, next to them: the same features and descriptive outputs
+% as the main run, no test (no tables of tests, NBS, families.csv or PSD
+% statistics), summary.csv with status "features only"; the main outputs
+% are untouched
+S = tc.TestData.S;
+main = tc.TestData.out;
+main_psd = fullfile(S.results, 'PSD', S.run_name);
+before = dir(fullfile(main, '**', '*.csv'));
+before_psd = dir(fullfile(main_psd, '**', '*.csv'));
+S.statistical_analysis = false;
+verifyError(tc, @() run_quietly(S, 'from', 2), 'run_full_pipeline:stage');   % the PSD stops first
+S.analysis_name = 'features';
+out = analysis_dir(S);
+out_psd = psd_dir(S);
+verifyNotEqual(tc, out, main);
+c = onCleanup(@() cellfun(@rmdir_if, {out, out_psd}));
+log = evalc('run_full_pipeline(S, ''from'', 2);');
+verifyFalse(tc, contains(log, 'failed') || contains(log, 'Done with errors'), log);
+verifySubstring(tc, log, 'Features only (S.statistical_analysis = false): spectra and measures, no tests');
+verifySubstring(tc, log, '(features only)');
+verifyFalse(tc, contains(log, 'Permutation resolution'));
+sa = fullfile(out, 'Statistical analysis');
+sm = fullfile(main, 'Statistical analysis');
+for tag = {'eloreta_alpha_wpli', 'eloreta_alpha_aec_orth'}
+    for f = {'features_full.csv', 'static_reliability.csv'}             % the values of the main run
+        A = readtable(fullfile(sm, tag{1}, f{1}), 'TextType', 'string', 'Delimiter', ',');
+        B = readtable(fullfile(sa, tag{1}, f{1}), 'TextType', 'string', 'Delimiter', ',');
+        verifyEqual(tc, B, A, fullfile(tag{1}, f{1}));
+    end
+    verifyTrue(tc, isfile(fullfile(sa, tag{1}, 'group_matrices_full.png')));
+end
+verifyEmpty(tc, [dir(fullfile(sa, '**', '*_group_comparison.*')); dir(fullfile(sa, '**', '*_correlations.*'))]);
+verifyEmpty(tc, dir(fullfile(sa, '**', 'figures', '*.png')));
+verifyFalse(tc, isfolder(fullfile(out, 'NBS')));
+verifyFalse(tc, isfile(fullfile(sa, 'families.csv')));
+verifyFalse(tc, isfile(fullfile(sa, 'failures.csv')));
+Su = readtable(fullfile(sa, 'summary.csv'), 'TextType', 'string', 'Delimiter', ',');
+Sm = readtable(fullfile(sm, 'summary.csv'), 'TextType', 'string', 'Delimiter', ',');
+verifyEqual(tc, sort(Su.tag + "|" + Su.family), sort(Sm.tag + "|" + Sm.family));   % the same families
+verifyEqual(tc, unique(Su.status), "features only");
+verifyFalse(tc, ismember('group_tests', Su.Properties.VariableNames));
+Fs = readtable(fullfile(sa, 'spectral_profile', 'features_spectral.csv'), 'TextType', 'string', 'Delimiter', ',');   % a family
+verifyEqual(tc, numel(unique(Fs.id)), 8);                                  % through the hook
+verifyEqual(tc, Fs.Properties.VariableNames, {'id', 'feature', 'state', 'value'});
+% the PSD: the same spectra and measures, no statistics
+V0 = readtable(fullfile(main_psd, 'values_source_eloreta_absolute.csv'), 'VariableNamingRule', 'preserve', 'Delimiter', ',');
+V1 = readtable(fullfile(out_psd, 'values_source_eloreta_absolute.csv'), 'VariableNamingRule', 'preserve', 'Delimiter', ',');
+verifyEqual(tc, V1, V0);
+verifyFalse(tc, isfolder(fullfile(out_psd, 'Statistical analysis')));
+verifyTrue(tc, isfile(fullfile(out_psd, 'figures', 'spectra_sensor_patient_control.png')));
+% the main outputs untouched
+after = dir(fullfile(main, '**', '*.csv'));
+after_psd = dir(fullfile(main_psd, '**', '*.csv'));
+verifyEqual(tc, {after.name; after.datenum}, {before.name; before.datenum});
+verifyEqual(tc, {after_psd.name; after_psd.datenum}, {before_psd.name; before_psd.datenum});
+% the setting is checked
+S.statistical_analysis = 'no';
+verifyError(tc, @() check_settings(S), 'check_settings:statistical_analysis');
 end
 
 function run_quietly(S, varargin) %#ok<INUSD> (used by evalc)

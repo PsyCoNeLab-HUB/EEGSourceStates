@@ -230,6 +230,12 @@ S.language_file = '';           % language-network features: core and extended l
 S.seed          = 20261015;     % every random step
 
 %% Statistics (stage 4)
+S.statistical_analysis = true;  % false: features only, in the statistics (stage 4) and the PSD analysis
+                                % (stage 2): every family's features written (features_<family>.csv;
+                                % static: features_<matrix>.csv; PSD: values_*.csv), with the descriptive
+                                % outputs, and nothing tested (no comparison, correlation, NBS or adjustment
+                                % over families); the subject table still gives the groups. With
+                                % S.analysis_name, next to the main statistics
 S.n_perm        = 10000;        % smallest p 1/(n_perm + 1): a family can be selected only when it is at
                                 % most S.alpha / families (stage 4 says how many it has, at its end)
 S.alpha         = 0.05;

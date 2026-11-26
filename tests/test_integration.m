@@ -11,7 +11,8 @@ function tests = test_integration
 %   groups, a text covariate and missing values. The pipeline runs with the
 %   template 10-05 montage and reduced settings (few restarts and
 %   permutations), the three stages by run_full_pipeline, and every stage
-%   must produce its outputs.
+%   must produce its outputs; stage 4 again as features only
+%   (S.statistical_analysis = false, next to it with S.analysis_name).
 tests = functiontests(localfunctions);
 end
 
@@ -240,6 +241,56 @@ Nb = readtable(nbs_file, 'TextType', 'string');
 if height(Nb)                                  % p = (b + 1) / (perms + 1): never 0
     verifyTrue(tc, all(Nb.p >= 1 / 101 - 1e-9) && all(abs(Nb.p * 101 - round(Nb.p * 101)) < 1e-3));
 end
+
+% features only (S.statistical_analysis = false), next to the statistics
+% (S.analysis_name): every family's features and the descriptive outputs,
+% no test; the features are those the tests used (a group's mean)
+Sf = S;  Sf.statistical_analysis = false;  Sf.analysis_name = 'features';
+logf = evalc('run_full_pipeline(Sf, ''from'', 4);');
+af = analysis_dir(Sf);
+outf = fullfile(af, 'Statistical analysis');
+tgf = fullfile(outf, 'eloreta_beta1_wpli');
+verifyFalse(tc, contains(logf, 'Done with errors') || contains(logf, 'FAILURE'), logf);   % (the checks of
+verifyFalse(tc, isfile(fullfile(outf, 'failures.csv')));                     % the states may fail: a warning)
+verifySubstring(tc, logf, '(features only)');
+verifyFalse(tc, contains(logf, 'Permutation resolution'));
+verifyFalse(tc, contains(logf, 'tested and adjusted anyway'));                % nothing tested
+Mf = readtable(fullfile(outf, 'summary.csv'), 'TextType', 'string', 'Delimiter', ',');
+if any(startsWith(Mf.states_checks, "failed"))
+    verifySubstring(tc, logf, 'have their features written anyway');
+end
+verifyEqual(tc, sort(Mf.tag + "|" + Mf.family), sort(M.tag + "|" + M.family));   % the same families
+verifyEqual(tc, unique(Mf.status), "features only");
+verifyTrue(tc, all(startsWith(Mf.states_checks(startsWith(Mf.family, ["microfeatures_", "GT_", "sequence_"])), ...
+    ["passed", "failed: "])));
+for fam = ["microfeatures_", "GT_", "sequence_"] + S.label_sets{1}
+    verifyTrue(tc, isfile(fullfile(tgf, "features_" + fam + ".csv")), fam);
+end
+for fam = ["state_free", "window_measures", "surrogate_variability"]
+    verifyTrue(tc, isfile(fullfile(tgf, "features_" + fam + ".csv")), fam);
+end
+verifyTrue(tc, isfile(fullfile(tgf, 'features_full.csv')) && isfile(fullfile(tgf, 'features_window_mean.csv')));
+verifyTrue(tc, isfile(fullfile(outf, 'spectral_profile', 'features_spectral.csv')));
+verifyEmpty(tc, [dir(fullfile(outf, '**', '*_group_comparison.*')); dir(fullfile(outf, '**', '*_correlations.*'))]);
+verifyFalse(tc, isfile(fullfile(outf, 'families.csv')));
+verifyFalse(tc, isfolder(fullfile(af, 'NBS')));
+verifyEmpty(tc, dir(fullfile(tgf, 'durations_*.csv')));                  % duration checks: tests
+verifyEmpty(tc, dir(fullfile(af, '**', 'state_network_contrast_*.csv')));   % state network contrast: a test
+for f = {'reliability.csv', 'state_pieces.csv', 'state_free_features.csv', 'window_measures_by_state.csv', ...
+        'surrogate_variability.csv'}                                     % descriptive: the main run's values
+    A = readtable(fullfile(tg, f{1}), 'TextType', 'string', 'Delimiter', ',');
+    B = readtable(fullfile(tgf, f{1}), 'TextType', 'string', 'Delimiter', ',');
+    verifyEqual(tc, B, A, f{1});
+end
+verifyTrue(tc, isfile(fullfile(af, 'Network visualization', 'eloreta_beta1_wpli', ...
+    'state_region_power_eloreta_beta1_wpli.png')));
+Gm = readtable(fullfile(tg, ['GT_' S.label_sets{1} '_group_comparison.csv']), 'TextType', 'string', 'Delimiter', ',');
+Ff = readtable(fullfile(tgf, ['features_GT_' S.label_sets{1} '.csv']), 'TextType', 'string', 'Delimiter', ',');
+g = Gm(find(Gm.Comparison == "patient - control" & ~isnan(Gm.mean_A), 1), :);
+x = Ff(Ff.feature == g.Parameter & Ff.state == g.state & ~isnan(Ff.value), :);
+[~, r] = ismember(x.id, P.participant_id);
+a = x.value(P.diagnosis(r) == "patient");
+verifyEqual(tc, [mean(a), numel(a)], [g.mean_A, g.N_A], 'AbsTol', 1e-9);
 
 % the surrogate values are cached per recording (results/Connectivity/
 % surrogate_variability/<tag>/): stage 4 again reads them (the same values,

@@ -54,6 +54,9 @@ function failures = run_psd_analysis(S)
 %      (cluster_perm_test, psd_adjacency; cluster_p, decided in the
 %      selected families: cluster_p_bb, cluster_significant; cluster_q,
 %      Benjamini-Hochberg over all clusters, a description).
+%      Not with S.statistical_analysis = false (features only): the spectra
+%      and measures (values_*.csv), and the descriptive steps below, without
+%      any test.
 %   4. Figures (psd_figures, S.figures): group spectra (absolute and above
 %      the 1/f fit), box plots of the measures averaged over channels or
 %      regions, scalp and cortex maps of g (or r) with the
@@ -143,7 +146,7 @@ absolute_scale_note(S, o, R);                       % absolute source power: one
 L = assemble(S, R, stems);
 counts = write_values(S, L, R, stems, out);         % (recordings without an IAF per group)
 stats = struct('families', table(), 'summary', table(), 'clusters', table(), 'res', struct([]));
-has_tests = ~isempty(S.comparisons) || ~isempty(S.correlations);
+has_tests = S.statistical_analysis && (~isempty(S.comparisons) || ~isempty(S.correlations));
 if has_tests && ~isempty(S.subs_info)
     try
         check_subject_table(S, false);           % the table against the recordings (also when run alone)
@@ -151,6 +154,8 @@ if has_tests && ~isempty(S.subs_info)
     catch err
         failures = note_failure(failures, 'PSD statistics', err, stop);
     end
+elseif ~S.statistical_analysis
+    fprintf('Features only (S.statistical_analysis = false): spectra and measures, no tests\n');
 else
     fprintf('No comparisons or correlations (S.comparisons, S.correlations): spectra and measures only\n');
 end
@@ -317,14 +322,15 @@ end
 function V = psd_snapshot(S)
 % the settings that shape the outputs of the PSD analysis (settings_snapshot):
 % how the recordings are read and their sources computed, S.psd and S.iaf,
-% the subject table, groups and tests; not the connectivity, states or
+% the subject table, groups and tests (and whether there are any,
+% S.statistical_analysis); not the connectivity, states or
 % stage 4 settings, which change nothing here
 keep = {'file_pattern', 'id_regexp', 'srate', 'resample', 'core_start', 'core_duration', 'boundary_events', ...
     'bad_events', 'drop_flat_channels', 'channel_subset', 'min_channels', 'montages', 'atlases', 'inv', ...
     'eloreta_lambda', 'lcmv_lambda', 'lcmv_kappa', 'wmne', 'orientation', 'scout_function', 'anatomy', ...
     'anatomy_individual', 'anatomy_fallback', 'iaf', 'psd', 'subs_info', 'id_column', 'group_column', 'groups', ...
     'group_files', 'comparisons', 'covariates', 'categorical_covariates', 'correlations', 'correlation_type', ...
-    'correlation_test', 'group_test', 'covariate_sets', 'n_perm', 'alpha', 'seed'};
+    'correlation_test', 'group_test', 'covariate_sets', 'n_perm', 'alpha', 'seed', 'statistical_analysis'};
 V = settings_snapshot(S);
 V = rmfield(V, setdiff(fieldnames(V), keep));
 if isfield(V, 'psd') && isfield(V.psd, 'run'), V.psd = rmfield(V.psd, 'run'); end   % only run_full_pipeline's switch

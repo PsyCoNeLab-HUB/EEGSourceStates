@@ -117,6 +117,18 @@ function failures = run_statistics(S)
 % one that stopped before any result: only its settings and log). The states must be
 % those of the current settings of the states (stored with them by stage
 % 3): else the run stops (run the states again).
+% Features only (S.statistical_analysis = false): every family's features
+% are computed and written (features_<family>.csv in its folder; the static
+% ones in features_<matrix>.csv), with the descriptive outputs (spectral
+% profile, state pieces, nodes and edges, network strength, state figures,
+% split-half reliability, group mean matrices), and nothing is tested: no
+% group comparison or correlation, NBS, duration check, state network
+% contrast, sample-size check, permutation-resolution note or adjustment
+% over families (no families.csv). summary.csv lists the families with
+% status "features only". No test uses S.comparisons, S.correlations,
+% S.covariate_sets or S.covariates: the comparisons only shape the group
+% mean matrices (their difference panels); the subject table still gives
+% the groups.
 % Settings from pipeline_settings.m, or the argument S.
 
 stage_dir = fileparts(mfilename('fullpath'));
@@ -125,7 +137,8 @@ if nargin < 1, S = []; end
 S = setup_toolboxes(stage_settings(S, 'run_statistics'));
 adir = analysis_dir(S);
 out = fullfile(adir, 'Statistical analysis');
-if ~S.spectral_profile, prepare_spectral_covariates(S); end   % a covariate of the spectral profile, which is off: stops
+tests = S.statistical_analysis;                 % false: features only, no test
+if tests && ~S.spectral_profile, prepare_spectral_covariates(S); end   % a covariate of the spectral profile, which is off: stops
 if S.dynamic, check_states(S); end              % the states tested are those of the current settings
 guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
 if ~isempty(S.subs_info)                         % a table that stops the run: before anything is deleted
@@ -143,8 +156,14 @@ diary(fullfile(out, 'analysis_log.txt'));
 log_off = onCleanup(@() diary('off'));          % also when the run stops on an error %#ok<NASGU>
 stage_name = sprintf('Stage %d', stage_n);
 if ~S.dynamic, stage_name = 'Statistics (static only)'; end
-fprintf('%s, %s, %d permutations, seed %d\nSubject table: %s\nCovariates of the group comparisons: %s\n', ...
-    stage_name, char(datetime('now')), S.n_perm, S.seed, S.subs_info, strjoin([{''}, S.covariates], ' '));
+if tests
+    fprintf('%s, %s, %d permutations, seed %d\nSubject table: %s\nCovariates of the group comparisons: %s\n', ...
+        stage_name, char(datetime('now')), S.n_perm, S.seed, S.subs_info, strjoin([{''}, S.covariates], ' '));
+else
+    stage_name = [stage_name ' (features only)'];
+    fprintf(['%s, %s, seed %d\nSubject table: %s\nFeatures only (S.statistical_analysis = false): the features ' ...
+        'of every family, no tests\n'], stage_name, char(datetime('now')), S.seed, S.subs_info);
+end
 t_start = tic;
 if ~isempty(S.subs_info)                         % the table against the recordings (also when run alone)
     check_subject_table(S, false);
@@ -162,7 +181,8 @@ if do_language && strcmpi(S.conn{S.co}, 'dwpli')    % its positive part: noise a
     do_language = false;
 end
 try                                             % the families, at most, against the permutations: before the tests
-    nF = planned_families(S, do_language);
+    nF = 0;
+    if tests, nF = planned_families(S, do_language); end
     if nF > 0
         [note, e] = resolution_note(S.n_perm, S.alpha, nF, "at most, counted before the tests");
         if e < 9, warning('run_statistics:resolution', '%s', note); else, fprintf('%s\n', note); end
@@ -196,13 +216,13 @@ if S.spectral_profile
     end
 end
 try                                             % with the spectral measures, which can be covariates
-    check_sample_sizes(S);
+    if tests, check_sample_sizes(S); end
 catch err
     warning('run_statistics:sample_size', 'Sample sizes not checked: %s', err.message);
 end
 if ~isempty(P)                                  % a measure that is a covariate: tested adjusted for the
     try                                         % others, not for itself (permu_ttest_permu_corr_BNS)
-        fprintf('\n=== spectral profile: tests ===\n');
+        if tests, fprintf('\n=== spectral profile: tests ===\n'); else, fprintf('\n=== spectral profile: features ===\n'); end
         F = table(repmat(P.ID, numel(tested), 1), repelem(string(tested(:)), height(P), 1), ...
             zeros(height(P) * numel(tested), 1), reshape(P{:, tested}, [], 1), ...
             'VariableNames', {'id', 'feature', 'state', 'value'});
@@ -213,8 +233,10 @@ if ~isempty(P)                                  % a measure that is a covariate:
         if height(G), nG = nnz(G.q_fdr < S.alpha); end
         if height(C), nC = nnz(C.q_fdr < S.alpha); end
         summary(end + 1, :) = {"spectral", "spectral", n_tests(G), nG, n_tests(C), nC};
-        fprintf('%-26s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)\n', ...
-            'spectral', n_tests(G), S.alpha, nG, n_tests(C), S.alpha, nC);
+        if tests
+            fprintf('%-26s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)\n', ...
+                'spectral', n_tests(G), S.alpha, nG, n_tests(C), S.alpha, nC);
+        end
     catch err
         failures = note_failure(failures, 'spectral profile tests', err, stop);
         summary(end + 1, :) = {"spectral", "spectral", NaN, NaN, NaN, NaN};
@@ -239,8 +261,10 @@ if S.iaf_used && isfile(iaf_file)
         if height(G), nG = nnz(G.q_fdr < S.alpha); end
         if height(C), nC = nnz(C.q_fdr < S.alpha); end
         summary(end + 1, :) = {"IAF", "IAF", n_tests(G), nG, n_tests(C), nC};
-        fprintf('%-26s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)\n', ...
-            'IAF', n_tests(G), S.alpha, nG, n_tests(C), S.alpha, nC);
+        if tests
+            fprintf('%-26s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)\n', ...
+                'IAF', n_tests(G), S.alpha, nG, n_tests(C), S.alpha, nC);
+        end
     catch err
         failures = note_failure(failures, 'IAF statistics', err, stop);
         summary(end + 1, :) = {"IAF", "IAF", NaN, NaN, NaN, NaN};
@@ -276,8 +300,10 @@ for b = 1:numel(S.bands)
             if height(G), nG = nnz(G.q_fdr < S.alpha); end
             if height(C), nC = nnz(C.q_fdr < S.alpha); end
             summary(end + 1, :) = {string(tag), string(runs{k, 1}), nGt, nG, nCt, nC}; %#ok<AGROW>
-            fprintf('%-26s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)  [%.0f s]\n', runs{k, 1}, ...
-                nGt, S.alpha, nG, nCt, S.alpha, nC, toc(t0));
+            if tests
+                fprintf('%-26s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)  [%.0f s]\n', runs{k, 1}, ...
+                    nGt, S.alpha, nG, nCt, S.alpha, nC, toc(t0));
+            end
         end
         % the static analyses: features, NBS, reliability, figures of every
         % measure of S.static_measures
@@ -300,8 +326,10 @@ for b = 1:numel(S.bands)
             if height(r.G), nG = nnz(r.G.q_fdr < S.alpha); end
             if height(r.C), nC = nnz(r.C.q_fdr < S.alpha); end
             summary(end + 1, :) = {r.tag, r.family, nGt, nG, nCt, nC}; %#ok<AGROW>
-            fprintf('%-26s %-24s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)\n', r.tag, r.family, ...
-                nGt, S.alpha, nG, nCt, S.alpha, nC);
+            if tests
+                fprintf('%-26s %-24s group tests %4d (within-family q < %.2f: %d), correlations %5d (within-family q < %.2f: %d)\n', r.tag, r.family, ...
+                    nGt, S.alpha, nG, nCt, S.alpha, nC);
+            end
         end
         fprintf('static analyses: %.0f s\n', toc(t0));
         if ~S.dynamic, continue; end
@@ -310,7 +338,7 @@ for b = 1:numel(S.bands)
         catch err
             failures = note_failure(failures, sprintf('%s: pieces of the recordings', tag), err, stop);
         end
-        if S.duration_checks                        % robustness of the duration differences (not a family)
+        if S.duration_checks && tests               % robustness of the duration differences (not a family)
             for ls = S.label_sets
                 try
                     duration_checks(S, tag, ls{1});
@@ -322,6 +350,7 @@ for b = 1:numel(S.bands)
         steps = {@() compute_export_nodes_edges(S, tag), @() node_strength_RSN(S, tag), ...
                  @() state_network_contrast(S, inv, band, tag), @() plot_state_networks(S, tag), ...
                  @() compute_language_network_strength(S, tag)};
+        if ~tests, steps(3) = []; end               % the state network contrast: a test
         if S.reliability, steps{end + 1} = @() state_reliability(S, inv, band, tag); end %#ok<AGROW>
         for k = 1:numel(steps)
             try
@@ -342,19 +371,27 @@ else
     summary = cell2table(summary, 'VariableNames', names);
 end
 summary.status = repmat("ok", height(summary), 1);
-try                                             % the NBS of every analysis: one FDR over the run (exploratory)
-    Qn = nbs_run_q(fullfile(adir, 'NBS'), S.alpha);
-    if height(Qn), writetable(Qn, fullfile(adir, 'NBS', 'components.csv')); end
-catch err
-    failures = note_failure(failures, 'NBS over the run (q_run)', err, stop);
+if tests
+    try                                         % the NBS of every analysis: one FDR over the run (exploratory)
+        Qn = nbs_run_q(fullfile(adir, 'NBS'), S.alpha);
+        if height(Qn), writetable(Qn, fullfile(adir, 'NBS', 'components.csv')); end
+    catch err
+        failures = note_failure(failures, 'NBS over the run (q_run)', err, stop);
+    end
 end
 summary.status(isnan(summary.group_tests)) = "failed";   % a family that failed: no tests, no adjustment
-[summary, families] = adjust_over_families(done, summary, S.alpha, S.figures, S.n_perm, S.figures_within_family);
+if tests
+    [summary, families] = adjust_over_families(done, summary, S.alpha, S.figures, S.n_perm, S.figures_within_family);
+else                                            % features only: the families, without counts of tests
+    summary.status(summary.status == "ok") = "features only";
+    summary = summary(:, {'tag', 'family', 'status'});
+    families = table();
+end
 [summary, families] = with_states_checks(summary, families, checks);
 summary.code_fingerprint = repmat(string(code), height(summary), 1);
 summary.subject_table_fingerprint = repmat(string(table_fp), height(summary), 1);
 writetable(summary, fullfile(out, 'summary.csv'));
-writetable(families, fullfile(out, 'families.csv'));
+if tests, writetable(families, fullfile(out, 'families.csv')); end
 failures_file = fullfile(out, 'failures.csv');
 if isempty(failures)
     if isfile(failures_file), delete(failures_file); end   % none from an earlier run
@@ -551,6 +588,7 @@ function t = states_checks(S, tag)
 % before them: computed here from the same results), as a text for the
 % tables: "passed", "failed: <checks>", or "" without states; a warning
 % when some failed, since their families are tested and adjusted anyway
+% (features only, S.statistical_analysis = false: their features written)
 t = "";
 f = fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']);
 if ~isfile(f), return; end
@@ -570,9 +608,14 @@ if C.failed == ""
     return
 end
 t = "failed: " + C.failed;
+if S.statistical_analysis
+    what = ['are tested and adjusted anyway: read them with the column states_checks of summary.csv and ' ...
+        'families.csv'];
+else                                            % features only: no tests, no families.csv
+    what = 'have their features written anyway: read them with the column states_checks of summary.csv';
+end
 warning('run_statistics:states_checks', ['%s: checks of the states failed (%s; stage 3, states_checks_%s.csv). ' ...
-    'The families of the states (microfeatures, GT, sequence, language) are tested and adjusted anyway: ' ...
-    'read them with the column states_checks of summary.csv and families.csv'], tag, C.failed, tag);
+    'The families of the states (microfeatures, GT, sequence, language) %s'], tag, C.failed, tag, what);
 end
 
 function [summary, families] = with_states_checks(summary, families, checks)

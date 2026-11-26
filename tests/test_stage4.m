@@ -925,6 +925,34 @@ within_family_note(wf, '', S.alpha, fams);         % no figure: the README.txt a
 verifyFalse(tc, isfolder(wf));
 end
 
+function test_features_only_writes_the_features_and_tests_nothing(tc)
+% S.statistical_analysis = false: the family's features written
+% (features_<family>.csv, with all the columns of F), empty results, the
+% tables and figures of an earlier run of the family removed, the subject
+% table not read; the family with tests again removes that features file
+[S, F] = simulated_study(tc, 20, 7);
+S.figures = true;
+out = fullfile(tc.TestData.tmp, 'out_features_only');
+permu_ttest_permu_corr_BNS(S, F, 'fo', out);                    % an earlier run, with tests
+verifyTrue(tc, isfile(fullfile(out, 'fo_group_comparison.csv')));
+verifyNotEmpty(tc, dir(fullfile(out, 'figures', 'fo_*.png')));
+Sf = S;  Sf.statistical_analysis = false;
+Sf.subs_info = fullfile(tc.TestData.tmp, 'no_such_table.csv');  % not read
+Fc = F;  Fc.covariate = 0.5 * Fc.value;  Fc.covariate_name = repmat("x", height(Fc), 1);
+txt = evalc('[G, C] = permu_ttest_permu_corr_BNS(Sf, Fc, ''fo'', out);');
+verifySubstring(tc, txt, 'fo: features only');
+verifyEmpty(tc, G);  verifyEmpty(tc, C);
+W = readtable(fullfile(out, 'features_fo.csv'), 'TextType', 'string', 'Delimiter', ',');
+verifyEqual(tc, W.Properties.VariableNames, Fc.Properties.VariableNames);
+verifyEqual(tc, [W.id, W.feature, W.covariate_name], [Fc.id, Fc.feature, Fc.covariate_name]);
+verifyEqual(tc, [W.state, W.value, W.covariate], [Fc.state, Fc.value, Fc.covariate], 'AbsTol', 1e-12);
+verifyFalse(tc, isfile(fullfile(out, 'fo_group_comparison.csv')) || isfile(fullfile(out, 'fo_correlations.csv')));
+verifyEmpty(tc, dir(fullfile(out, 'figures', '**', 'fo_*.png')));
+permu_ttest_permu_corr_BNS(S, F, 'fo', out);                    % with tests again
+verifyFalse(tc, isfile(fullfile(out, 'features_fo.csv')));
+verifyTrue(tc, isfile(fullfile(out, 'fo_group_comparison.csv')));
+end
+
 function test_sample_sizes_use_the_covariates_each_comparison_can_use(tc)
 % a dose missing for every control: the test leaves it out, the check
 % counted it (15 and 0, NOT TESTABLE, where the test ran 15 against 15);

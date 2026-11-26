@@ -138,7 +138,9 @@ out). Regions: the atlas's.
 **3. Statistics** (`psd_statistics.m`): the methods of the statistics
 (`permu_ttest_permu_corr_BNS.m`). Each level × measure × band is a family
 (`psd_<level>_<measure>_<band>`, e.g. `psd_sensor_relative_alpha`), whose
-tests are the channels or regions:
+tests are the channels or regions (none with `S.statistical_analysis =
+false`, features only: the spectra and measures, `values_*.csv`, and steps
+4 to 6 without tests; the log says "Features only"):
 
 - every comparison of `S.comparisons`: Welch t, or ANCOVA with
   `S.covariates` and Freedman-Lane permutations (or sign flips,

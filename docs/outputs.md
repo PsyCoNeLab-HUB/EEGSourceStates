@@ -23,6 +23,19 @@
 | 4 | `.../Analysis/Network visualization/` | language strength; per tag: `state_region_power_<tag>.png` (each region's band power in each state, the z of `window_measures_by_state_regions.csv` on the cortex; descriptive), `BNS_circular_<tag>.png` (connectograms by network: strongest 5% of each state's mean, and the 5% of edges that differ most from the mean of all windows, red stronger, blue weaker; under them the legend: each network's colour, abbreviation and full name, the edge colours and dot sizes, and the key of the regions' labels; each half of a circle is one hemisphere, its regions grouped by their own network, so mirrored positions need not hold the same region), `BNS_brain_<tag>.png` and `BNS_brain_mean_<tag>.png` (the same edges inside the cortex, from the left, above and right); `state_network_contrast_<tag>.csv` (every network and pair of networks per state: mean contrast, mean t, z and p against random and rotated labels, q, `boot_top`, `boot_same_sign`), `state_network_labels_<tag>.txt` (per state, the blocks with q < alpha against rotated labels), `BNS_network_blocks_<assignment>_<tag>.png`, `state_contrast_<tag>.mat`; `RSN_profile_<tag>.csv` and `BNS_RSN_*.png` (within-network connectivity of each state's mean); BrainNet Viewer `.node`/`.edge` files of each state's map, mean and difference from the mean (`*_deviation_*`), all edges and top 5% |
 | all | `logs/`, `provenance_*.mat` | settings, toolbox versions and summaries of each run; the PSD analysis, stage 3 and stage 4 write theirs when they start (`complete` false) and again when they end (`complete` true), so a folder of a run that stopped early still holds its settings; `provenance_stage3.mat`: `tags`, the recordings, IDs and groups of every band and inverse (stored as each finishes), and `subjects`, `ids`, `groups`, those of the last band and inverse, as earlier versions stored them (read `tags`) |
 
+With `S.statistical_analysis = false` (features only) the folders of stage 4
+hold, instead of the tables of the tests, `features_<family>.csv` in each
+family's folder (id, feature, state, value: one row per recording, feature
+and state; state 0 = a feature without states, and the covariate columns of
+families that have them, e.g. `surrogate_variability`), `features_<matrix>.csv`
+for the static families as always, the descriptive tables (e.g.
+`state_free_features.csv`, `window_measures_by_state.csv`, `state_pieces.csv`,
+`reliability.csv`, `static_reliability.csv`) and `summary.csv` (tag, family,
+status "features only"; its columns are all text, so in MATLAB read it with
+`readtable(file, 'Delimiter', ',')`: otherwise `readtable` can take `_` for
+the delimiter); no `families.csv`, no `NBS/`. The PSD analysis writes
+`values_*.csv` and no `Statistical analysis/`.
+
 ## Comparing two runs
 
 `tools/compare_runs.m` asks whether the states of one run are those of

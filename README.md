@@ -471,6 +471,7 @@ defaults, are in `docs/settings.md`.
 | `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns), covariates, correlation sets |
 | `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'wild_bootstrap'` | or `'spearman'` (ranks: for skewed scores); or `'permutation'` (exact when feature and score are independent, but above alpha below about 100 recordings when the spread of a feature changes with the score) |
 | `S.group_test` | `'permutation'` | or `'sign_flip'`: the null of every group comparison (feature families, PSD clusters, NBS). Permutations are exact when the groups differ only in their mean, skewed or not; sign flips also when a group is more variable, but only for symmetric values |
+| `S.statistical_analysis` | `true` | `false`: features only, in the statistics and the PSD analysis. Every family's features are written (`features_<family>.csv`; static ones `features_<matrix>.csv`; PSD `values_*.csv`) with the descriptive outputs, and nothing is tested (no comparison, correlation, NBS or adjustment over families). The subject table still gives the groups; with `S.analysis_name`, next to the main statistics |
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
 | `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `full`; `global` | static connectivity: measures, matrices (`'full'`: each measure over the whole recording; `'window_mean'`: the mean of each measure's windows, also in a static-only run, biased upwards for phase measures and following band power (stage 4 warns once per run); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
 | `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true; `min_r2` `[]` (every fit used) | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive); `min_r2` leaves out the fit measures of poor specparam fits |
@@ -487,6 +488,19 @@ Everything is written to `results/`:
 - stage 4: `.../<run>/Analysis/` (`Analysis_<name>/` with
   `S.analysis_name`);
 - a static-only run: `Statistics/<run>/`.
+
+With `S.statistical_analysis = false` (features only), stage 4 and the PSD
+analysis write the features of every recording without testing them:
+`features_<family>.csv` in each family's folder (id, feature, state,
+value), `features_<matrix>.csv` for the static features, `values_*.csv`
+for the PSD, and `summary.csv` lists the families with status "features
+only" (its columns are all text: in MATLAB, read it with
+`readtable(file, 'Delimiter', ',')`). For example, to export the features
+next to the main statistics:
+```matlab
+S.statistical_analysis = false;  S.analysis_name = 'features';
+run_full_pipeline(S, 'from', 2)
+```
 
 Outputs made with other settings are kept: a run that would replace them
 stops and names the settings that differ (`S.analysis_name` for a variant

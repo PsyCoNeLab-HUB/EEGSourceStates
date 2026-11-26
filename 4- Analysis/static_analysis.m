@@ -48,9 +48,14 @@ function [res, failures] = static_analysis(S, inv, band, adir)
 %   its planned families gets a failed row (no family is missing from the summary);
 %   run_statistics lists them (failures.csv) and run_full_pipeline ends
 %   "Done with errors".
+%   S.statistical_analysis = false (features only): the features
+%   (features_<matrix>.csv), the split-half reliability and the group mean
+%   matrices, without the tests of the families, the NBS and the duration
+%   check; res has the families, with G and C empty.
 res = struct('tag', {}, 'family', {}, 'dir', {}, 'G', {}, 'C', {}, 'seconds', {}, 'failed', {});
 failures = strings(0, 2);
 stop = isfield(S, 'stop_on_error') && S.stop_on_error;
+tests = ~isfield(S, 'statistical_analysis') || S.statistical_analysis;
 Ttab = read_subject_table(S);
 for st = 1:numel(S.static_matrices)
     which = S.static_matrices{st};
@@ -77,7 +82,7 @@ for st = 1:numel(S.static_matrices)
         fprintf('%s %s: %d recordings (%s), %.0f-%.0f s analysed\n', inv, band, numel(D.ids), ...
             strjoin(arrayfun(@(g) sprintf('%s %d', S.groups{g}, nnz(D.group == g)), 1:numel(S.groups), ...
             'UniformOutput', false), ', '), min(D.analysed_s), max(D.analysed_s));
-        duration_check(S, D, T);
+        if tests, duration_check(S, D, T); end
     end
     for m = 1:numel(S.static_measures)
         k = find(strcmp(D.measures, S.static_measures{m}));
@@ -104,6 +109,11 @@ for st = 1:numel(S.static_matrices)
             end
             Ff = F(F.family == f{1}, {'id', 'feature', 'state', 'value'});
             if isempty(Ff), fprintf('%s: no features (no network table?)\n', name); continue; end
+            if ~tests                             % features only: in features_<matrix>.csv
+                res(end + 1) = struct('tag', string(tag), 'family', string(name), 'dir', tag_dir, 'G', table(), ...
+                    'C', table(), 'seconds', 0, 'failed', false); %#ok<AGROW>
+                continue
+            end
             t0 = tic;
             try
                 [G, C] = permu_ttest_permu_corr_BNS(S, Ff, name, tag_dir, struct('band', band));   % (power: not adjusted for itself)
@@ -142,15 +152,17 @@ for st = 1:numel(S.static_matrices)
         catch err
             failures = failed(failures, sprintf('%s, %s: split-half reliability', tag, which), err, stop);
         end
-        try
-            Rn = compute_NBS_analysis(S, D, k, T, nodes, Gatlas, fullfile(adir, 'NBS', tag), which);
-            for i = find(Rn.p_both < S.alpha)'
-                fprintf('NBS %s, %s: component of %d edges, %d regions, p = %.4f (both directions %.4f)\n', ...
-                    Rn.comparison(i), Rn.contrast(i), Rn.n_edges(i), Rn.n_nodes(i), Rn.p(i), Rn.p_both(i));
+        if tests                                  % the edges (none in a features-only run)
+            try
+                Rn = compute_NBS_analysis(S, D, k, T, nodes, Gatlas, fullfile(adir, 'NBS', tag), which);
+                for i = find(Rn.p_both < S.alpha)'
+                    fprintf('NBS %s, %s: component of %d edges, %d regions, p = %.4f (both directions %.4f)\n', ...
+                        Rn.comparison(i), Rn.contrast(i), Rn.n_edges(i), Rn.n_nodes(i), Rn.p(i), Rn.p_both(i));
+                end
+                if ~any(Rn.p_both < S.alpha), fprintf('NBS: no component with p (both directions) < %.2f\n', S.alpha); end
+            catch err
+                failures = failed(failures, sprintf('%s, %s: NBS', tag, which), err, stop);
             end
-            if ~any(Rn.p_both < S.alpha), fprintf('NBS: no component with p (both directions) < %.2f\n', S.alpha); end
-        catch err
-            failures = failed(failures, sprintf('%s, %s: NBS', tag, which), err, stop);
         end
         if S.figures
             try

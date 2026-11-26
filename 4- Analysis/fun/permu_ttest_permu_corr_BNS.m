@@ -113,6 +113,35 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %   scored 0 on a symptom scale) is not drawn, a line under the axis label
 %   says so. The panels show raw values;
 %   the r tested is partial (covariates removed from feature and score).
+%   S.statistical_analysis = false (features only): F is written to
+%   out_dir/features_<family>.csv (id, feature, state, value, and the
+%   covariate columns when F has them) and nothing is tested: G and C are
+%   empty, no table of the tests and no figure (those of an earlier run of
+%   the family are removed), the subject table is not read.
+if nargin < 5, opts = struct(); end
+if ~isfolder(out_dir), mkdir(out_dir); end
+for stem = string(family) + ["_group_comparison", "_correlations"]   % none left from an earlier run: a family
+    for ext = [".csv", ".xlsx"]                                     % that fails, or no longer has comparisons
+        if isfile(fullfile(out_dir, stem + ext)), delete(fullfile(out_dir, stem + ext)); end   % or sets, has no
+    end                                                             % tables, not an old one
+end
+features_only = isfield(S, 'statistical_analysis') && ~S.statistical_analysis;
+fig_dir = fullfile(out_dir, 'figures');
+if S.figures || features_only
+    for f = [dir(fullfile(fig_dir, [family '_*.png'])); dir(fullfile(fig_dir, 'within_family', [family '_*.png']))]'
+        delete(fullfile(f.folder, f.name));        % none left from an earlier run (within_family:
+    end                                            % S.figures_within_family, prune_family_figures)
+end
+if features_only
+    G = table();  C = table();
+    file = fullfile(out_dir, ['features_' char(family) '.csv']);
+    writetable(F, file);
+    fprintf('%s: features only (S.statistical_analysis = false), %d recordings, %d features -> %s\n', ...
+        family, numel(unique(string(F.id))), numel(unique(string(F.feature))), file);
+    return
+end
+features_file = fullfile(out_dir, ['features_' char(family) '.csv']);   % none left from a features-only run
+if isfile(features_file), delete(features_file); end
 T = read_subject_table(S);
 ids = unique(string(F.id), 'stable');
 [ok, row] = ismember(ids, T.(S.id_column));
@@ -133,21 +162,8 @@ feats = feats(ismember(feats, unique(F.feature, 'stable')));
 [~, order] = ismember(feats, unique(F.feature, 'stable'));
 [~, s] = sort(order);  feats = feats(s);            % keep the order of F
 Zf_all = feature_covariates(F, ids, feats);         % covariates of one feature (optional)
-if nargin < 5, opts = struct(); end
 clusters = isfield(opts, 'adjacency') && ~isempty(opts.adjacency);
-if ~isfolder(out_dir), mkdir(out_dir); end
-for stem = string(family) + ["_group_comparison", "_correlations"]   % none left from an earlier run: a family
-    for ext = [".csv", ".xlsx"]                                     % that fails, or no longer has comparisons
-        if isfile(fullfile(out_dir, stem + ext)), delete(fullfile(out_dir, stem + ext)); end   % or sets, has no
-    end                                                             % tables, not an old one
-end
-fig_dir = fullfile(out_dir, 'figures');
-if S.figures
-    if ~isfolder(fig_dir), mkdir(fig_dir); end
-    for f = [dir(fullfile(fig_dir, [family '_*.png'])); dir(fullfile(fig_dir, 'within_family', [family '_*.png']))]'
-        delete(fullfile(f.folder, f.name));        % none left from an earlier run (within_family:
-    end                                            % S.figures_within_family, prune_family_figures)
-end
+if S.figures && ~isfolder(fig_dir), mkdir(fig_dir); end
 
 %% Group comparisons
 G = {};
