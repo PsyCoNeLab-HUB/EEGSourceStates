@@ -5,7 +5,8 @@ function tests = test_static_statistics
 %   20 recordings, the second group with stronger connectivity inside the
 %   default mode network (DMN); the features are checked against their
 %   definitions and the edge tests must find the planted network.
-%   The network colours and the legend of the connectograms.
+%   The network colours and the legend of the connectograms. The
+%   spectral profile's measures from known spectra.
 tests = functiontests(localfunctions);
 end
 
@@ -740,4 +741,56 @@ f = nthroot(xyz, 3);
 small = xyz <= (6 / 29) ^ 3;
 f(small) = xyz(small) * (29 / 6) ^ 2 / 3 + 4 / 29;
 L = [116 * f(:, 2) - 16, 500 * (f(:, 1) - f(:, 2)), 200 * (f(:, 2) - f(:, 3))];
+end
+
+function test_spectral_profile_summary(tc)
+% spectral measures from known spectra: a 1/f background, an alpha peak on
+% the posterior channels of the first recording; the second recording lacks
+% Fp1 (sets: the channels every recording has) and has no IAF (IAF_cov: the
+% CoG; IAF band measures NaN)
+opt = tc.TestData.S.iaf;                             % posterior O1 Oz O2 ... Pz; search 7-13 Hz; IAF band +/- 2 Hz
+f = 1:0.25:45;  ff = 2:0.25:40;
+bg = @(x) 10 ./ x;
+pk = @(x) 2 * exp(-(x - 10) .^ 2 / 2);
+labs1 = {'Fp1', 'Fpz', 'Fp2', 'F3', 'Fz', 'F4', 'T7', 'T8', 'O1', 'Oz', 'O2', 'Pz'};
+labs = {labs1, labs1(2:end)};
+iaf = {struct('value', 10, 'paf', 10, 'cog', 10.1, 'irasa', 10.05, 'specparam', 9.95, 'source', "paf", 'flag', ""), ...
+       struct('value', NaN, 'paf', NaN, 'cog', 9, 'irasa', NaN, 'specparam', NaN, 'source', "", 'flag', "no peak")};
+for i = 1:2
+    L = labs{i};  nc = numel(L);
+    post = ismember(L, opt.channels);  fp = ismember(L, {'Fpz', 'Fp2'});
+    P = repmat(bg(f), nc, 1);
+    P(fp, :) = 4 * P(fp, :);                          % eyes: 4 times the power at Fpz and Fp2
+    if i == 1, P(post, :) = P(post, :) + pk(f); end
+    A = repmat(bg(ff), nc, 1);
+    A(fp, :) = 4 * A(fp, :);
+    q = struct('offset', ones(nc, 1), 'exponent', 1 + 0.1 * (1:nc)' + (i == 2) * 0.1, 'alpha_cf', nan(nc, 1), ...
+        'alpha_pw', nan(nc, 1), 'r2', 0.9 * ones(nc, 1));
+    if i == 1
+        q.alpha_pw(post) = [0.4; 0.6; NaN; 0.8];  q.alpha_cf(post) = [10; 10.2; NaN; 9.8];
+    end
+    R(i) = struct('labels', {L}, 'iaf', iaf{i}, 'freq', f, 'pow', single(P), 'freq_fit', ff, ...
+        'aperiodic', single(A), 'fooof', q); %#ok<AGROW>
+end
+[M, sets] = spectral_profile_summary(R, opt);
+verifyEqual(tc, sets.post, {'O1', 'Oz', 'O2', 'Pz'});
+verifyEqual(tc, sets.fp, {'Fpz', 'Fp2'});
+verifyEqual(tc, M.alpha_pw_post, [0.5; 0]);                 % median with 0 for a channel without a peak
+verifyEqual(tc, M.alpha_peak_share, [0.75; 0]);
+verifyEqual(tc, M.alpha_cf_post, [10; NaN]);
+verifyEqual(tc, M.alpha_front_post, [-0.5; 0]);
+verifyEqual(tc, M.exponent_all, [1.7; 1.7], 'AbsTol', 1e-12);   % Fp1 (only in the first) left out
+in = @(x, a, b) x >= a & x <= b;
+s1 = bg(ff) + pk(ff);
+verifyEqual(tc, M.purity_fixed, [sum(pk(ff(in(ff, 7, 13)))) / sum(s1(in(ff, 7, 13))); 0], 'RelTol', 1e-5);
+verifyEqual(tc, M.purity_iaf(1), sum(pk(ff(in(ff, 8, 12)))) / sum(s1(in(ff, 8, 12))), 'RelTol', 1e-5);
+verifyEqual(tc, M.capture_fixed(1), sum(pk(ff(in(ff, 7, 13)))) / sum(pk(ff(in(ff, 5, 15)))), 'RelTol', 1e-5);
+verifyTrue(tc, isnan(M.capture_fixed(2)) && isnan(M.purity_iaf(2)));
+s2 = bg(f);
+verifyEqual(tc, M.rel_alpha_post(2), sum(s2(in(f, 7, 13))) / sum(s2(in(f, 1, 45))), 'RelTol', 1e-5);
+verifyEqual(tc, M.theta_alpha_post(2), log10(sum(s2(f >= 4 & f < 7)) / sum(s2(in(f, 7, 13)))), 'AbsTol', 1e-6);
+verifyEqual(tc, M.hf_temporal(2), log10(sum(s2(in(f, 30, 45))) / sum(s2(in(f, 1, 45)))), 'AbsTol', 1e-6);
+verifyEqual(tc, M.eye_frontopolar, log10([4; 4]), 'AbsTol', 1e-6);
+verifyEqual(tc, [M.IAF, M.IAF_cov, M.IAF_CoG], [10 10 10.1; NaN 9 9]);
+verifyEqual(tc, M.IAF_flag, ["", "no peak"]');
 end

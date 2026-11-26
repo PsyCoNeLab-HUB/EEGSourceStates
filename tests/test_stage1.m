@@ -297,74 +297,6 @@ verifyEqual(tc, size(E.segments, 1), 6);
 verifyEqual(tc, E.segments(:, 2) - E.segments(:, 1) + 1, repmat(n, 6, 1));
 end
 
-function test_units_are_microvolts(tc)
-% data whose unit is V (as FIF files), mV or nV are converted to µV:
-% FieldTrip's chanunit (EDF PhysDim), for BrainVision the unit of each
-% channel in the .vhdr (FieldTrip says uV whatever it is); EEGLAB files,
-% whose unit FieldTrip often does not know, are taken as µV
-S = tc.TestData.S;  S.core_duration = 20;  fs = tc.TestData.fs;
-E = get_eeg_data(tc.TestData.set, S);
-verifyEqual(tc, E.info.unit_scale, 1);
-hdr = ft_read_header(tc.TestData.set);
-dat = ft_read_data(tc.TestData.set);
-dat = double(dat(:, 1:fs * 30));
-% BrainVision in V
-vhdr = fullfile(tc.TestData.tmp, 'volts.vhdr');
-ft_write_data(vhdr, dat * 1e-6, 'header', hdr, 'dataformat', 'brainvision_eeg');
-txt = fileread(vhdr);
-txt = regexprep(txt, '(Ch\d+=[^\r\n]*)(\r?\n)', '$1,V$2');            % Ch1=Fp1,,1 -> Ch1=Fp1,,1,V
-fid = fopen(vhdr, 'w');  fwrite(fid, txt);  fclose(fid);
-verifyEqual(tc, ft_read_header(vhdr).chanunit{1}, 'uV');             % what FieldTrip says
-Ev = get_eeg_data(vhdr, S);
-verifyEqual(tc, Ev.info.unit, 'V');
-verifyEqual(tc, Ev.info.unit_scale, 1e6);
-verifyEqual(tc, Ev.data, E.data, 'AbsTol', 1e-4 * max(abs(E.data(:))));   % float32 on disk
-% BrainVision in µV: "Ch1=Fp1,,1,µV" (the empty reference field counts),
-% in UTF-8 and as the single byte 0xB5 of older files
-root = fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(root, 'simulation'));
-vh = sim.write_eeg(fullfile(tc.TestData.tmp, 'micro'), dat, fs, hdr.label, 'vhdr');
-for latin1 = [false true]
-    if latin1
-        fid = fopen(vh, 'r');  b = fread(fid, inf, 'uint8=>uint8')';  fclose(fid);
-        k = strfind(char(b), char([194 181]));         % µ in UTF-8
-        verifyNotEmpty(tc, k);
-        b(k) = 181;  b(k + 1) = [];                    % µ in Latin-1
-        fid = fopen(vh, 'w');  fwrite(fid, b, 'uint8');  fclose(fid);
-    end
-    Eu = get_eeg_data(vh, S);
-    verifyEqual(tc, Eu.info.unit_scale, 1);
-    verifyEqual(tc, Eu.data, E.data, 'AbsTol', 1e-4 * max(abs(E.data(:))));
-end
-% EDF in mV (PhysDim)
-lab = hdr.label(:)';
-edf = sim_write_edf(fullfile(tc.TestData.tmp, 'millivolts'), dat / 1000, fs, lab, 'mV');
-verifyEqual(tc, unique(ft_read_header(edf).chanunit), {'mV'});
-Ee = get_eeg_data(edf, S);
-verifyEqual(tc, Ee.info.unit_scale, 1e3);
-% FieldTrip's EDF reader applies the gain but not the offset of each channel
-% (a constant per channel when the physical range is not symmetric, as
-% this writer's): compared without the channel means
-Ee.data = Ee.data - mean(Ee.data, 2);  E.data = E.data - mean(E.data, 2);
-verifyEqual(tc, std(Ee.data(:)), std(E.data(:)), 'RelTol', 1e-3);
-verifyGreaterThan(tc, corr(Ee.data(:), E.data(:)), 0.9999);         % 16-bit EDF
-% the units: an amplitude far from EEG in µV gives a warning
-edf = sim_write_edf(fullfile(tc.TestData.tmp, 'volts_as_uv'), dat * 1e-6, fs, lab, 'uV');   % volts labelled µV
-verifyWarning(tc, @() get_eeg_data(edf, S), 'get_eeg_data:amplitude');
-end
-
-function file = sim_write_edf(stem, X, fs, labels, unit)
-% an EDF file written by the simulator (PhysDim uV), its PhysDim set to unit
-root = fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(root, 'simulation'));
-file = sim.write_eeg(stem, X, fs, labels, 'edf');
-nch = numel(labels);
-fid = fopen(file, 'r+');
-fseek(fid, 256 + nch * 96, 'bof');                 % PhysDim: 8 characters per channel
-fwrite(fid, repmat(sprintf('%-8s', unit), 1, nch), 'char');
-fclose(fid);
-end
-
 function test_eeg_channels_alone_decide_the_cuts(tc)
 % given the cap's labels, only the channels of the cap decide the cuts: a
 % NaN stretch in a channel that is not EEG (ECG) does not cut the EEG, and
@@ -1125,43 +1057,6 @@ for alpha = [0 2]
 end
 end
 
-function test_iaf_of_pieces(tc)
-% resting_iaf_pieces: restingIAF exactly on one piece; with several pieces,
-% each channel's Welch spectrum is the mean of the pieces' spectra weighted
-% by their numbers of 4 s segments, so no segment crosses a join
-S = tc.TestData.S;
-S.individual_bands = true;
-evalc('S = setup_toolboxes(S);');                  % restingIAF
-o = S.iaf;
-fs = 250;  rng(7);
-t = (0:60 * fs - 1) / fs;
-X = randn(6, numel(t)) + 2 * sin(2 * pi * 10.3 * t + 2 * pi * rand(6, 1));
-args = {o.cmin, [1 40], fs, o.search, o.sgf_frame, o.sgf_order};
-[s0, c0] = restingIAF(X, 6, args{:});
-[s1, c1] = resting_iaf_pieces(X, [1, size(X, 2)], args{:});
-verifyEqual(tc, s1, s0);
-verifyEqual(tc, [c1.pxx], [c0.pxx]);
-% a second piece with the same spectrum (the first, sign-flipped): the same
-% spectra as the first piece alone; joined, the step at the join enters them
-A = X(:, 1:30 * fs);
-[sa, ca] = resting_iaf_pieces(A, [1, size(A, 2)], args{:});
-J = [A, -A];
-[sj, cj] = resting_iaf_pieces(J, [1, 30 * fs; 30 * fs + 1, 60 * fs], args{:});
-verifyEqual(tc, [cj.pxx], [ca.pxx], 'RelTol', 1e-10);
-verifyEqual(tc, sj.paf, sa.paf, 'AbsTol', 1e-10);
-[~, cx] = resting_iaf_pieces(J, [1, 60 * fs], args{:});
-verifyGreaterThan(tc, max(abs([cx.pxx] ./ [ca.pxx] - 1), [], 'all'), 1e-3);
-% pieces of 20 and 40 s: weighted by their segments (9 and 19)
-B = [X(:, 1:20 * fs), 3 * X(:, 20 * fs + 1:end)];
-pieces = [1, 20 * fs; 20 * fs + 1, 60 * fs];
-[~, cb] = resting_iaf_pieces(B, pieces, args{:});
-[p1, f] = pwelch(B(1, 1:20 * fs), hamming(4 * fs), [], [], fs);
-p2 = pwelch(B(1, 20 * fs + 1:end), hamming(4 * fs), [], [], fs);
-p = (9 * p1 + 19 * p2) / 28;
-p = p(dsearchn(f, 1):dsearchn(f, 40));
-verifyEqual(tc, cb(1).pxx, p / mean(p), 'RelTol', 1e-10);
-end
-
 function test_anchored_bands_keep_windows_and_filter(tc)
 % a band anchored on the IAF takes its windows, dwPLI epochs and filter
 % transition from the band at IAF 10 Hz (S.band_ref, cycles_centre), the
@@ -1261,4 +1156,16 @@ function delete_existing(files)
 for i = 1:numel(files)
     if isfile(files{i}), delete(files{i}); end
 end
+end
+
+function file = sim_write_edf(stem, X, fs, labels, unit)
+% an EDF file written by the simulator (PhysDim uV), its PhysDim set to unit
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(root, 'simulation'));
+file = sim.write_eeg(stem, X, fs, labels, 'edf');
+nch = numel(labels);
+fid = fopen(file, 'r+');
+fseek(fid, 256 + nch * 96, 'bof');                 % PhysDim: 8 characters per channel
+fwrite(fid, repmat(sprintf('%-8s', unit), 1, nch), 'char');
+fclose(fid);
 end

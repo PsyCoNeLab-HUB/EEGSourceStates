@@ -442,58 +442,6 @@ verifyGreaterThan(tc, sum(lat(1:2)), 0.95);
 verifyEqual(tc, P.ac_pc2, P.ac_front, 'AbsTol', 0.05);
 end
 
-function test_spectral_profile_summary(tc)
-% spectral measures from known spectra: a 1/f background, an alpha peak on
-% the posterior channels of the first recording; the second recording lacks
-% Fp1 (sets: the channels every recording has) and has no IAF (IAF_cov: the
-% CoG; IAF band measures NaN)
-opt = tc.TestData.S.iaf;                             % posterior O1 Oz O2 ... Pz; search 7-13 Hz; IAF band +/- 2 Hz
-f = 1:0.25:45;  ff = 2:0.25:40;
-bg = @(x) 10 ./ x;
-pk = @(x) 2 * exp(-(x - 10) .^ 2 / 2);
-labs1 = {'Fp1', 'Fpz', 'Fp2', 'F3', 'Fz', 'F4', 'T7', 'T8', 'O1', 'Oz', 'O2', 'Pz'};
-labs = {labs1, labs1(2:end)};
-iaf = {struct('value', 10, 'paf', 10, 'cog', 10.1, 'irasa', 10.05, 'specparam', 9.95, 'source', "paf", 'flag', ""), ...
-       struct('value', NaN, 'paf', NaN, 'cog', 9, 'irasa', NaN, 'specparam', NaN, 'source', "", 'flag', "no peak")};
-for i = 1:2
-    L = labs{i};  nc = numel(L);
-    post = ismember(L, opt.channels);  fp = ismember(L, {'Fpz', 'Fp2'});
-    P = repmat(bg(f), nc, 1);
-    P(fp, :) = 4 * P(fp, :);                          % eyes: 4 times the power at Fpz and Fp2
-    if i == 1, P(post, :) = P(post, :) + pk(f); end
-    A = repmat(bg(ff), nc, 1);
-    A(fp, :) = 4 * A(fp, :);
-    q = struct('offset', ones(nc, 1), 'exponent', 1 + 0.1 * (1:nc)' + (i == 2) * 0.1, 'alpha_cf', nan(nc, 1), ...
-        'alpha_pw', nan(nc, 1), 'r2', 0.9 * ones(nc, 1));
-    if i == 1
-        q.alpha_pw(post) = [0.4; 0.6; NaN; 0.8];  q.alpha_cf(post) = [10; 10.2; NaN; 9.8];
-    end
-    R(i) = struct('labels', {L}, 'iaf', iaf{i}, 'freq', f, 'pow', single(P), 'freq_fit', ff, ...
-        'aperiodic', single(A), 'fooof', q); %#ok<AGROW>
-end
-[M, sets] = spectral_profile_summary(R, opt);
-verifyEqual(tc, sets.post, {'O1', 'Oz', 'O2', 'Pz'});
-verifyEqual(tc, sets.fp, {'Fpz', 'Fp2'});
-verifyEqual(tc, M.alpha_pw_post, [0.5; 0]);                 % median with 0 for a channel without a peak
-verifyEqual(tc, M.alpha_peak_share, [0.75; 0]);
-verifyEqual(tc, M.alpha_cf_post, [10; NaN]);
-verifyEqual(tc, M.alpha_front_post, [-0.5; 0]);
-verifyEqual(tc, M.exponent_all, [1.7; 1.7], 'AbsTol', 1e-12);   % Fp1 (only in the first) left out
-in = @(x, a, b) x >= a & x <= b;
-s1 = bg(ff) + pk(ff);
-verifyEqual(tc, M.purity_fixed, [sum(pk(ff(in(ff, 7, 13)))) / sum(s1(in(ff, 7, 13))); 0], 'RelTol', 1e-5);
-verifyEqual(tc, M.purity_iaf(1), sum(pk(ff(in(ff, 8, 12)))) / sum(s1(in(ff, 8, 12))), 'RelTol', 1e-5);
-verifyEqual(tc, M.capture_fixed(1), sum(pk(ff(in(ff, 7, 13)))) / sum(pk(ff(in(ff, 5, 15)))), 'RelTol', 1e-5);
-verifyTrue(tc, isnan(M.capture_fixed(2)) && isnan(M.purity_iaf(2)));
-s2 = bg(f);
-verifyEqual(tc, M.rel_alpha_post(2), sum(s2(in(f, 7, 13))) / sum(s2(in(f, 1, 45))), 'RelTol', 1e-5);
-verifyEqual(tc, M.theta_alpha_post(2), log10(sum(s2(f >= 4 & f < 7)) / sum(s2(in(f, 7, 13)))), 'AbsTol', 1e-6);
-verifyEqual(tc, M.hf_temporal(2), log10(sum(s2(in(f, 30, 45))) / sum(s2(in(f, 1, 45)))), 'AbsTol', 1e-6);
-verifyEqual(tc, M.eye_frontopolar, log10([4; 4]), 'AbsTol', 1e-6);
-verifyEqual(tc, [M.IAF, M.IAF_cov, M.IAF_CoG], [10 10 10.1; NaN 9 9]);
-verifyEqual(tc, M.IAF_flag, ["", "no peak"]');
-end
-
 function test_spectral_profile_of_recordings(tc)
 % the spectral profile of two example recordings and of a file that cannot
 % be read (missing values, a warning): computed once, then read from the
@@ -569,12 +517,6 @@ h = {hash_text('a', true), hash_text('b', true), hash_text(repmat('x', 1, 5000),
 verifyEqual(tc, numel(unique(h)), 3);
 verifyEqual(tc, cellfun(@numel, h), [16 16 16]);
 verifyNotEqual(tc, hash_text('a'), hash_text('b'));
-end
-
-function test_fdr(tc)
-p = [0.01 0.04 0.03 0.005 NaN];
-q = fdr_bh(p);
-verifyEqual(tc, q, [0.02 0.04 0.04 0.02 NaN], 'AbsTol', 1e-12);
 end
 
 function test_welch_G_equals_welch_and_its_formula(tc)
@@ -972,34 +914,6 @@ S.categorical_covariates = {'site'};
 verifyEqual(tc, r.needed', [7, 7]);                              % site=2, site=3
 end
 
-function test_subject_ids_matched_ignoring_case_and_zeros(tc)
-% IDs of the table matched to the recordings one to one ignoring case,
-% then leading zeros (Excel drops them); not when two rows fit one recording
-S = tc.TestData.S;
-d = fullfile(tc.TestData.tmp, 'loose');
-mkdir(fullfile(d, 'data'));
-for name = ["CASE_001", "CTRL_002", "CTRL_010", "QRS_005", "ABC_003"]
-    writelines("x", fullfile(d, 'data', name + "_eo_ready.set"));
-end
-S.data = fullfile(d, 'data');  S.file_pattern = {'*_eo_ready.set'};  S.id_regexp = '^(.+?)_eo_ready$';
-S.spectral_profile = false;  S.iaf_used = false;
-T = table(["case_001"; "CTRL_2"; "CTRL_10"; "qrs_005"; "Qrs_005"; "ABC_003"; "ZZZ_9"], ...
-    ["patient"; "control"; "control"; "patient"; "patient"; "control"; "control"], (20:26)', 'VariableNames', {'ID', 'group', 'age'});
-S.subs_info = fullfile(d, 'subjects.csv');
-writetable(T, S.subs_info);
-[R, matched] = read_subject_table(S);
-verifyEqual(tc, R.ID, ["CASE_001"; "CTRL_002"; "CTRL_010"; "qrs_005"; "Qrs_005"; "ABC_003"; "ZZZ_9"]);
-verifyEqual(tc, matched.table_id, ["case_001"; "CTRL_2"; "CTRL_10"]);
-verifyEqual(tc, matched.recording_id, ["CASE_001"; "CTRL_002"; "CTRL_010"]);
-[ids, g] = get_subject_groups(S, ["CASE_001_eo_ready", "CTRL_002_eo_ready", "ABC_003_eo_ready"]);
-verifyEqual(tc, ids, ["CASE_001"; "CTRL_002"; "ABC_003"]);
-verifyEqual(tc, g, [2; 1; 1]);                                   % S.groups = {'control', 'patient'}
-S.data = fullfile(d, 'absent');                                  % no recordings: exact only
-[R, matched] = read_subject_table(S);
-verifyEqual(tc, R.ID, T.ID);
-verifyEqual(tc, height(matched), 0);
-end
-
 function test_subject_table_is_checked_before_stage_1(tc)
 % check_subject_table (run_full_pipeline, before stage 1): recordings
 % without a row, rows without a recording, groups, columns; errors when
@@ -1065,35 +979,11 @@ function r = sizes_quietly(S, ids) %#ok<INUSD> (used by evalc)
 [~, r] = evalc('check_sample_sizes(S, ids)');
 end
 
-function test_resolution_of_the_permutations(tc)
-% max-statistic family p: a family can be selected only when
-% 1/(n_perm + 1) <= alpha / F, whatever its size; here 324 families, as
-% a PSD analysis can have
-s = resolution_note(10000, 0.05, 324);
-verifySubstring(tc, s, 'at most 0 of the 10000 permutations');
-verifySubstring(tc, s, 'n_perm = 64799 would allow 9');
-verifySubstring(tc, resolution_note(50000, 0.05, 324), 'at most 6 of the 50000 permutations');
-verifySubstring(tc, resolution_note(5000, 0.05, 324), 'no family can be selected. n_perm >= 6479 is needed');
-s = resolution_note(10000, 0.05, 15, "at most");
-verifySubstring(tc, s, '15 families (at most); a family is selected alone');
-verifySubstring(tc, s, 'at most 32 of');
-verifyFalse(tc, contains(s, 'would allow'));
-verifySubstring(tc, resolution_note(10000, 0.05), 'whatever the size of a family');
-[~, e] = resolution_note(5000, 0.05, 324);              % no family can be selected: the callers warn
-verifyLessThan(tc, e, 0);
-[~, e] = resolution_note(50000, 0.05, 324);
-verifyEqual(tc, e, 6);
-[~, e] = resolution_note(10000, 0.05);
-verifyTrue(tc, isnan(e));
-verifySubstring(tc, resolution_note(50000, 0.05, 324), 'p_bb is then at least F / (n_perm + 1) = 0.0065');
-end
-
 function test_families_counted_before_the_tests(tc)
 % before the tests the statistics count the families, at most: each
 % feature family times the comparisons and the correlation sets with a
-% numeric score that is not their covariate (family_units); the static
-% families of a matrix and measure, the band power once
-% (planned_static_families)
+% numeric score that is not their covariate (family_units; the static
+% families of a matrix and measure: test_static_decisions)
 S = struct('comparisons', struct('name', {'a', 'b'}), 'id_column', 'id', 'group_column', 'group', ...
     'correlations', struct('name', {'scores', 'labels', 'none'}, 'columns', {'^score', '^label', '^nothing'}, ...
     'covariates', {{'age'}, {}, {}}), ...
@@ -1107,11 +997,6 @@ S2 = S;
 S2.covariate_sets = struct('name', 'scores as covariates', 'correlations', 'scores', ...
     'covariates', {{'score_a', 'score_b'}});
 verifyEqual(tc, family_units(S2, T), 2 + 1);           % its only scores are its covariates
-Sf = struct('static_families', {{'global', 'networks', 'power'}});
-verifyEqual(tc, planned_static_families(Sf, 1, 1), {'global', 'networks', 'power'});
-verifyEqual(tc, planned_static_families(Sf, 2, 1), {'global', 'networks'});
-verifyEqual(tc, planned_static_families(Sf, 1, 2), {'global', 'networks'});
-verifyEqual(tc, size(planned_static_families(struct('static_families', {{}}), 1, 1)), [1 0]);
 end
 
 function test_nbs_over_the_run(tc)

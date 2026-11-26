@@ -10,7 +10,9 @@ function tests = test_static_decisions
 %   component size 'intensity' and the Benjamini-Hochberg q (fdr_bh). The
 %   last test runs stage 1 and the statistics of the window-mean static
 %   configuration (the four feature families) on simulated recordings
-%   (minutes).
+%   (minutes). Also: the resolution of the permutations (resolution_note),
+%   the static families planned, and the subject IDs matched to the
+%   recordings ignoring case and leading zeros.
 tests = functiontests(localfunctions);
 end
 
@@ -854,4 +856,73 @@ end
 
 function rmdir_if(d)
 if isfolder(d), rmdir(d, 's'); end
+end
+
+function test_fdr_of_values_with_nan(tc)
+% fdr_bh: Benjamini-Hochberg q values, NaN kept
+p = [0.01 0.04 0.03 0.005 NaN];
+q = fdr_bh(p);
+verifyEqual(tc, q, [0.02 0.04 0.04 0.02 NaN], 'AbsTol', 1e-12);
+end
+
+function test_resolution_of_the_permutations(tc)
+% max-statistic family p: a family can be selected only when
+% 1/(n_perm + 1) <= alpha / F, whatever its size; here 324 families, as
+% a PSD analysis can have
+s = resolution_note(10000, 0.05, 324);
+verifySubstring(tc, s, 'at most 0 of the 10000 permutations');
+verifySubstring(tc, s, 'n_perm = 64799 would allow 9');
+verifySubstring(tc, resolution_note(50000, 0.05, 324), 'at most 6 of the 50000 permutations');
+verifySubstring(tc, resolution_note(5000, 0.05, 324), 'no family can be selected. n_perm >= 6479 is needed');
+s = resolution_note(10000, 0.05, 15, "at most");
+verifySubstring(tc, s, '15 families (at most); a family is selected alone');
+verifySubstring(tc, s, 'at most 32 of');
+verifyFalse(tc, contains(s, 'would allow'));
+verifySubstring(tc, resolution_note(10000, 0.05), 'whatever the size of a family');
+[~, e] = resolution_note(5000, 0.05, 324);              % no family can be selected: the callers warn
+verifyLessThan(tc, e, 0);
+[~, e] = resolution_note(50000, 0.05, 324);
+verifyEqual(tc, e, 6);
+[~, e] = resolution_note(10000, 0.05);
+verifyTrue(tc, isnan(e));
+verifySubstring(tc, resolution_note(50000, 0.05, 324), 'p_bb is then at least F / (n_perm + 1) = 0.0065');
+end
+
+function test_planned_static_families(tc)
+% the static families of a matrix and measure, the band power once
+% (planned_static_families), counted before the tests
+Sf = struct('static_families', {{'global', 'networks', 'power'}});
+verifyEqual(tc, planned_static_families(Sf, 1, 1), {'global', 'networks', 'power'});
+verifyEqual(tc, planned_static_families(Sf, 2, 1), {'global', 'networks'});
+verifyEqual(tc, planned_static_families(Sf, 1, 2), {'global', 'networks'});
+verifyEqual(tc, size(planned_static_families(struct('static_families', {{}}), 1, 1)), [1 0]);
+end
+
+function test_subject_ids_matched_ignoring_case_and_zeros(tc)
+% IDs of the table matched to the recordings one to one ignoring case,
+% then leading zeros (Excel drops them); not when two rows fit one recording
+S = tc.TestData.S;
+d = fullfile(tc.TestData.out, 'loose');
+mkdir(fullfile(d, 'data'));
+for name = ["CASE_001", "CTRL_002", "CTRL_010", "QRS_005", "ABC_003"]
+    writelines("x", fullfile(d, 'data', name + "_eo_ready.set"));
+end
+S.data = fullfile(d, 'data');  S.file_pattern = {'*_eo_ready.set'};  S.id_regexp = '^(.+?)_eo_ready$';
+S.id_column = 'ID';  S.group_column = 'group';  S.groups = {'control', 'patient'};
+S.spectral_profile = false;  S.iaf_used = false;
+T = table(["case_001"; "CTRL_2"; "CTRL_10"; "qrs_005"; "Qrs_005"; "ABC_003"; "ZZZ_9"], ...
+    ["patient"; "control"; "control"; "patient"; "patient"; "control"; "control"], (20:26)', 'VariableNames', {'ID', 'group', 'age'});
+S.subs_info = fullfile(d, 'subjects.csv');
+writetable(T, S.subs_info);
+[R, matched] = read_subject_table(S);
+verifyEqual(tc, R.ID, ["CASE_001"; "CTRL_002"; "CTRL_010"; "qrs_005"; "Qrs_005"; "ABC_003"; "ZZZ_9"]);
+verifyEqual(tc, matched.table_id, ["case_001"; "CTRL_2"; "CTRL_10"]);
+verifyEqual(tc, matched.recording_id, ["CASE_001"; "CTRL_002"; "CTRL_010"]);
+[ids, g] = get_subject_groups(S, ["CASE_001_eo_ready", "CTRL_002_eo_ready", "ABC_003_eo_ready"]);
+verifyEqual(tc, ids, ["CASE_001"; "CTRL_002"; "ABC_003"]);
+verifyEqual(tc, g, [2; 1; 1]);                                   % S.groups = {'control', 'patient'}
+S.data = fullfile(d, 'absent');                                  % no recordings: exact only
+[R, matched] = read_subject_table(S);
+verifyEqual(tc, R.ID, T.ID);
+verifyEqual(tc, height(matched), 0);
 end

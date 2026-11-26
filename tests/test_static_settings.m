@@ -1,6 +1,7 @@
 function tests = test_static_settings
 %TEST_STATIC_SETTINGS The settings of the static-only mode (S.dynamic = false) and their checks.
 %   From the pipeline folder:  results = runtests('tests/test_static_settings.m')
+%   Also the check of the toolboxes by content (toolbox_check).
 tests = functiontests(localfunctions);
 end
 
@@ -389,4 +390,45 @@ function test_groups_from_the_longest_prefix(tc)
 g = prefix_groups(["CHR_01", "c_02", "CHR03", "X_04", "chr_05"], {'C', 'CHR'});
 verifyEqual(tc, g, [2; 1; 2; 0; 2]);
 verifyEqual(tc, prefix_groups(["CHR_01", "C_02"], {'CHR', 'C'}), [1; 2]);   % whatever the order
+end
+
+function test_toolbox_versions_by_content(tc)
+% toolbox_check compares the toolboxes on the path by content with the
+% versions validated with the pipeline (toolbox_reference.json): FieldTrip
+% and its files of the debiased wPLI are the validated ones; an edited copy
+% first on the path is reported as different; a version listed as
+% equivalent is reported so
+S = setup_toolboxes(static_test_settings());
+R = toolbox_check(S);
+verifyEqual(tc, R.status(R.toolbox == "fieldtrip"), "validated");
+verifyEqual(tc, R.status(R.toolbox == "fieldtrip_dwpli"), "validated");
+M = toolbox_manifest();
+m = M(strcmp({M.name}, 'fieldtrip_dwpli'));
+src = fileparts(fileparts(which('ft_connectivity_wpli')));
+d = tempname;
+for f = m.files
+    mkdir(fileparts(fullfile(d, f{1})));
+    copyfile(fullfile(src, f{1}), fullfile(d, f{1}));
+end
+c = onCleanup(@() remove_copy(fullfile(d, 'connectivity'), d));
+fid = fopen(fullfile(d, 'connectivity', 'ft_connectivity_wpli.m'), 'a');
+fprintf(fid, '\n%% edited\n');
+fclose(fid);
+addpath(fullfile(d, 'connectivity'), '-begin');
+R = toolbox_check(S);
+verifyEqual(tc, R.status(R.toolbox == "fieldtrip_dwpli"), "differs");
+fp = R.fingerprint(R.toolbox == "fieldtrip_dwpli");
+ref = jsondecode(fileread(fullfile(S.root, 'toolbox_reference.json')));
+ref.equivalent = struct('fieldtrip_dwpli', struct('fingerprint', char(fp), 'version', 'test', 'recorded', '2026-11-26'));
+j = tempname;  mkdir(j);
+cj = onCleanup(@() rmdir(j, 's'));
+fid = fopen(fullfile(j, 'toolbox_reference.json'), 'w');  fwrite(fid, jsonencode(ref));  fclose(fid);
+T = S;  T.root = j;
+R = toolbox_check(T);
+verifyEqual(tc, R.status(R.toolbox == "fieldtrip_dwpli"), "equivalent");
+end
+
+function remove_copy(on_path, d)
+rmpath(on_path);
+rmdir(d, 's');
 end

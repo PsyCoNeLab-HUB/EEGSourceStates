@@ -3,7 +3,10 @@ function tests = test_static_stage1
 %   From the pipeline folder:  results = runtests('tests/test_static_stage1.m')
 %   Eight simulated recordings in a BIDS layout (static_test_recordings:
 %   EEGLAB, EDF and BrainVision files, 64 channels, 60 s), the alpha band,
-%   three measures; outputs in a temporary folder.
+%   three measures; outputs in a temporary folder. Also: the individual
+%   alpha frequency of a planted rhythm and over continuous pieces, the
+%   units of the files (V, mV, µV), and the spectral profile of the
+%   statistics on these recordings.
 tests = functiontests(localfunctions);
 end
 
@@ -152,6 +155,169 @@ for b = {'beta2', 'gamma'}
     verifyTrue(tc, isfile(fullfile(d, ['static_cmats_eloreta_ASA_10-05_343_Desikan_Killiany_68_' b{1} '.mat'])), b{1});
 end
 verifyEmpty(tc, dir(fullfile(d, 'static_cmats_*_iaf.mat')));
+end
+
+function test_iaf_recovered(tc)
+% a planted alpha rhythm at a known frequency on the posterior channels,
+% over 1/f background: restingIAF's peak (individual_alpha_frequency, as
+% stage 1) and both checks (IRASA, specparam) find it within 0.3 Hz; without
+% the rhythm there is no IAF
+S = tc.TestData.S;
+S.individual_bands = true;
+evalc('S = setup_toolboxes(S);');                  % restingIAF
+o = S.iaf;
+fs = 256;  n = 90 * fs;
+chans = o.channels;  nc = numel(chans);
+for f0 = [9.3 10.6]
+    rs = RandStream('mt19937ar', 'Seed', round(10 * f0));
+    X = sim.pink_noise(nc, n, fs, rs) + 1.5 * sim.peak_noise(nc, n, fs, f0, 0.6, rs);
+    X = X - mean(X, 1);
+    evalc('R = individual_alpha_frequency(X, chans, fs, [1, n], o);');
+    verifyLessThan(tc, abs(R.value - f0), 0.3, sprintf('IAF %.2f for %.1f Hz', R.value, f0));
+    verifyLessThan(tc, abs(R.irasa - f0), 0.3, sprintf('IRASA %.2f for %.1f Hz', R.irasa, f0));
+    verifyLessThan(tc, abs(R.specparam - f0), 0.3, sprintf('specparam %.2f for %.1f Hz', R.specparam, f0));
+    verifyEqual(tc, string(R.source), "paf");
+end
+rs = RandStream('mt19937ar', 'Seed', 3);
+X = sim.pink_noise(nc, n, fs, rs);
+X = X - mean(X, 1);
+evalc('R = individual_alpha_frequency(X, chans, fs, [1, n], o);');
+verifyTrue(tc, isnan(R.value));
+end
+
+function test_iaf_of_pieces(tc)
+% resting_iaf_pieces: restingIAF exactly on one piece; with several pieces,
+% each channel's Welch spectrum is the mean of the pieces' spectra weighted
+% by their numbers of 4 s segments, so no segment crosses a join
+S = tc.TestData.S;
+S.individual_bands = true;
+evalc('S = setup_toolboxes(S);');                  % restingIAF
+o = S.iaf;
+fs = 250;  rng(7);
+t = (0:60 * fs - 1) / fs;
+X = randn(6, numel(t)) + 2 * sin(2 * pi * 10.3 * t + 2 * pi * rand(6, 1));
+args = {o.cmin, [1 40], fs, o.search, o.sgf_frame, o.sgf_order};
+[s0, c0] = restingIAF(X, 6, args{:});
+[s1, c1] = resting_iaf_pieces(X, [1, size(X, 2)], args{:});
+verifyEqual(tc, s1, s0);
+verifyEqual(tc, [c1.pxx], [c0.pxx]);
+% a second piece with the same spectrum (the first, sign-flipped): the same
+% spectra as the first piece alone; joined, the step at the join enters them
+A = X(:, 1:30 * fs);
+[sa, ca] = resting_iaf_pieces(A, [1, size(A, 2)], args{:});
+J = [A, -A];
+[sj, cj] = resting_iaf_pieces(J, [1, 30 * fs; 30 * fs + 1, 60 * fs], args{:});
+verifyEqual(tc, [cj.pxx], [ca.pxx], 'RelTol', 1e-10);
+verifyEqual(tc, sj.paf, sa.paf, 'AbsTol', 1e-10);
+[~, cx] = resting_iaf_pieces(J, [1, 60 * fs], args{:});
+verifyGreaterThan(tc, max(abs([cx.pxx] ./ [ca.pxx] - 1), [], 'all'), 1e-3);
+% pieces of 20 and 40 s: weighted by their segments (9 and 19)
+B = [X(:, 1:20 * fs), 3 * X(:, 20 * fs + 1:end)];
+pieces = [1, 20 * fs; 20 * fs + 1, 60 * fs];
+[~, cb] = resting_iaf_pieces(B, pieces, args{:});
+[p1, f] = pwelch(B(1, 1:20 * fs), hamming(4 * fs), [], [], fs);
+p2 = pwelch(B(1, 20 * fs + 1:end), hamming(4 * fs), [], [], fs);
+p = (9 * p1 + 19 * p2) / 28;
+p = p(dsearchn(f, 1):dsearchn(f, 40));
+verifyEqual(tc, cb(1).pxx, p / mean(p), 'RelTol', 1e-10);
+end
+
+function test_units_are_microvolts(tc)
+% data whose unit is V (as FIF files), mV or nV are converted to µV:
+% FieldTrip's chanunit (EDF PhysDim), for BrainVision the unit of each
+% channel in the .vhdr (FieldTrip says uV whatever it is); EEGLAB files,
+% whose unit FieldTrip often does not know, are taken as µV
+S = tc.TestData.S;  S.core_duration = 20;  fs = 256;
+set = fullfile(S.data, 'sub-control01', 'eeg', 'sub-control01_task-rest_eeg.set');
+E = get_eeg_data(set, S);
+verifyEqual(tc, E.info.unit_scale, 1);
+hdr = ft_read_header(set);
+dat = ft_read_data(set);
+dat = double(dat(:, 1:fs * 30));
+% BrainVision in V
+vhdr = fullfile(tc.TestData.tmp, 'volts.vhdr');
+ft_write_data(vhdr, dat * 1e-6, 'header', hdr, 'dataformat', 'brainvision_eeg');
+txt = fileread(vhdr);
+txt = regexprep(txt, '(Ch\d+=[^\r\n]*)(\r?\n)', '$1,V$2');            % Ch1=Fp1,,1 -> Ch1=Fp1,,1,V
+fid = fopen(vhdr, 'w');  fwrite(fid, txt);  fclose(fid);
+verifyEqual(tc, ft_read_header(vhdr).chanunit{1}, 'uV');             % what FieldTrip says
+Ev = get_eeg_data(vhdr, S);
+verifyEqual(tc, Ev.info.unit, 'V');
+verifyEqual(tc, Ev.info.unit_scale, 1e6);
+verifyEqual(tc, Ev.data, E.data, 'AbsTol', 1e-4 * max(abs(E.data(:))));   % float32 on disk
+% BrainVision in µV: "Ch1=Fp1,,1,µV" (the empty reference field counts),
+% in UTF-8 and as the single byte 0xB5 of older files
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(root, 'simulation'));
+vh = sim.write_eeg(fullfile(tc.TestData.tmp, 'micro'), dat, fs, hdr.label, 'vhdr');
+for latin1 = [false true]
+    if latin1
+        fid = fopen(vh, 'r');  b = fread(fid, inf, 'uint8=>uint8')';  fclose(fid);
+        k = strfind(char(b), char([194 181]));         % µ in UTF-8
+        verifyNotEmpty(tc, k);
+        b(k) = 181;  b(k + 1) = [];                    % µ in Latin-1
+        fid = fopen(vh, 'w');  fwrite(fid, b, 'uint8');  fclose(fid);
+    end
+    Eu = get_eeg_data(vh, S);
+    verifyEqual(tc, Eu.info.unit_scale, 1);
+    verifyEqual(tc, Eu.data, E.data, 'AbsTol', 1e-4 * max(abs(E.data(:))));
+end
+% EDF in mV (PhysDim)
+lab = hdr.label(:)';
+edf = sim_write_edf(fullfile(tc.TestData.tmp, 'millivolts'), dat / 1000, fs, lab, 'mV');
+verifyEqual(tc, unique(ft_read_header(edf).chanunit), {'mV'});
+Ee = get_eeg_data(edf, S);
+verifyEqual(tc, Ee.info.unit_scale, 1e3);
+% FieldTrip's EDF reader applies the gain but not the offset of each channel
+% (a constant per channel when the physical range is not symmetric, as
+% this writer's): compared without the channel means
+Ee.data = Ee.data - mean(Ee.data, 2);  E.data = E.data - mean(E.data, 2);
+verifyEqual(tc, std(Ee.data(:)), std(E.data(:)), 'RelTol', 1e-3);
+verifyGreaterThan(tc, corr(Ee.data(:), E.data(:)), 0.9999);         % 16-bit EDF
+% the units: an amplitude far from EEG in µV gives a warning
+edf = sim_write_edf(fullfile(tc.TestData.tmp, 'volts_as_uv'), dat * 1e-6, fs, lab, 'uV');   % volts labelled µV
+verifyWarning(tc, @() get_eeg_data(edf, S), 'get_eeg_data:amplitude');
+end
+
+function test_spectral_profile_of_recordings(tc)
+% the spectral profile of two of these recordings and of a file that
+% cannot be read (missing values, a warning): computed once, then read
+% from the cache, and joined to the subject table by ID (covariates)
+S = tc.TestData.S;  S.core_duration = 30;
+src = S.data;
+S.data = fullfile(tc.TestData.tmp, 'spectral_data');
+for rec = {'sub-control01', 'sub-patient01'}
+    mkdir(fullfile(S.data, rec{1}, 'eeg'));
+    copyfile(fullfile(src, rec{1}, 'eeg', '*'), fullfile(S.data, rec{1}, 'eeg'));
+end
+mkdir(fullfile(S.data, 'sub-control99', 'eeg'));
+writelines("not an EEG file", fullfile(S.data, 'sub-control99', 'eeg', 'sub-control99_task-rest_eeg.set'));
+S.results = fullfile(tc.TestData.tmp, 'spectral_results');
+lastwarn('');
+evalc('[P, tested] = spectral_profile_features(S);');
+[~, id] = lastwarn();
+verifyEqual(tc, id, 'spectral_profile:failed');
+verifyEqual(tc, height(P), 3);
+bad = P.ID == "sub-control99";
+x = [P.exponent_all, P.offset_all, P.log_alpha_post, P.hf_temporal, P.eye_frontopolar];
+verifyTrue(tc, all(isfinite(x(~bad, :)), 'all') && all(isnan(x(bad, :))));
+verifyEqual(tc, P.IAF_flag(bad), "failed");
+verifyTrue(tc, all(ismember(tested, P.Properties.VariableNames)));
+verifyTrue(tc, isfile(fullfile(S.results, 'Connectivity', 'spectral_profile.csv')));
+txt = evalc('P2 = spectral_profile_features(S);');
+verifySubstring(tc, txt, '3 recordings, 0 to compute');
+verifyTrue(tc, isequaln(P2, P));
+S.subs_info = fullfile(tc.TestData.tmp, 'spectral_subjects.csv');
+writetable(table(["sub-patient01"; "sub-control01"; "sub-control50"], ["patient"; "control"; "control"], ...
+    [1; 2; 3], 'VariableNames', {'participant_id', 'group', 'alpha_pw_post'}), S.subs_info);
+S.id_column = 'participant_id';
+S.spectral_profile = true;                                        % (off in these tests' settings)
+T = read_subject_table(S);
+[~, k] = ismember(["sub-patient01"; "sub-control01"], P.ID);
+verifyEqual(tc, T.exponent_all, [P.exponent_all(k); NaN], 'AbsTol', 1e-12);   % joined by ID; missing for sub-control50
+verifyEqual(tc, T.alpha_pw_post, [1; 2; 3]);                     % a column of the table is kept
+S.spectral_profile = false;
+verifyFalse(tc, ismember('exponent_all', read_subject_table(S).Properties.VariableNames));
 end
 
 function test_window_mean_through_stage_1(tc)
@@ -657,4 +823,16 @@ function copy_recording(from, id, to)
 src = fullfile(from, id);
 mkdir(fullfile(to, id));
 copyfile(src, fullfile(to, id));
+end
+
+function file = sim_write_edf(stem, X, fs, labels, unit)
+% an EDF file written by the simulator (PhysDim uV), its PhysDim set to unit
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(root, 'simulation'));
+file = sim.write_eeg(stem, X, fs, labels, 'edf');
+nch = numel(labels);
+fid = fopen(file, 'r+');
+fseek(fid, 256 + nch * 96, 'bof');                 % PhysDim: 8 characters per channel
+fwrite(fid, repmat(sprintf('%-8s', unit), 1, nch), 'char');
+fclose(fid);
 end
