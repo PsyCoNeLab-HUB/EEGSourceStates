@@ -3,10 +3,11 @@ function [h, code, toolboxes] = code_fingerprint(S, part)
 %   h = code_fingerprint(S, part) hashes the .m files that shape the output:
 %   'stage1'      "1- EEG source connectivity" (with its packages) and the
 %                 shared helpers it calls (band_edges, file_tag, subject_ids)
-%   'statistics'  "Analysis" and the helpers at the top of the pipeline
-%                 folder (not the settings and demo scripts): the code behind
-%                 the statistics, for their provenance (run_statistics;
-%                 no toolbox part)
+%   'statistics'  "Analysis" and the pipeline's own helpers at the top of
+%                 its folder (the list below, not the settings and demo
+%                 scripts, nor a study's settings file or helper put there):
+%                 the code behind the statistics, for their provenance
+%                 (run_statistics; no toolbox part)
 %   'clustering'  "Dynamic connectivity/fun/Clustering" (the clustering, the
 %                 stability of the number of states and window_matrix, which
 %                 scales the windows) and fun/ICA/load_and_concatenate.m, which
@@ -34,9 +35,8 @@ switch part
         extra = {fullfile(dyn, 'fun', 'ICA', 'load_and_concatenate.m')};
     case 'statistics'
         folders = {stage_folder(S.root, 'Analysis')};
-        d = dir(fullfile(S.root, '*.m'));
-        top = setdiff({d.name}, {'pipeline_settings.m', 'run_demo.m', 'run_static_demo.m'});
-        extra = fullfile(S.root, top);
+        top = pipeline_helpers();
+        extra = fullfile(S.root, top(isfile(fullfile(S.root, top))));   % those of this pipeline
     otherwise
         error('code_fingerprint:part', 'Unknown part %s', part);
 end
@@ -74,4 +74,20 @@ if isfield(S, 'versions')
 end
 toolboxes = v;
 h = hash_text([code v]);
+end
+
+function f = pipeline_helpers()
+% the pipeline's own .m files at the top of its folder, but the settings
+% and demo scripts (pipeline_settings, run_demo, run_static_demo), in either
+% repository: a study's settings file or helper kept in that folder does
+% not change the fingerprint (test_output_guards checks that the list holds
+% every such file of the pipeline)
+f = {'analysis_dir.m', 'available_memory.m', 'band_edges.m', 'bns_run_dir.m', 'cap_channels.m', ...
+    'check_settings.m', 'check_subject_table.m', 'code_fingerprint.m', 'default_group_files.m', ...
+    'edf_discontinuous.m', 'failure_summary.m', 'file_fingerprint.m', 'file_tag.m', 'get_subject_groups.m', ...
+    'group_counts.m', 'gt_window_metrics.m', 'guard_outputs.m', 'hash_text.m', 'parallel_available.m', ...
+    'prefix_groups.m', 'psd_dir.m', 'read_subject_table.m', 'run_full_pipeline.m', 'settings_changes.m', ...
+    'settings_key.m', 'settings_snapshot.m', 'setup_toolboxes.m', 'stage1_outputs.m', 'stage_folder.m', ...
+    'stage_settings.m', 'states_settings.m', 'subject_ids.m', 'toolbox_check.m', 'toolbox_manifest.m', ...
+    'unused_settings.m'};
 end

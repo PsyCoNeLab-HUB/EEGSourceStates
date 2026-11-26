@@ -463,3 +463,39 @@ verifyEqual(tc, settings_key(N, '', 'eloreta', 'alpha'), kn);
 B = S;  B.aec_orth_regression = 'piece';
 verifyError(tc, @() check_settings(B), 'check_settings:aec_orth_regression');
 end
+
+function test_statistics_fingerprint_of_the_pipeline_files(tc)
+% the provenance fingerprint of the statistics: the pipeline's own files,
+% not a study's settings file or helper kept in the pipeline folder
+root = tc.TestData.root;
+d = dir(fullfile(root, '*.m'));
+own = setdiff({d.name}, {'pipeline_settings.m', 'run_demo.m', 'run_static_demo.m'});
+[~, code] = code_fingerprint(struct('root', root), 'statistics');
+verifyNotEmpty(tc, code);
+f = fullfile(tc.TestData.tmp, 'fingerprint_root');
+mkdir(fullfile(f, '4- Analysis'));
+c = onCleanup(@() rmdir(f, 's'));
+write_text(fullfile(f, '4- Analysis', 'a.m'), 'function a, end');
+for name = {'hash_text.m', 'band_edges.m'}
+    copyfile(fullfile(root, name{1}), fullfile(f, name{1}));
+end
+[~, c0] = code_fingerprint(struct('root', f), 'statistics');
+write_text(fullfile(f, 'settings_mystudy.m'), 'S = pipeline_settings();');
+write_text(fullfile(f, 'my_helper.m'), 'function my_helper, end');
+[~, c1] = code_fingerprint(struct('root', f), 'statistics');
+verifyEqual(tc, c1, c0);                                   % a study's files: the same fingerprint
+write_text(fullfile(f, 'hash_text.m'), 'function h = hash_text(t), h = t; end');
+[~, c2] = code_fingerprint(struct('root', f), 'statistics');
+verifyNotEqual(tc, c2, c0);                                % a pipeline file: another
+% every pipeline file at the top of this folder is in code_fingerprint's list
+src = fileread(fullfile(root, 'code_fingerprint.m'));
+missing = own(~cellfun(@(n) contains(src, ['''' n '''']), own));
+verifyEmpty(tc, missing, ['not in code_fingerprint''s list (pipeline_helpers): ' strjoin(missing, ', ') ...
+    ' (a study''s own file: keep it outside the pipeline folder)']);
+end
+
+function write_text(file, text)
+fid = fopen(file, 'w');
+fprintf(fid, '%s\n', text);
+fclose(fid);
+end

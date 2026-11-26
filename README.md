@@ -200,8 +200,9 @@ default:
 
 The fields marked EDIT describe a study. Write a small function that
 starts from the template and changes what differs. Save it in a folder of
-your own, on the MATLAB path (not this folder: every `.m` file at its top
-counts in the code fingerprint that the statistics record):
+your own, on the MATLAB path (kept apart from the pipeline, so that an
+update replaces the pipeline's folder without it; the code fingerprint
+that the statistics record counts only the pipeline's own files):
 
 ```matlab
 function S = settings_mystudy()
