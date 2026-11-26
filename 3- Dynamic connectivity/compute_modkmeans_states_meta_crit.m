@@ -69,7 +69,7 @@ ran = struct('tag', {}, 'subjects', {}, 'ids', {}, 'groups', {}, 'stage1', {}); 
 % too (guard_states)
 provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, 'states', states, ...
     'tags', ran, 'complete', false);
-save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
+save_vars(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), {'provenance'}, {provenance});   % atomic
 measures = unique([conn(:)', {'aec_orth', 'aec_symorth', 'plv_symorth'}]);
 for b = 1:numel(bands)
     for iv = 1:numel(inv)
@@ -265,6 +265,7 @@ for b = 1:numel(bands)
         L_opt = reshape(new_number(L_opt), size(L_opt));
         Z_opt = Res.Z_all{indNbClu, 1}(state_order, :);
         anticorrelated = NaN;
+        anticorrelated_state = nan(1, size(maps, 2));
         if strcmp(method.polarity, 'ignore')
             % sign convention: each map is turned so that it correlates
             % positively with its own windows (modkmeans maps have an arbitrary sign)
@@ -275,14 +276,15 @@ for b = 1:numel(bands)
             end
             % share of windows assigned to a state they are anti-correlated with
             % (allowed by a method that ignores polarity)
-            Zo = maps' * X;
-            fit = Zo(L_opt + size(maps, 2) * (0:numel(L_opt) - 1));
-            clear Zo
-            anticorrelated = mean(fit < 0);
-            fprintf('Windows anti-correlated with their state: %.1f%%\n', 100 * anticorrelated);
-            if anticorrelated > 0.05
-                warning(['%.0f%% of the windows are anti-correlated with their state: with a signed measure ' ...
-                    '(e.g. AEC) a method that ignores polarity mixes patterns and their opposites'], 100 * anticorrelated);
+            [anticorrelated, anticorrelated_state] = anticorrelated_windows(maps, X, L_opt);   % overall, per state
+            per_state = strjoin(compose('%.1f%%', 100 * anticorrelated_state), ', ');
+            fprintf('Windows anti-correlated with their state: %.1f%% (states 1-%d: %s)\n', 100 * anticorrelated, ...
+                size(maps, 2), per_state);
+            if anticorrelated > 0.05 || any(anticorrelated_state > 0.05)
+                warning('states:anticorrelated', ['%.1f%% of the windows (states 1-%d: %s) are anti-correlated ' ...
+                    'with their state: S.clustering = ''%s'' ignores the sign of a pattern, so a state of ' ...
+                    'S.state_conn = ''%s'' holds patterns and their opposites (''kmeans_correlation'' keeps ' ...
+                    'the sign)'], 100 * anticorrelated, size(maps, 2), per_state, char(S.clustering), S.state_conn);
             end
         end
         %% 3b. Are the states more than chance? Phase-randomised surrogates (S.null_test)
@@ -374,6 +376,7 @@ for b = 1:numel(bands)
         results.pieces = pieces;
         results.roi_labels = roi_labels;
         results.anticorrelated_windows = anticorrelated;
+        results.anticorrelated_by_state = anticorrelated_state;   % share in each state (NaN: no windows)
         results.clustering = method.name;
         results.null_test = null_test;
         results.continuum_test = continuum;
@@ -599,7 +602,7 @@ for b = 1:numel(bands)
         ran(end + 1) = struct('tag', tag, 'subjects', {subs}, 'ids', {subs_id}, 'groups', {S.groups(subs_group)}, ...
             'stage1', {stage1_keys}); %#ok<AGROW>
         provenance.tags = ran;                       % the tags finished so far
-        save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
+        save_vars(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), {'provenance'}, {provenance});   % atomic
         fprintf('Stage 3 %s finished: %s\n', tag, bns_run_dir(S));
     end
 end
@@ -608,7 +611,7 @@ end
 % as earlier versions stored them (docs/outputs.md)
 provenance = struct('stage', 3, 'date', char(datetime('now')), 'settings', S, 'states', states, ...
     'tags', ran, 'subjects', {subs}, 'ids', subs_id, 'groups', {S.groups(subs_group)}, 'complete', true);
-save(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), 'provenance');
+save_vars(fullfile(bns_run_dir(S), 'provenance_stage3.mat'), {'provenance'}, {provenance});   % atomic
 diary off
 end
 

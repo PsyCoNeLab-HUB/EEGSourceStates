@@ -279,6 +279,7 @@ verifyTrue(tc, startsWith(string(fileparts(fullfile(bns_run_dir(S), 'x'))), ...
 R = load(fullfile(bns_run_dir(S), 'Results', 'CAT_IC_dyn_eloreta_beta1_wpli.mat'), 'results');
 verifyEqual(tc, R.results.clustering, 'kmeans_correlation');
 verifyTrue(tc, isnan(R.results.anticorrelated_windows));
+verifyTrue(tc, all(isnan(R.results.anticorrelated_by_state)));
 verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results - smoothing', 'microfeatures_psych_eloreta_beta1_wpli.mat')));
 
 % state matrices pooled over all the samples of each state's windows

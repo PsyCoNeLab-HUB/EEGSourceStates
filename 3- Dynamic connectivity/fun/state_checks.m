@@ -41,6 +41,8 @@ function T = state_checks(S, results, NCs, rule, tag)
 %                              static difference (warning stage3:recordings)
 %     anticorrelated_windows   share of the windows anti-correlated with their
 %                              state's map (methods that ignore polarity)
+%     anticorrelated_max_state the largest share in one state
+%                              (results.anticorrelated_by_state: each state's)
 %     failed                   the checks that failed, "" when none (checks
 %                              that were not run do not count)
 k = results.evalCrit.optClu;
@@ -74,6 +76,10 @@ end
 [T.recording_V, T.recordings_one_state] = recording_dependence(results.labels, results.sub_trials);
 T.follows_recordings = T.recording_V >= 0.5 || T.recordings_one_state >= 0.25;
 T.anticorrelated_windows = results.anticorrelated_windows;
+T.anticorrelated_max_state = NaN;
+if isfield(results, 'anticorrelated_by_state') && any(isfinite(results.anticorrelated_by_state))
+    T.anticorrelated_max_state = max(results.anticorrelated_by_state);
+end
 failed = strings(0, 1);
 if T.stable == "false", failed(end + 1) = "unstable"; end
 if T.above_surrogates == "false", failed(end + 1) = "not above surrogates"; end

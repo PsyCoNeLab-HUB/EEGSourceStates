@@ -27,7 +27,8 @@ end
 end
 
 function test_smoothing_rejects_short_segments_between_neighbours(tc)
-% a 2-window segment of state 3 between states 1 and 2
+% a 2-window segment of state 3 between states 1 and 2; a 1-window segment
+% with minTime = 1
 maps = random_maps(6, 3, 3);
 lab = [1 1 1 1 3 3 2 2 2 2];
 X = windows_of(maps, lab, 0.01);
@@ -36,6 +37,12 @@ verifyTrue(tc, all(ismember(L{1}(5:6), [1 2])));
 verifyFalse(tc, any(L{1} == 3));
 L = MicroSmoothConn({X}, maps, 'reject segments', struct('minTime', 1), 1);
 verifyEqual(tc, L{1}, lab);                               % nothing shorter than 2: unchanged
+% minTime = 1 rejects segments of one window: smoothed labels differ from
+% the raw ones as soon as there is one, so both label sets are tested
+lab1 = [1 1 1 3 2 2 2 2];
+L = MicroSmoothConn({windows_of(maps, lab1, 0.01)}, maps, 'reject segments', struct('minTime', 1), 1);
+verifyFalse(tc, any(L{1} == 3));
+verifyEqual(tc, L{1}([1:3, 5:8]), lab1([1:3, 5:8]));
 % with a cut after window 5 the short run of state 3 is split: each part is
 % the edge of its piece and is smoothed within the piece only
 L = MicroSmoothConn({X}, maps, 'reject segments', struct('minTime', 1, 'pieces', {{[1 1 1 1 1 2 2 2 2 2]}}), 1);
@@ -717,6 +724,9 @@ E = sum(O, 2) * sum(O, 1) / 400;
 verifyEqual(tc, T.recording_V, sqrt(sum((O - E) .^ 2 ./ E, 'all') / (400 * 2)), 'AbsTol', 1e-12);
 verifyEqual(tc, [T.stable, T.above_surrogates, T.clusters], ["true", "true", "true"]);
 verifyEqual(tc, T.continuum_margin, 0.05, 'AbsTol', 1e-12);
+verifyTrue(tc, isnan(T.anticorrelated_max_state));          % not computed (polarity kept, or earlier results)
+r.anticorrelated_by_state = [0.02, 0.09, NaN];
+verifyEqual(tc, state_checks(S, r, 3:7, 'stability', 'x').anticorrelated_max_state, 0.09);
 % surrogates not exceeded, k the largest tried, recordings in their own states
 r2 = r;
 r2.null_test.p(1) = 0.3;
@@ -741,3 +751,21 @@ T5 = state_checks(S, r5, 3:7, 'median_vote', 'x');
 verifyTrue(tc, ismissing(T5.above_surrogates) && ismissing(T5.clusters) && ismissing(T5.stable) && isnan(T5.stability));
 verifyEqual(tc, T5.failed, "");
 end
+
+function test_anticorrelated_windows_per_state(tc)
+% the share of windows anti-correlated with their state's map, overall and
+% in each state: a state that holds a pattern and its opposite (8 of its 40
+% windows the opposite) shows it even when the overall share is small
+rs = RandStream('mt19937ar', 'Seed', 5);
+maps = randn(rs, 30, 3);
+L = [ones(1, 200), 2 * ones(1, 160), 3 * ones(1, 40)];
+X = maps(:, L) + 0.1 * randn(rs, 30, numel(L));
+flip = 360 + (1:8);                                          % windows of state 3: the opposite pattern
+X(:, flip) = -X(:, flip);
+[overall, by_state] = anticorrelated_windows(maps, X, L);
+verifyEqual(tc, overall, 8 / 400, 'AbsTol', 1e-12);          % 2%: below the 5% of the warning
+verifyEqual(tc, by_state, [0, 0, 8 / 40], 'AbsTol', 1e-12);  % 20% in state 3
+[~, by_state] = anticorrelated_windows([maps, randn(rs, 30, 1)], X, L);
+verifyTrue(tc, isnan(by_state(4)));                          % a state without windows
+end
+
