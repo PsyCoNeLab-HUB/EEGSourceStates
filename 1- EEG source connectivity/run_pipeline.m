@@ -639,7 +639,14 @@ function stale_scouts(file, keys, input_key, src_data, segments, sub_name)
 % is then added), else removed with a note
 v = who('-file', file);
 if ismember('scouts_key', v)
-    if scouts_up_to_date(file, keys, input_key), return; end
+    if scouts_up_to_date(file, keys, input_key)
+        w = load(file, 'scouts_key');
+        if ~strcmp(w.scouts_key, keys{1})               % made by equivalent code or with an equivalent
+            scouts_key = keys{1}; %#ok<NASGU>          % key: the current key, that of the outputs made
+            save(file, 'scouts_key', '-append');       % now (check_scouts compares them)
+        end
+        return
+    end
 else
     w = load(file, 'src_data', 'segments');
     if isequal(size(w.src_data), size(src_data)) && isequal(w.segments, segments) && ...

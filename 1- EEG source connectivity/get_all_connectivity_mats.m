@@ -13,7 +13,9 @@ function [cmats, static_cmats, static_full_cmats, info, static_power] = get_all_
 %             'window_mean', the windows of a static-only run): from
 %             pipeline_settings; data_rank ([]): the data rank of the
 %             channels (run_pipeline), which bounds the rank of the regions
-%             for the symmetric orthogonalisation
+%             for the symmetric orthogonalisation; aec_orth_regression
+%             ('recording'): the leakage regression of the windowed
+%             aec_orth over the recording, or 'window' (in each window)
 %   Outputs: cmats{k} = nWindows x nROI x nROI for the
 %   k-th measure of opts.conn (S.conn, in its order);
 %   static_cmats(k,:,:) = the mean of the windows (the "static"
@@ -70,7 +72,7 @@ if nargin < 5 || isempty(seg), seg = [1, size(src_data, 2)]; end
 if nargin < 6, opts = struct(); end
 def = struct('conn', {{'plv', 'wpli', 'aec'}}, 'window_cycles', 6, 'window_length', [], ...
     'window_overlap', 0.5, 'aec_window', 6, 'aec_step', 0.5, 'measure_windows', struct(), 'dynamic', true, ...
-    'static_matrices', {{}}, 'data_rank', []);
+    'static_matrices', {{}}, 'data_rank', [], 'aec_orth_regression', 'recording');
 for f = fieldnames(def)', if ~isfield(opts, f{1}), opts.(f{1}) = def.(f{1}); end, end
 data_rank = opts.data_rank;
 
@@ -93,6 +95,7 @@ no_windows = struct();
 % windows: for the states (S.dynamic), or for the window mean of a
 % static-only run; none otherwise
 use_windows = opts.dynamic || any(strcmp(cellstr(opts.static_matrices), 'window_mean'));
+if use_windows, window_memory(cfg, opts.conn, n, size(Z, 2) / srate); end
 for k = 1:nc * use_windows
     c = cfg{k};
     switch opts.conn{k}
@@ -119,7 +122,8 @@ for k = 1:nc * use_windows
         case 'aec'
             [cmats{k}, s, ~, w] = connectivity.aec_sliding_window(Z, c.srate, c.window, c.step, seg);
         case 'aec_orth'
-            [cmats{k}, s, ~, w] = connectivity.aec_sliding_window_corrected_pairwise(Z, c.srate, c.window, c.step, seg);
+            [cmats{k}, s, ~, w] = connectivity.aec_sliding_window_corrected_pairwise(Z, c.srate, c.window, c.step, seg, ...
+                opts.aec_orth_regression);
         case 'aec_symorth'
             [cmats{k}, s, ~, w, note] = connectivity.aec_sliding_window_corrected(Z, c.srate, c.window, c.step, seg, ...
                 data_rank);
@@ -174,6 +178,25 @@ end
 
 
 %%% ========== WINDOW SETTINGS OF ONE MEASURE ========== %%%
+function window_memory(cfg, conn, n, T)
+% warning when the windowed matrices may not fit in the free memory: each
+% measure holds windows x regions^2 values (double while computed), which
+% grows fast with fine atlases on long recordings (360 regions over an hour:
+% about 7 GB for the 6 s AEC windows alone). dwPLI's long windows are few.
+nw = 0;
+for k = 1:numel(cfg)
+    if strcmp(conn{k}, 'dwpli'), continue; end
+    nw = nw + max(0, floor((T - cfg{k}.window) / cfg{k}.step) + 1);
+end
+need = nw * n^2 * 8;
+avail = available_memory();
+if need > 0.5 * avail
+    warning('connectivity:memory', ['The windows of %s (%d regions, %.0f s) need about %.1f GB, more than half ' ...
+        'of the %.1f GB free (parallel workers each need as much): fewer workers (S.max_workers), a coarser ' ...
+        'atlas, shorter recordings or fewer measures'], strjoin(conn, ', '), n, T, need / 2^30, avail / 2^30);
+end
+end
+
 function o = measure_opts(opts, measure, srate, fmin, fmax)
 % the common window settings, with those given for this measure instead
 % (opts.measure_windows.(measure)); window_cycles alone: cycles. dwPLI

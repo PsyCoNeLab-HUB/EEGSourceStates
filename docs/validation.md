@@ -141,7 +141,9 @@ of 0.6 s against Brainstorm's `process_plv1n` (`bst_connectivity`,
 Hilbert); AEC against Brainstorm's `bst_henv` (`penv`, whole recording and
 169 windows of 6 s) and FieldTrip's `ft_connectivityanalysis` `amplcorr`;
 `aec_orth` against ROInets' `do_pairwise_calculation` (Brookes et al.
-2012), and its windows against ROInets' orthogonalised envelopes;
+2012), and its windows against ROInets' orthogonalised envelopes (and,
+with `S.aec_orth_regression = 'window'`, against ROInets'
+`householder_orthogonalise` of each window's samples);
 `aec_symorth` and `plv_symorth` (whole recording and windows) against
 ROInets' `remove_source_leakage(..., 'closest')` (Colclough et al. 2015)
 with its `aec` and `plv`, and plain PLV, PLI and AEC against its `plv`,

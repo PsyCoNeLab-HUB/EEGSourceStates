@@ -229,6 +229,86 @@ verifyEqual(tc, settings_key(S, '', 'eloreta', 'alpha'), settings_key(tc.TestDat
 verifyTrue(tc, get_anatomy(S).shipped);
 end
 
+%% Normals not of unit length: an input key of their own
+function test_input_key_of_normals_not_of_unit_length(tc)
+% a head whose cortex normals are not of unit length has an input key of
+% its own, so that the rows of equivalent_code.txt for unit normals do not
+% apply to its outputs (earlier code computed other values with such
+% normals); a head with unit normals has the key of its files only
+S = tc.TestData.S;
+f = dir(fullfile(S.data, 'sub-control01', 'eeg', '*_eeg.set'));
+rec = fullfile(f(1).folder, f(1).name);
+[~, k_rec] = settings_key(S, rec, 'eloreta', 'alpha');           % the shipped head: nothing added
+S.anatomy = tc.TestData.head;
+[~, k_unit] = settings_key(S, rec, 'eloreta', 'alpha');
+verifyEqual(tc, k_unit, hash_text([k_rec '|anatomy:' get_anatomy(S, rec).key]));
+S.anatomy = shipped_copy(fullfile(tc.TestData.tmp, 'heads', 'normals_x2'));
+C = load(fullfile(S.anatomy, 'tess_cortex.mat'));
+C.VertNormals = 2 * C.VertNormals;
+save(fullfile(S.anatomy, 'tess_cortex.mat'), '-struct', 'C');
+A = get_anatomy(S, rec);
+[~, k_two] = settings_key(S, rec, 'eloreta', 'alpha');
+verifyEqual(tc, k_two, hash_text([hash_text([k_rec '|anatomy:' A.key]) '|normals:not_unit']));
+end
+
+%% The positions of a new cap and the physics of its leadfield
+function test_cap_positions_checked(tc)
+% check_cap_positions (both routes of a new cap's leadfield, as the
+% Python route's check_positions): the shipped cap fits the shipped head;
+% positions in mm, shifted sideways by 3 cm or turned by 90 degrees stop the run
+% (FieldTrip and OpenMEEG would project them on the scalp without a word);
+% force = true makes it a warning. A CSV cap in mm stops when read
+in = fullfile(fileparts(fileparts(mfilename('fullpath'))), '1- EEG source connectivity', 'inputs');
+head = fullfile(in, 'tess_head.mat');
+e = BS_to_ft_channels(fullfile(in, 'channel_ASA_10-05_343_bs.mat'), []);
+[problems, d] = quiet_check(e.label, e.chanpos, head);
+verifyEmpty(tc, problems);
+verifyLessThan(tc, median(d), 0.005);
+verifyError(tc, @() quiet_check(e.label, e.chanpos * 1000, head), 'check_cap_positions:positions');
+verifyError(tc, @() quiet_check(e.label, e.chanpos + [0 0.03 0], head), 'check_cap_positions:positions');   % 2 cm off the scalp
+R = [0 -1 0; 1 0 0; 0 0 1];                                       % 90 degrees about z: Fpz at T7's place
+verifyError(tc, @() quiet_check(e.label, e.chanpos * R', head), 'check_cap_positions:positions');
+verifyWarning(tc, @() check_cap_positions(e.label, e.chanpos * R', head, true), 'check_cap_positions:positions');
+csv = fullfile(tc.TestData.tmp, 'cap_mm.csv');
+writelines(["label,x,y,z"; "Cz,0,0,95"; "Pz,-60,0,70"], csv);
+verifyError(tc, @() BS_to_ft_channels(csv, []), 'BS_to_ft_channels:units');
+writelines(["label,x,y,z"; "Cz,0,0,0.095"; "Pz,-0.06,0,0.07"], csv);
+verifyEqual(tc, BS_to_ft_channels(csv, []).chanpos, [0 0 0.095; -0.06 0 0.07]);
+end
+
+function test_leadfield_physics_checked(tc)
+% check_leadfield_physics (both routes, as the Python route): on the
+% shipped leadfield a source facing Cz, Fpz, Oz, T7 or T8 gives a positive
+% potential there, maximal at that electrode or one next to it; the
+% leadfield with the opposite sign, or with its electrodes' rows mixed up,
+% stops the run; a cap without these labels is checked at its electrodes
+% nearest to their positions (within 2 cm)
+in = fullfile(fileparts(fileparts(mfilename('fullpath'))), '1- EEG source connectivity', 'inputs');
+L = load(fullfile(in, 'ftLeadfield_ASA_10-05_343_normal.mat'), 'G_normal', 'labels', 'elec_pos', 'src_pos', 'src_nrm');
+asa = fullfile(in, 'channel_ASA_10-05_343_bs.mat');
+G = double(L.G_normal);
+verifyEqual(tc, quiet_physics(G, L.labels, L.elec_pos, L.src_pos, L.src_nrm, asa), 5);
+verifyError(tc, @() quiet_physics(-G, L.labels, L.elec_pos, L.src_pos, L.src_nrm, asa), ...
+    'check_leadfield_physics:failed');
+p = randperm(RandStream('mt19937ar', 'Seed', 1), size(G, 1));      % rows of other electrodes
+verifyError(tc, @() quiet_physics(G(p, :), L.labels, L.elec_pos, L.src_pos, L.src_nrm, asa), ...
+    'check_leadfield_physics:failed');
+other = cellstr(strcat('E', string(1:numel(L.labels))));           % no 10-05 labels: by position
+verifyEqual(tc, quiet_physics(G, other, L.elec_pos, L.src_pos, L.src_nrm, asa), 5);
+end
+
+function n = quiet_physics(varargin)
+% check_leadfield_physics without its printed lines
+n = [];
+evalc('n = check_leadfield_physics(varargin{:});');
+end
+
+function [problems, d] = quiet_check(varargin)
+% check_cap_positions without its printed lines
+[problems, d] = deal([]);
+evalc('[problems, d] = check_cap_positions(varargin{:});');
+end
+
 %% A leadfield is made again when the head's surfaces or cap change
 function test_leadfield_of_a_changed_head(tc)
 S = tc.TestData.S;

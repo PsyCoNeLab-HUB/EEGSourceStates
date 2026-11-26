@@ -421,6 +421,49 @@ w = load(output(S.results, 'cut'), 'info');
 verifyEqual(tc, w.info.piece_onset_s(:)', [1, 31], 'AbsTol', 0.01);
 end
 
+function test_analysed_segment_read_alone(tc)
+% a continuous file is read from the analysed segment (S.core_start,
+% S.core_duration) with 1 s more on each side, not whole: its pieces, their
+% onsets and samples are those of the file. An EEGLAB recording with a
+% boundary before the segment, a bad span across its start and a boundary
+% inside it: two pieces, 10.5-25 s and 25-30 s, with the file's samples;
+% both boundaries and the bad event are counted, as in the whole file. EDF
+% and BrainVision recordings: the segment read alone equals the whole
+% recording read and cut
+S = tc.TestData.S;
+E = load(fullfile(S.data, 'sub-control01', 'eeg', 'sub-control01_task-rest_eeg.set'), '-mat');
+EEG = E.EEG;  fs = EEG.srate;
+EEG.event = struct('type', {'boundary', 'BAD_span', 'boundary'}, ...
+    'latency', {5 * fs + 0.5, 9.5 * fs + 1, 25 * fs + 0.5}, 'duration', {0, fs, 0});
+d = fullfile(tc.TestData.tmp, 'segment');
+mkdir(d);
+EEG.filepath = d;  EEG.filename = 'seg.set';
+save(fullfile(d, 'seg.set'), 'EEG', '-v7');
+S.core_start = 10;  S.core_duration = 20;
+eeg = [];
+evalc('eeg = get_eeg_data(fullfile(d, ''seg.set''), S);');      % its warnings (bad span, short) not shown
+verifyEqual(tc, eeg.onset_s(:)', [10.5, 25], 'AbsTol', 1e-9);
+[~, r] = ismember(eeg.label, {EEG.chanlocs.labels});
+verifyEqual(tc, eeg.data, double(EEG.data(r, [10.5 * fs + 1:25 * fs, 25 * fs + 1:30 * fs])));
+verifyEqual(tc, eeg.segments, [1, 14.5 * fs; 14.5 * fs + 1, 19.5 * fs]);
+verifyEqual(tc, [eeg.info.n_boundaries, eeg.info.n_bad_events], [2, 1]);
+verifyEqual(tc, eeg.info.bad_s, 0.5, 'AbsTol', 1e-9);              % of the segment
+verifyEqual(tc, eeg.info.duration_file_s, EEG.pnts / fs);
+for f = [dir(fullfile(S.data, '*', 'eeg', '*_eeg.edf')); dir(fullfile(S.data, '*', 'eeg', '*_eeg.vhdr'))]'
+    file = fullfile(f.folder, f.name);
+    S0 = S;  S0.core_start = 0;  S0.core_duration = [];
+    whole = get_eeg_data(file, S0);
+    fs = whole.srate;
+    S2 = S;  S2.core_start = 12.3;  S2.core_duration = 20;
+    part = get_eeg_data(file, S2);
+    i0 = round(12.3 * fs);
+    verifyEqual(tc, part.data, whole.data(:, i0 + 1:i0 + 20 * fs), f.name);
+    verifyEqual(tc, part.onset_s, i0 / fs, 'AbsTol', 1e-9);
+    verifyEqual(tc, part.info.duration_file_s, whole.info.duration_file_s);
+    verifyEqual(tc, part.rounding_noise, whole.rounding_noise, f.name);
+end
+end
+
 function test_measures_through_stage_1(tc)
 % seven measures through run_pipeline (the symmetric orthogonalisation
 % needs fewer regions than the 63 independent channels:

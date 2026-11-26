@@ -16,7 +16,11 @@ function failures = run_statistics(S)
 %   NBS/ and Network visualization/ of its analysis folder (the cached
 %   state contrasts, state_contrasts_*.mat, are kept), so no table, figure
 %   or log of an earlier run is left beside the new ones.
-% This main script runs, for every band and inverse method of the settings:
+% This main script runs, for every band and inverse method of the settings,
+% the analyses below; static-only runs (S.dynamic = false, the only mode of
+% EEGSourceFC, which has none of the state functions) run only the
+% spectral profile, the IAF, the checks before the families and the static
+% analyses (Static only, below):
 %   five analyses (functions of the same names):
 %     permu_ttest_permu_corr_microfeatures_multcomp_BNS  temporal features of the states
 %     permu_ttest_permu_corr_GT_multcomp_BNS             graph metrics of the states

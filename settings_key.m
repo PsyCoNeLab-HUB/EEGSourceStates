@@ -11,7 +11,9 @@ function [key, input_key, accepted, settings] = settings_key(S, file, inv, band,
 %              other bands and inverse methods of S do not enter it (adding
 %              or removing a band does not make the other bands' outputs stale)
 %              Settings that shape nothing are left out: S.srate (a check
-%              of the files' rate), S.filter_span unless the filter is the
+%              of the files' rate), the parameters of the inverse methods
+%              not computed for the output (eloreta_lambda, lcmv_lambda,
+%              wmne; keys with them are accepted), S.filter_span unless the filter is the
 %              'window' rule, and in a static-only run without the window
 %              mean the settings of the windows (window_overlap, aec_window,
 %              aec_step; window_cycles and window_length too unless the
@@ -51,8 +53,11 @@ function [key, input_key, accepted, settings] = settings_key(S, file, inv, band,
 %              keeps its key ('' when file is ''); a recording that is a
 %              folder (EGI .mff) by the files in it; with another head
 %              (S.anatomy, get_anatomy) also that head's files: outputs
-%              made with another head are not reused; the shipped
-%              ICBM152 (also a fallback subject's) adds nothing to the key
+%              made with another head are not reused (nor, with a head
+%              whose cortex normals are not of unit length, outputs of
+%              earlier code listed as equivalent for unit normals only);
+%              the shipped ICBM152 (also a fallback subject's) adds
+%              nothing to the key
 %   [...] = settings_key(S, file, inv, band, part): the key of a file that
 %   run_pipeline stores next to the outputs, from the settings that shape
 %   it only (with the code and the inputs, as above):
@@ -89,6 +94,12 @@ switch part
     otherwise
         error('settings_key:part', 'Unknown part %s', part);
 end
+% the parameters of the inverse methods not computed (S.inv narrowed to the
+% output's method) shape nothing: left out of the key, so that changing
+% another method's parameter does not make the outputs stale; the keys
+% with them (earlier code) are accepted too
+[variants, with_all] = computed_inverse_only(variants);
+variants = [variants, with_all];
 [code_key, code, toolboxes] = code_fingerprint(S, 'stage1');
 codes = [{code_key}, cellfun(@(e) hash_text([e toolboxes]), equivalent_code(S, code), 'UniformOutput', false)];
 accepted = keys_of(variants, codes, builtin_inputs(S, false));
@@ -120,8 +131,43 @@ if nargin > 1 && ~isempty(file) && (isfile(file) || isfolder(file))
     if isfield(S, 'anatomy') && ~isempty(S.anatomy)
         A = get_anatomy(S, file);
         if ~isempty(A.key), input_key = hash_text([input_key '|anatomy:' A.key]); end
+        if ~isempty(A.key) && ~unit_normals(A.cortex)   % normals of other lengths: earlier code
+            input_key = hash_text([input_key '|normals:not_unit']);   % computed other outputs
+        end                                          % (equivalent_code.txt), so none is reused
     end
 end
+end
+
+function [out, earlier] = computed_inverse_only(variants)
+% each variant without the parameters of the inverse methods it does not
+% compute (its inv); earlier: the variants that had such parameters, as
+% they were built before
+p = {'eloreta', 'eloreta_lambda'; 'lcmv', 'lcmv_lambda'; 'wmne', 'wmne'};
+out = variants;
+earlier = cell(1, 0);
+for i = 1:numel(variants)
+    V = variants{i};
+    if ~isfield(V, 'inv'), continue; end
+    m = lower(cellstr(V.inv));
+    for k = 1:size(p, 1)
+        if ~ismember(p{k, 1}, m) && isfield(V, p{k, 2}), V = rmfield(V, p{k, 2}); end
+    end
+    if ~isequal(V, variants{i})
+        out{i} = V;
+        earlier{end + 1} = variants{i}; %#ok<AGROW>
+    end
+end
+end
+
+function tf = unit_normals(cortex)
+% the cortex's normals are all of unit length (as Brainstorm's): the rows of
+% equivalent_code.txt that hold for such normals apply
+tf = true;
+if ~isfile(cortex), return; end
+w = whos('-file', cortex);
+if ~ismember('VertNormals', {w.name}), return; end
+C = load(cortex, 'VertNormals');
+tf = all(abs(vecnorm(double(C.VertNormals), 2, 2) - 1) <= 1e-6);
 end
 
 function tf = not_read(names)
@@ -230,6 +276,12 @@ if isfield(S, 'scout_function') && ~strcmp(S.scout_function, 'mean'), V.scout_fu
 % (otherwise it adds nothing to the key)
 if isfield(S, 'lcmv_kappa') && ~isempty(S.lcmv_kappa) && isfield(S, 'inv') && ismember('lcmv', cellstr(S.inv))
     V.lcmv_kappa = S.lcmv_kappa;
+end
+% aec_orth's regression in each window, unless the default (over the
+% recording) or aec_orth is not computed
+if isfield(S, 'aec_orth_regression') && ~strcmp(S.aec_orth_regression, 'recording') && isfield(S, 'conn') && ...
+        ismember('aec_orth', cellstr(S.conn))
+    V.aec_orth_regression = S.aec_orth_regression;
 end
 % the events marking bad data, unless the default (as the scout function)
 if isfield(S, 'bad_events') && ~isequal(S.bad_events, {'bad*'}), V.bad_events = S.bad_events; end
@@ -418,22 +470,21 @@ function earlier = equivalent_code(S, code)
 % the earlier stage 1 codes that equivalent_code.txt lists for the current
 % one: rows '<current> <earlier> <note>', lines starting with % are comments.
 % A row whose note says 'when the cortex normals are of unit length' holds
-% for the shipped ICBM152 head only (S.anatomy empty: Brainstorm's normals,
-% of unit length): with another head (S.anatomy) its outputs are computed
-% again, since that code differed for normals of other lengths. A row whose
+% for heads whose normals are of unit length (the shipped ICBM152's,
+% Brainstorm's): a head (S.anatomy) with normals of other lengths has an
+% input key of its own (input_key above), so outputs made with it by
+% earlier code, which differed for such normals, are computed again. A row whose
 % note says 'with normal orientation' holds for S.orientation = 'normal'
 % only: the outputs of free orientation are computed again
 earlier = {};
 f = fullfile(S.root, '1- EEG source connectivity', 'equivalent_code.txt');
 if ~isfile(f), return; end
-own_head = isfield(S, 'anatomy') && ~isempty(S.anatomy);
 free = isfield(S, 'orientation') && strcmp(S.orientation, 'free');
 rows = strtrim(splitlines(fileread(f)));
 rows = rows(~startsWith(rows, '%') & strlength(rows) > 0);
 for i = 1:numel(rows)
     w = split(rows{i});
     if numel(w) < 2 || ~strcmp(w{1}, code), continue; end
-    if own_head && contains(rows{i}, 'when the cortex normals are of unit length'), continue; end
     if free && contains(rows{i}, 'with normal orientation'), continue; end
     earlier{end + 1} = w{2}; %#ok<AGROW>
 end

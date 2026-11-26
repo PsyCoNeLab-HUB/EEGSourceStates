@@ -264,6 +264,42 @@ report('aec_orth', sprintf('%d windows (ROInets envelopes)', nw), W(offw), Rw(of
 verifyEqual(tc, W(offw), Rw(offw), 'AbsTol', 6e-8, 'windows');
 end
 
+function test_aec_orth_window_regression_equals_roinets(tc)
+% S.aec_orth_regression = 'window': in each window, y orthogonalised to x
+% on the window's samples, as ROInets' householder_orthogonalise of these
+% samples (Brookes et al. 2012: QR of [x y], the column of y = y - (x'y /
+% x'x) x), its envelope that of the recording's analytic signal (Z_y - b
+% Z_x: the transform is linear), correlated with x's envelope in the
+% window; the two directions averaged
+c = use_reference_roinets(tc); %#ok<NASGU>
+Z = tc.TestData.Z;
+X = real(Z);
+n = size(Z, 1);
+fs = tc.TestData.fs;  off = tc.TestData.off;
+[~, ~, ~, win] = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, []);
+nw = numel(win.first_sample);
+Rw = zeros(n, n, nw);
+for w = 1:nw
+    idx = win.first_sample(w) + (0:win.samples - 1);
+    for i = 1:n
+        for j = [1:i - 1, i + 1:n]
+            o = ROInets.householder_orthogonalise([X(i, idx)', X(j, idx)']);
+            b = X(i, idx)' \ (X(j, idx)' - o(:, 2));             % the coefficient ROInets removed
+            Rw(i, j, w) = corr(abs(Z(i, idx))', abs(Z(j, idx) - b * Z(i, idx))');
+        end
+    end
+end
+clear c                                             % this pipeline's own path again
+Rw = (Rw + permute(Rw, [2 1 3])) / 2;
+[Wp, ~, F] = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, [], 'window');
+[~, ~, F0] = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, []);
+W = permute(double(Wp), [2 3 1]);
+offw = repmat(off, 1, 1, nw);
+report('aec_orth', sprintf('%d windows, regression in each (ROInets Householder)', nw), W(offw), Rw(offw));
+verifyEqual(tc, W(offw), Rw(offw), 'AbsTol', 1e-6, 'windows');
+verifyEqual(tc, F, F0, 'the whole-recording value keeps the whole-recording regression');
+end
+
 function test_symmetric_orthogonalisation_equals_roinets(tc)
 % 'aec_symorth' and 'plv_symorth' (whole recording and windows) against
 % ROInets: remove_source_leakage(signals, 'closest') (closest orthogonal

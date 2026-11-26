@@ -732,3 +732,40 @@ for fk = f
     end
 end
 end
+
+function test_aec_orth_window_regression(tc)
+% aec_orth's windows with the regression over the recording (default) or
+% in each window (S.aec_orth_regression = 'window'). Pure leakage with a
+% noisy seed (x = s + noise, y = 0.6 s + noise, s with alpha bursts): the
+% coefficient over the recording is smaller than the leakage, so leakage is
+% left in the windows (0.13-0.16 on average); each window's own regression
+% leaves about none. Neither follows the window's power. Lagged coupling (y
+% a copy of s 25 ms later, a quarter of a 10 Hz cycle) keeps its value with
+% both. The whole-recording value is the same with both, and the default
+% the same as 'recording'
+fs = 256;  n = fs * 600;  t = (0:n - 1) / fs;
+rs = RandStream('mt19937ar', 'Seed', 4);
+ar = @() filter(1, [1, -2 * 0.99 * cos(2 * pi * 10 / fs), 0.99 ^ 2], randn(rs, 1, n));
+s = ar() .* (1 + 3 * (sin(2 * pi * t / 40) > 0.6));            % alpha bursts
+Z = hilbert([s + ar(); 0.6 * s + ar()].').';
+[a, ~, full, w] = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, []);
+[a2, ~, full2] = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, [], 'recording');
+[aw, ~, fullw] = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, [], 'window');
+verifyEqual(tc, a2, a);
+verifyEqual(tc, {full2, fullw}, {full, full});
+pw = arrayfun(@(q) mean(abs(Z(1, w.first_sample(q) + (0:w.samples - 1))) .^ 2), 1:numel(w.first_sample))';
+log(tc, 1, sprintf(['pure leakage: whole recording %.3f; windows %.3f (r with power %.2f), with the window''s ' ...
+    'regression %.3f (r %.2f)'], full(1, 2), mean(a(:, 1, 2)), corr(double(a(:, 1, 2)), pw), mean(aw(:, 1, 2)), ...
+    corr(double(aw(:, 1, 2)), pw)));
+verifyGreaterThan(tc, mean(a(:, 1, 2)), 0.1);                    % leakage left (0.157)
+verifyLessThan(tc, abs(mean(aw(:, 1, 2))), 0.06);                % about none (0.031)
+verifyLessThan(tc, abs([corr(double(a(:, 1, 2)), pw), corr(double(aw(:, 1, 2)), pw)]), 0.2);
+lag = round(0.025 * fs);
+Z = hilbert([s + ar(); [zeros(1, lag), s(1:end - lag)] + ar()].').';
+a = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, []);
+aw = connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, [], 'window');
+verifyGreaterThan(tc, mean(aw(:, 1, 2)), 0.9 * mean(a(:, 1, 2)));   % lagged coupling kept (0.46, 0.47)
+verifyGreaterThan(tc, mean(a(:, 1, 2)), 0.3);
+verifyError(tc, @() connectivity.aec_sliding_window_corrected_pairwise(Z, fs, 6, 0.5, [], 'piece'), ...
+    'aec_sliding_window_corrected_pairwise:regression');
+end

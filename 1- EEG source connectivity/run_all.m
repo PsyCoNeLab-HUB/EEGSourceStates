@@ -102,8 +102,12 @@ t0 = tic;
 qc = cell(nb_subs, 1);
 use_pool = S.parallel && nb_subs > 12 && ~isempty(ver('parallel')) && license('test', 'Distrib_Computing_Toolbox');   % a pool takes about a minute to start
 if use_pool
-    if isempty(gcp('nocreate')), parpool('Processes', min(S.max_workers, nb_subs)); end
-    parfor s = 1:nb_subs
+    n_workers = stage1_workers(S, nb_subs);
+    use_pool = n_workers > 1;
+end
+if use_pool
+    if isempty(gcp('nocreate')), parpool('Processes', n_workers); end
+    parfor (s = 1:nb_subs, n_workers)
         qc{s} = run_pipeline(subs{s}, data_path, path_to_save, S);
     end
 else
@@ -292,3 +296,19 @@ error('run_all:ids', ['%d subject ID(s) given to several recordings by S.id_rege
     'S.id_regexp = ''^(sub-[^_]+_ses-[^_]+)'' (sub-01_ses-1, ...; the subject table then needs one row per ' ...
     'session), or analyse one session per run (S.file_pattern = ''sub-*/ses-1/eeg/*_eeg.set'')'], ...
     numel(twice), S.id_regexp, strjoin(list, '; '), hint);
+
+function n = stage1_workers(S, nb_subs)
+% S.max_workers (at most one per recording), fewer when the free memory
+% holds fewer workers: each held up to about 5.5 GB (resident memory
+% measured with 60 channels, 300 s at 1000 Hz, 15,002 sources and 68
+% regions; README). Unknown free memory: S.max_workers.
+per_worker = 5.5 * 2^30;
+n = min(S.max_workers, nb_subs);
+mem = available_memory();
+if isnan(mem), return; end
+fit = max(1, floor(0.9 * mem / per_worker));
+if fit < n
+    fprintf(['Stage 1: %.0f GB of free memory hold about %d workers of 5.5 GB: %d worker(s) instead of %d ' ...
+        '(S.max_workers)\n'], mem / 2^30, fit, fit, n);
+    n = fit;
+end

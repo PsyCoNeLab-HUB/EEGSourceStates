@@ -283,7 +283,8 @@ if st == 0
         movefile(tmp, file_headmodel, 'f');
     end
     ftElec = BS_to_ft_channels(file_channel, []);
-    C = load(cortex_file, 'Vertices', 'VertNormals');
+    check_cap_positions(ftElec.label, ftElec.chanpos, A.head);   % as the Python route: units, distance
+    C = load(cortex_file, 'Vertices', 'VertNormals');               % to the scalp, landmarks
     % cortex points outside the inner skull (a few of the template's pial
     % vertices poke through it): moved 2 mm inside, from the nearest inner
     % skull vertex towards the inner skull's centre, as the Python route
@@ -309,6 +310,8 @@ if st == 0
     for i = 1:numel(lf.leadfield)
         G_normal(:, i) = lf.leadfield{i} * n(i, :)';
     end
+    check_leadfield_physics(G_normal, ftElec.label, ftElec.chanpos, C.Vertices, n, ...   % sign and
+        fullfile(fileparts(mfilename('fullpath')), 'inputs', 'channel_ASA_10-05_343_bs.mat'));   % localisation, as Python's
     labels = ftElec.label; src_pos = C.Vertices; elec_pos = ftElec.chanpos;
     note = sprintf('FieldTrip ft_prepare_leadfield, OpenMEEG BEM, %s, conductivities 1/0.0125/1, normal orientation', A.name);
     save(file_leadfield, 'G_normal', 'labels', 'src_pos', 'elec_pos', 'note');

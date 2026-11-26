@@ -13,6 +13,11 @@ if any(strcmpi(ext, {'.csv', '.txt', '.tsv'}))
         error('BS_to_ft_channels:csv', '%s needs the columns label, x, y, z (metres)', bs_channel_file);
     end
     if nargin < 2 || isempty(eeg_id), eeg_id = 1:height(T); end
+    m = max(abs([T.x; T.y; T.z]));
+    if m > 1                                       % FieldTrip and OpenMEEG would project such positions
+        error('BS_to_ft_channels:units', ['%s: coordinates up to %.3g: the CSV columns x, y, z are in metres ' ...
+            '(mm or cm given?)'], bs_channel_file, m);   % on the scalp without a message
+    end
     elec = struct('label', {cellstr(T.label(eeg_id))}, 'unit', 'm', 'chanpos', [T.x(eeg_id), T.y(eeg_id), T.z(eeg_id)]);
 else
     a = load(bs_channel_file);

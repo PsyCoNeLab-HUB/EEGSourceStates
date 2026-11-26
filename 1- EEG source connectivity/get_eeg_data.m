@@ -18,6 +18,12 @@ function eeg = get_eeg_data(file, S, montage_labels)
 %     units and events are the file's own, and a changed sidecar can
 %     neither change the outputs nor be missed by their key (settings_key
 %     leaves sidecars out of a recording's fingerprint);
+%   - a continuous file is read from the analysed segment only (S.core_start,
+%     S.core_duration), with 1 s more on each side, not whole: a long file
+%     (hours, many channels) is not held whole in memory. The channels
+%     without any finite sample and the step of the values of a file of
+%     integers converted to floats are those of the part read; epoched
+%     files are read whole;
 %   - the data are in microvolts: channels whose unit is V, mV or nV are
 %     converted (FIF files are in V). The unit is FieldTrip's hdr.chanunit;
 %     for BrainVision the unit of each channel in the .vhdr (FieldTrip
@@ -96,7 +102,25 @@ if ~isempty(S.srate) && abs(fs0 - S.srate) > 1e-6
 end
 nt = max(1, hdr.nTrials);                                 % epochs (1 = continuous)
 ns = hdr.nSamples;                                        % samples per epoch
-dat = ft_read_data(file, 'header', hdr, 'checkboundary', false);
+n_file = nt * ns;
+% a continuous file is read from the analysed segment (S.core_start,
+% S.core_duration) only, with a margin of 1 s on each side, so that a long
+% file is not held whole in memory; what is measured at the segment's
+% edges (flat stretches of 0.1 s) is as in the whole file. Epoched files are
+% read whole. off: the samples of the file before the part read
+off = 0;
+b1 = n_file;
+if nt == 1 && (S.core_start > 0 || ~isempty(S.core_duration))
+    margin = ceil(fs0);
+    off = max(0, floor(S.core_start * fs0) - margin);
+    if ~isempty(S.core_duration), b1 = min(n_file, ceil((S.core_start + S.core_duration) * fs0) + margin); end
+    off = min(off, max(0, b1 - 1));
+end
+if off > 0 || b1 < n_file
+    dat = ft_read_data(file, 'header', hdr, 'begsample', off + 1, 'endsample', b1, 'checkboundary', false);
+else
+    dat = ft_read_data(file, 'header', hdr, 'checkboundary', false);
+end
 dat = reshape(double(dat), size(dat, 1), []);             % chan x samples, epochs one after the other
 label = hdr.label(:);
 % the EEG channels: those of the cap (as get_eeg_montage matches them)
@@ -131,7 +155,7 @@ n = size(dat, 2);
 t0 = S.core_start;
 t1 = inf;
 if ~isempty(S.core_duration), t1 = t0 + S.core_duration; end
-tf = (0:n - 1) / fs0;
+tf = (off + (0:n - 1)) / fs0;
 in_core = tf >= t0 - 1e-9 & tf < t1 - 1e-9;
 % continuous pieces: epochs, then cuts at boundary events and at bad
 % events without duration; spans of bad events with a duration removed
@@ -150,12 +174,13 @@ n_bad_events = 0;
 if ~isempty(ev)
     is_b = arrayfun(@(e) is_boundary(e, S.boundary_events, strcmp(fmt, 'eeglab_set')), ev(:)');
     b = round([ev(is_b).sample]);
+    nb_boundaries = nnz(b > 1 & b < n_file);              % in the file
+    b = b - off;                                          % in the part read
     b = b(b > 1 & b < n);
-    nb_boundaries = numel(b);
     is_bad = ~is_b & arrayfun(@(e) matches_pattern(e.type, S.bad_events) || ...
         matches_pattern(e.value, S.bad_events), ev(:)');
     for e = find(is_bad)
-        s = round(ev(e).sample);
+        s = round(ev(e).sample) - off;
         if ~(isnumeric(s) && isscalar(s) && isfinite(s)), continue; end
         d = 0;
         if isfield(ev, 'duration') && isnumeric(ev(e).duration) && isscalar(ev(e).duration) && ...
@@ -209,7 +234,7 @@ if any(bad)
         warning('get_eeg_data:nan', '%s: %.2f s of non-finite samples cut out (%d pieces left)', file, nan_s, size(seg, 1));
     end
 end
-onset = (seg(:, 1) - 1) / fs0;                            % s from the start of the file
+onset = (seg(:, 1) - 1 + off) / fs0;                      % s from the start of the file
 
 % analysed segment (in seconds of the recording)
 pieces = {};
@@ -278,7 +303,7 @@ eeg.rounding_noise = zeros(numel(label), 1);
 has = isfinite(step);
 eeg.rounding_noise(has) = step(has) .^ 2 / 12 * min(1, fs / fs0);
 eeg.info = struct('file', [name ext], 'format', fmt, 'srate_file', fs0, 'srate', fs, ...
-    'duration_file_s', n / fs0, 'analysed_s', size(eeg.data, 2) / fs, 'n_pieces', numel(pieces), ...
+    'duration_file_s', n_file / fs0, 'analysed_s', size(eeg.data, 2) / fs, 'n_pieces', numel(pieces), ...
     'n_boundaries', nb_boundaries, 'n_epochs', nt, 'nan_s', nan_s, 'flat_s', flat_s, 'bad_s', bad_s, ...
     'n_bad_events', n_bad_events, 'nan_channels', {nan_channels}, ...
     'unit', strjoin(unique(unit(use)), ' '), 'unit_scale', unique(scale(use))', ...

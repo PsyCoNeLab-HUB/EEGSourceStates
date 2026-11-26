@@ -409,3 +409,57 @@ verifyEqual(tc, check_scouts(f, old).src_data, src_data);
 old.channels = {'Fz', 'Pz'};
 verifyError(tc, @() check_scouts(f, old), 'check_scouts:other_run');
 end
+
+function test_key_without_the_inverses_not_computed(tc)
+% the parameters of the inverse methods not computed for an output are not
+% part of its key: eLORETA's outputs and region time series keep their keys
+% when lcmv_lambda or the wMNE settings change, and not when eloreta_lambda
+% does; the keys with every parameter (earlier code) are accepted
+S = static_test_settings();
+S.inv = {'eloreta', 'lcmv'};
+S = check_settings(S);
+[k, ~, acc] = settings_key(S, '', 'eloreta', 'alpha');
+ks = settings_key(S, '', 'eloreta', '', 'scouts');
+kl = settings_key(S, '', 'lcmv', 'alpha');
+L = S;  L.lcmv_lambda = '10%';
+W = S;  W.wmne.SNR = 2 * S.wmne.SNR;
+E = S;  E.eloreta_lambda = 2 * S.eloreta_lambda;
+for T = {L, W}
+    [k2, ~, acc2] = settings_key(T{1}, '', 'eloreta', 'alpha');
+    verifyEqual(tc, k2, k);
+    verifyEqual(tc, settings_key(T{1}, '', 'eloreta', '', 'scouts'), ks);
+    verifyNotEqual(tc, sort(acc2), sort(acc));                     % the earlier keys hold the parameter
+end
+verifyNotEqual(tc, settings_key(L, '', 'lcmv', 'alpha'), kl);      % LCMV's own parameter
+verifyEqual(tc, settings_key(E, '', 'lcmv', 'alpha'), kl);
+verifyNotEqual(tc, settings_key(E, '', 'eloreta', 'alpha'), k);
+verifyNotEqual(tc, settings_key(E, '', 'eloreta', '', 'scouts'), ks);
+verifyGreaterThan(tc, numel(acc), 1);
+[~, ~, ~, V] = settings_key(S, '', 'eloreta', 'alpha');
+verifyFalse(tc, isfield(V, 'lcmv_lambda') || isfield(V, 'wmne'));
+verifyTrue(tc, isfield(V, 'eloreta_lambda'));
+end
+
+function test_aec_orth_regression_setting(tc)
+% S.aec_orth_regression: 'recording' (default, left out of the key, so
+% outputs made before the setting existed keep theirs) or 'window', part of
+% the key only when aec_orth is computed; anything else stops
+S = static_test_settings();
+S = check_settings(S);
+verifyEqual(tc, S.aec_orth_regression, 'recording');
+k = settings_key(S, '', 'eloreta', 'alpha');
+[~, ~, ~, V] = settings_key(S, '', 'eloreta', 'alpha');
+verifyFalse(tc, isfield(V, 'aec_orth_regression'));
+W = S;  W.aec_orth_regression = 'Window';
+W = check_settings(W);
+verifyEqual(tc, W.aec_orth_regression, 'window');
+verifyNotEqual(tc, settings_key(W, '', 'eloreta', 'alpha'), k);
+[~, ~, ~, VW] = settings_key(W, '', 'eloreta', 'alpha');
+verifyEqual(tc, settings_changes(V, VW), {'aec_orth_regression'});   % told when outputs differ
+N = S;  N.conn = {'wpli'};  N.state_conn = 'wpli';
+kn = settings_key(N, '', 'eloreta', 'alpha');
+N.aec_orth_regression = 'window';                  % aec_orth not computed: no effect
+verifyEqual(tc, settings_key(N, '', 'eloreta', 'alpha'), kn);
+B = S;  B.aec_orth_regression = 'piece';
+verifyError(tc, @() check_settings(B), 'check_settings:aec_orth_regression');
+end

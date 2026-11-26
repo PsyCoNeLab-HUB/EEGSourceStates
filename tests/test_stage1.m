@@ -935,6 +935,24 @@ verifyEqual(tc, qc.status, "ok", qc.message);                       % computed a
 verifyTrue(tc, isfile(scouts));
 evalc('qc = run_pipeline(tc.TestData.name, tc.TestData.data, conn, S);');
 verifyEqual(tc, qc.status, "skipped (up to date)");
+% region time series of earlier code with the same outputs (an accepted
+% key), kept by a recording computed again without S.save_scouts: given
+% the current key, that of the outputs made now, so check_scouts reads
+% them with these outputs
+[~, ~, acc] = settings_key(S, '', S.inv{1}, '', 'scouts');
+verifyGreaterThan(tc, numel(acc), 1);
+scouts_key = acc{end};  save(scouts, 'scouts_key', '-append');      % as earlier code saved them
+out = fullfile(conn, 'cmats', rec, ['static_cmats_' S.inv{1} '_' S.montages{1} '_Desikan_Killiany_68_alpha.mat']);
+delete(out);
+S.save_scouts = false;
+evalc('qc = run_pipeline(tc.TestData.name, tc.TestData.data, conn, S);');
+verifyEqual(tc, qc.status, "ok", qc.message);
+verifyTrue(tc, isfile(scouts));
+w = load(scouts, 'scouts_key');
+verifyEqual(tc, w.scouts_key, acc{1});
+M = load(out, 'info');
+verifyEqual(tc, M.info.scouts_key, acc{1});
+verifyNotEmpty(tc, check_scouts(scouts, M.info, {'src_data'}).src_data);
 end
 
 function test_keys_do_not_depend_on_the_order_of_band_fields(tc)
