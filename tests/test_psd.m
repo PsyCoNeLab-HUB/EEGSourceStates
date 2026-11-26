@@ -637,8 +637,8 @@ for lev = ["sensor", "source_eloreta"]
             X = readtable(fullfile(sa, lev, "psd_" + lev + "_" + m + "_" + b + "_group_comparison.csv"), ...
                 'TextType', 'string');
             u = X.p_maxT_family <= S.alpha;
-            c = X.cluster > 0 & X.cluster_p <= S.alpha;
-            extra = extra || any(u & ~X.significant) || any(c & ~X.cluster_significant);
+            cl = X.cluster > 0 & X.cluster_p <= S.alpha;      % (c: the onCleanup above)
+            extra = extra || any(u & ~X.significant) || any(cl & ~X.cluster_significant);
         end
         verifyEqual(tc, isfile(fullfile(wf, "map_" + lev + "_" + m + "_patient_control.png")), extra, lev + " " + m);
     end

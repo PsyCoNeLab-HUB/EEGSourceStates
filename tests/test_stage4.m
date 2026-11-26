@@ -897,7 +897,8 @@ S.figures = true;
 out = fullfile(tc.TestData.tmp, 'out_within');
 [G, C] = permu_ttest_permu_corr_BNS(S, F, 'fam', out);
 iG = find(G.p_maxT_family <= S.alpha);  iC = find(C.p_maxT_family <= S.alpha);
-verifyGreaterThan(tc, numel(iG), 1);  verifyGreaterThan(tc, numel(iC), 0);
+verifyGreaterThan(tc, numel(iG), 0);  verifyGreaterThan(tc, numel(iC), 0);   % the planted effects (other
+                                                   % states reach it by chance or not): one kept, the rest moved
 G.significant = false(height(G), 1);  G.significant(iG(1)) = true;
 C.significant = false(height(C), 1);
 [k, r, m] = prune_family_figures(G, out, S.alpha, true);
