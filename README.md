@@ -65,7 +65,9 @@ its own: the same code, with a template set up for static analyses.
     remedy when it is missing.
   - Tested on macOS (Apple silicon) with R2026a; the GitHub workflow
     (`.github/workflows/tests.yml`) runs the tests on R2024b, the oldest
-    release supported, and the latest.
+    release supported, and the latest, and once without the Parallel
+    Computing Toolbox; a test skipped there for an unexpected reason
+    fails the workflow (`docs/validation.md`).
   - Memory: each parallel worker held up to about 5.5 GB (resident
     memory, measured with 60 channels, 300 s at 1000 Hz, 15,002 sources
     and 68 regions), so `S.max_workers` × 5.5 GB, plus the MATLAB client,

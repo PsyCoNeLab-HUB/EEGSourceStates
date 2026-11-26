@@ -202,7 +202,11 @@ checks of the leadfield tool, with OpenMEEG's Python package from PyPI, on
 Linux). On Linux the suite also computes the leadfield of a new cap
 (`test_anatomy/test_leadfield_of_a_new_cap`: 21 positions of the ASA 10-05
 cap given as a CSV file, through `tools/build_leadfield_openmeeg.py`, must
-give the shipped cap's leadfield at these positions). Most of the time goes to `test_ground_truth`,
+give the shipped cap's leadfield at these positions) and, with Brainstorm's
+ICBM152 template downloaded from Brainstorm's site (not in its git copy;
+the step may fail without stopping the job, the test is then skipped),
+`test_anatomy/test_make_anatomy_template`. One more job (Linux, latest
+release) runs the suite without the Parallel Computing Toolbox. Most of the time goes to `test_ground_truth`,
 `test_integration` and `test_static_ground_truth`. A test whose reference
 is missing is skipped (reported as incomplete, not failed):
 the reference checks of `test_reference_connectivity`,
@@ -227,6 +231,14 @@ optional NMF toolbox; and
 version of CVIK whose index functions take the number of clusters as a
 third argument (the test checks that `cvi_index` gives the same value
 with either signature).
+
+On GitHub, a skip is not a pass: after the suite, `tools/check_test_skips`
+lists every skipped test with its reason and stops the job when a reason
+is not one of those it expects there (the references above, which the
+workflow does not install, and the checks that depend on the computer).
+A test that stops running because a toolbox is no longer found, or
+because Brainstorm cannot start headless on the runner, then fails the
+job.
 
 The reference toolboxes are optional and `tools/fetch_toolboxes.sh` does
 not fetch them. To run those checks, put each one in
