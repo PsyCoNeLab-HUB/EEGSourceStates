@@ -213,6 +213,12 @@ S.minTime_s     = [];           % ... or up to this many seconds (band independe
 S.minTime_dwpli = 0;            % ... with dwPLI states (S.state_conn = 'dwpli'), in its windows (60
                                 % cycles) instead: 0 = no smoothing, each window already spans 10 epochs
                                 % (the smoothed labels, then the raw ones, are not tested a second time)
+S.state_matrix  = 'windows';    % each recording's matrix of a state, for the states' graph and network
+                                % features (their Mean* values): 'windows' = the mean of the state's windows
+                                % (their values averaged); 'pooled' = one estimate over all the samples of
+                                % the state's windows, which removes most of the upward bias of short
+                                % windows for phase measures (wpli, plv, pli, ciplv; docs/static_mode.md);
+                                % needs save_scouts. The SDs and CVs are the windows' spread either way
 S.energy_entropy = false;       % energy and entropy of the state activations (needs signal_entropy
                                 % of the NMF_neurodevelopment toolbox); off by default
 S.network_table = fullfile(S.root, '4- Analysis', 'DK68_networks.csv');   % per atlas; '' = none

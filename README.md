@@ -422,6 +422,7 @@ defaults, are in `docs/settings.md`.
 | `S.anatomy` | the shipped ICBM152 | another head, or one per subject (`docs/anatomy.md`) |
 | `S.bands` | alpha 7–13 Hz | any number of bands; `S.individual_bands = true` anchors their edges on each recording's alpha frequency, with the windows and filter of the band at 10 Hz in every recording (`docs/individual_alpha_frequency.md`) |
 | `S.conn`, `S.state_conn` | `plv`, `wpli`, `aec_orth`; `wpli` | the measures, and the one clustered into states (dwPLI: its windows of 60 cycles of the band centre, half overlapping, not smoothed by default, `S.minTime_dwpli`) |
+| `S.state_matrix` | `'windows'` | each recording's matrix in a state: the mean of its windows, or `'pooled'`, one estimate over all their samples (phase measures; removes most of the short-window bias from the state matrices and their `Mean*` metrics; needs `S.save_scouts`) |
 | `S.dwpli_epoch_cycles`, `S.dwpli_epoch_length` | 6 cycles, none | the epochs (trials) of dwPLI, in cycles of the band centre or in seconds; dwPLI's windows (60 cycles every 30 cycles) hold at least 10 of them (`docs/settings.md`) |
 | `S.window_cycles`, `S.window_overlap`; `S.aec_window`, `S.aec_step`; `S.measure_windows` | 6 cycles, 0.5; 6 s, 0.5 s; none | windows of the phase measures (`S.window_length` in s instead; 2 s is the recommended sensitivity analysis) and of AEC; `S.measure_windows`: other windows for one measure, e.g. `struct('wpli', struct('window_length', 2))` (`docs/static_mode.md`) |
 | `S.NCs`, `S.k_selection`, `S.k_fixed` | 3:7, `'stability'`, none | numbers of states tested, how one is chosen, or a fixed one (named as the rule in the stage-3 log) |
@@ -539,7 +540,12 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   whole-recording matrices (the default), the state features cannot: a
   group difference in such a feature may be one in band power. Read it
   with the band power of stage 2, given as a covariate if needed, and with
-  the whole-recording results. Coverage, duration, occurrence and the
+  the whole-recording results. `S.state_matrix = 'pooled'` computes each
+  recording's matrix in a state as one estimate over all the samples of
+  its windows in that state (as FieldTrip's wPLI over trials), which
+  removes most of the bias from the matrices and the `Mean*` graph and
+  language metrics; their SDs and CVs remain the windows' spread, and the
+  states and their labels are those of the windows. Coverage, duration, occurrence and the
   sequence features count labels rather than matrix values (the labels
   still come from the same windows).
 - **State maps are not validated.** The simulations recover which state

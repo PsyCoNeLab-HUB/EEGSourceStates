@@ -280,4 +280,27 @@ R = load(fullfile(bns_run_dir(S), 'Results', 'CAT_IC_dyn_eloreta_beta1_wpli.mat'
 verifyEqual(tc, R.results.clustering, 'kmeans_correlation');
 verifyTrue(tc, isnan(R.results.anticorrelated_windows));
 verifyTrue(tc, isfile(fullfile(bns_run_dir(S), 'Results - smoothing', 'microfeatures_psych_eloreta_beta1_wpli.mat')));
+
+% state matrices pooled over all the samples of each state's windows
+% (S.state_matrix = 'pooled'): their own run folder, the same states and
+% labels; the Mean* graph features are those of the pooled matrices (lower:
+% the short-window bias removed), their SDs those of the windows
+d0 = bns_run_dir(S);
+S.state_matrix = 'pooled';
+txt = evalc('compute_modkmeans_states_meta_crit(S);');
+verifySubstring(tc, txt, 'State matrices pooled over each state''s windows');
+d1 = bns_run_dir(S);
+verifyNotEqual(tc, d1, d0);
+for sub = {'Results', 'Results - smoothing'}
+    f0 = dir(fullfile(d0, sub{1}, 'GT_metrics_*_eloreta_beta1_wpli.mat'));
+    verifyNotEmpty(tc, f0);
+    for i = 1:numel(f0)
+        a = struct2cell(load(fullfile(d0, sub{1}, f0(i).name)));  a = a{1};
+        b = struct2cell(load(fullfile(d1, sub{1}, f0(i).name)));  b = b{1};
+        verifyEqual(tc, b.MSClass, a.MSClass);
+        verifyEqual(tc, b.StrengthStdDev, a.StrengthStdDev);
+        verifyEqual(tc, b.CPLCoeffVar, a.CPLCoeffVar);
+        verifyLessThan(tc, mean([b.MeanStrength{:}], 'omitnan'), mean([a.MeanStrength{:}], 'omitnan'));
+    end
+end
 end

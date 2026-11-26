@@ -24,8 +24,9 @@ end                                                                   % depend o
 if isfield(S, 'k_fixed') && ~isempty(S.k_fixed)      % only when set (unset: the folder name does not change)
     V.k_fixed = S.k_fixed;
 end
-seq = {'sequence_features', true; 'sequence_windows', 'shortest'; 'sequence_surrogates', 200};
-for i = 1:size(seq, 1)                               % the settings of the sequence features: only when
+seq = {'sequence_features', true; 'sequence_windows', 'shortest'; 'sequence_surrogates', 200; 'state_matrix', 'windows'};
+for i = 1:size(seq, 1)                               % the settings of the sequence features and the state
+                                                     % matrices: only when
     f = seq{i, 1};                                   % not the default, so that the default does not
     if isfield(S, f) && ~isequal(S.(f), seq{i, 2})   % change the folder name
         V.(f) = S.(f);

@@ -441,6 +441,7 @@ for b = 1:numel(bands)
             gf = S.group_files{g};
             G(g).subjects = subs(in);
             G(g).ids = subs_id(in);
+            G(g).files = cmat_list(in);
             G(g).pieces = pieces(in);
             G(g).deltat = deltat(in);
             [G(g).corr_tw, G(g).max_tw, G(g).ind_tw, G(g).cmat_all] = do_backfitting(cfg_algo, cmat_list(in), nnz(in));
@@ -469,6 +470,34 @@ for b = 1:numel(bands)
                 {['corr_tw_' gf], ['max_tw_' gf], ['ind_tw_' gf], ['poulsen_temporal_smoothedLabels_' gf], ...
                 'cfg_algo_poulsen', 'subjects', 'ids', 'run_id'}, ...
                 {G(g).corr_tw, G(g).max_tw, G(g).ind_tw, G(g).smoothed, cfg_algo_poulsen, G(g).subjects, G(g).ids, run_id});
+        end
+
+        %% 7b. State matrices pooled over all the samples of each state's windows (S.state_matrix)
+        if strcmp(S.state_matrix, 'pooled')
+            t0 = tic;
+            tag_ma = [file_tag(S.montages{1}) '_' file_tag(S.atlases{1})];
+            for g = groups_present
+                ns_g = numel(G(g).subjects);
+                sc = fullfile(S.results, 'Connectivity', 'Scouts time-series', G(g).subjects, ...
+                    ['Scouts_' inv{iv} '_' tag_ma '.mat']);
+                miss = ~cellfun(@isfile, sc);
+                if any(miss)
+                    error('states:state_matrix', ['S.state_matrix = ''pooled'': no region time series for %d ' ...
+                        'recording(s) (%s ...); stage 1 saves them with S.save_scouts = true'], nnz(miss), ...
+                        strjoin(G(g).subjects(find(miss, 3)), ', '));
+                end
+                files = G(g).files;  raw = G(g).ind_tw;  sm = G(g).smoothed;
+                Pg = cell(1, ns_g);  chk = zeros(1, ns_g);
+                nwk = 0;
+                if S.parallel && parallel_available() && ns_g > 8, nwk = S.max_workers; end
+                parfor (s = 1:ns_g, nwk)
+                    [Pg{s}, chk(s)] = state_pooled_matrices(files{s}, sc{s}, [raw{s}(:), sm{s}(:)], cCAT, S, co);
+                end
+                G(g).pooled = Pg;
+                fprintf(['State matrices pooled over each state''s windows, %s: %d recordings (first window ' ...
+                    'against stage 1: largest difference %.1g)\n'], S.group_files{g}, ns_g, max(chk));
+            end
+            fprintf('Pooled state matrices: %.0f s\n', toc(t0));
         end
 
         %% 8. Features from raw and smoothed labels
@@ -532,6 +561,9 @@ for b = 1:numel(bands)
                 cfg_g.pieces = G(g).pieces;
                 cfg_g.window_metrics = G(g).gt;
                 cfg_g.state_maps = states_maps_all;
+                if isfield(G, 'pooled') && ~isempty(G(g).pooled)   % S.state_matrix = 'pooled'
+                    cfg_g.pooled = cellfun(@(P) P(:, :, :, k), G(g).pooled, 'UniformOutput', false);
+                end
                 microparams = extract_microstates(cfg_g, G(g).corr_tw, lab, G(g).cmat_all, n);
                 microfeatures = extract_microfeatures(cfg_g, lab, states_maps_all, G(g).cmat_all, n);
                 GT = extract_GT_metrics(cfg_g, lab, states_maps_all, G(g).cmat_all, n);

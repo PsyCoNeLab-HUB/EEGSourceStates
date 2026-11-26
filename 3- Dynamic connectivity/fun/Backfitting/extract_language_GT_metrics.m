@@ -19,6 +19,11 @@ function [res] = extract_language_GT_metrics(opt, ind_tw, state_maps, cmat_allst
 %   - the spreadsheet rows are matched to the atlas by region name
 %     ("l.bankssts" = "bankssts L"), not assumed to be in the atlas order;
 %   - every window of the state enters; NaN for a state without windows;
+%   - opt.pooled (S.state_matrix = 'pooled'): one cell per subject, the
+%     state matrices pooled over all the samples of each state's windows
+%     (regions x regions x cCAT, state_pooled_matrices); the Mean* values
+%     are then those of that matrix, the SDs and CVs still the spread of
+%     the windows' values;
 %   - laterality uses the MEAN edge weight in each hemisphere, so
 %     left and right lists of different sizes do not bias it.
 if ~isfield(opt, 'networks')
@@ -43,6 +48,15 @@ for k = 1:size(opt.networks, 1)
         MSClass = ind_tw{s}(:);
         [str, perc, li] = network_values(max(double(cmat_allstr{s}), 0), m, isL, isR);   % positive part, as the graph metrics
         vals = {str, 'Str'; perc, 'PercStr'; li, 'LI'};
+        pooled = isfield(opt, 'pooled') && ~isempty(opt.pooled);
+        if pooled                                     % the values of each state's pooled matrix
+            Pm = opt.pooled{s};
+            has = squeeze(all(isfinite(Pm), [1 2]));
+            vp = repmat({nan(nClasses, 1)}, 1, 3);
+            if any(has)
+                [vp{1}(has), vp{2}(has), vp{3}(has)] = network_values(max(Pm(:, :, has), 0), m, isL, isR);
+            end
+        end
         for v = 1:3
             x_all = vals{v, 1};
             mu = nan(1, nClasses); sd = mu;
@@ -52,9 +66,11 @@ for k = 1:size(opt.networks, 1)
                 if ~isempty(x), mu(c1) = mean(x); end
                 if numel(x) > 1, sd(c1) = std(x); end       % a SD needs two windows
             end
+            cv = coeff_var(sd, mu);                     % the spread of the windows (relative to their mean)
+            if pooled, mu = vp{v}'; end
             res.(['Mean' vals{v, 2} tag]){s} = mu;
             res.([vals{v, 2} 'StdDev' tag]){s} = sd;
-            res.([vals{v, 2} 'CoeffVar' tag]){s} = coeff_var(sd, mu);
+            res.([vals{v, 2} 'CoeffVar' tag]){s} = cv;
         end
         res.MSClass{s} = MSClass;
     end
