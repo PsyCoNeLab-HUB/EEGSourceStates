@@ -104,6 +104,9 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 
 **Stage 2, power spectra**
 - Aperiodic and periodic components (specparam): Donoghue et al. 2020.
+- Muscle index (`hf_temporal`, as the spectral profile's): scalp EMG
+  above about 20 Hz, largest at the temporal channels, Goncharova et al.
+  2003; Whitham et al. 2007.
 - Power of each source from the channels' cross-spectra (the source maps):
   Frei et al. 2001.
 - Leakage of the region signals (`region_point_spread.csv`): the
@@ -218,6 +221,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Freedman D, Lane D (1983). A nonstochastic interpretation of reported significance levels. *J Bus Econ Stat* 1:292–298. <https://doi.org/10.1080/07350015.1983.10509354>
 - Frei E, Gamma A, Pascual-Marqui R, Lehmann D, Hell D, Vollenweider FX (2001). Localization of MDMA-induced brain activity in healthy volunteers using low resolution brain electromagnetic tomography (LORETA). *Hum Brain Mapp* 14:152–165. <https://doi.org/10.1002/hbm.1049>
 - Gaser C, Dahnke R, Thompson PM, Kurth F, Luders E, the Alzheimer's Disease Neuroimaging Initiative (2024). CAT: a computational anatomy toolbox for the analysis of structural MRI data. *GigaScience* 13:giae049. <https://doi.org/10.1093/gigascience/giae049>
+- Goncharova II, McFarland DJ, Vaughan TM, Wolpaw JR (2003). EMG contamination of EEG: spectral and topographical characteristics. *Clin Neurophysiol* 114:1580–1593. <https://doi.org/10.1016/S1388-2457(03)00093-2>
 - Gramfort A, Luessi M, Larson E, Engemann DA, Strohmeier D, Brodbeck C, et al. (2013). MEG and EEG data analysis with MNE-Python. *Front Neurosci* 7:267. <https://doi.org/10.3389/fnins.2013.00267>
 - Gramfort A, Papadopoulo T, Olivi E, Clerc M (2010). OpenMEEG: opensource software for quasistatic bioelectromagnetics. *Biomed Eng Online* 9:45. <https://doi.org/10.1186/1475-925X-9-45>
 - Hämäläinen MS, Ilmoniemi RJ (1994). Interpreting magnetic fields of the brain: minimum norm estimates. *Med Biol Eng Comput* 32:35–42. <https://doi.org/10.1007/BF02512476>
@@ -271,6 +275,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Wen H, Liu Z (2016). Separating fractal and oscillatory components in the power spectrum of neurophysiological signal. *Brain Topogr* 29:13–26. <https://doi.org/10.1007/s10548-015-0448-0>
 - Westfall PH, Young SS (1993). *Resampling-Based Multiple Testing: Examples and Methods for p-Value Adjustment*. Wiley, New York.
 - What Works Clearinghouse (2022). *What Works Clearinghouse Procedures and Standards Handbook, Version 5.0*, appendix E. U.S. Department of Education, Institute of Education Sciences, National Center for Education Evaluation and Regional Assistance. <https://ies.ed.gov/ncee/wwc/Handbooks>
+- Whitham EM, Pope KJ, Fitzgibbon SP, Lewis T, Clark CR, Loveless S, et al. (2007). Scalp electrical recording during paralysis: quantitative evidence that EEG frequencies above 20 Hz are contaminated by EMG. *Clin Neurophysiol* 118:1877–1888. <https://doi.org/10.1016/j.clinph.2007.04.027>
 - Widrow B, Kollár I (2008). *Quantization Noise: Roundoff Error in Digital Computation, Signal Processing, Control, and Communications*. Cambridge University Press, Cambridge. <https://doi.org/10.1017/CBO9780511754661>
 - Williams NJ, Daly I, Nasuto SJ (2018). Markov model-based method to analyse time-varying networks in EEG task-related data. *Front Comput Neurosci* 12:76. <https://doi.org/10.3389/fncom.2018.00076>
 - Winkler AM, Ridgway GR, Webster MA, Smith SM, Nichols TE (2014). Permutation inference for the general linear model. *NeuroImage* 92:381–397. <https://doi.org/10.1016/j.neuroimage.2014.01.060>

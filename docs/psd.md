@@ -95,6 +95,18 @@ average reference). Then:
   against the noise the poor fits would add. A sampling rate below
   `S.psd.fit_range(2)` / 0.35 gives a warning (`psd:fit_range_rate`): its
   anti-alias filter bends the top of the fit.
+- **Muscle activity.** Scalp EMG has most of its power above about 20 Hz,
+  largest at the edge of the cap near the temporal and frontal muscles,
+  and can mimic beta peaks (Goncharova et al. 2003; Whitham et al. 2007):
+  it raises beta power, relative power above 20 Hz and flattens the 1/f
+  exponent. `recordings.csv` gives each recording's muscle index,
+  `hf_temporal` (as the spectral profile of the statistics, from these
+  spectra; the temporal channels FT7 … TP10, or the nearest on a cap with
+  other names), with a warning (`psd:muscle_groups`) when the groups
+  differ in it (rank-sum p < 0.05). It is descriptive: nothing is left
+  out, and a group difference in beta power or the exponent that comes
+  with one in `hf_temporal` may be muscle; the spectral profile can enter
+  it as a covariate (`S.covariates`).
 
 The spectra are kept in `results/PSD/spectra/<sensor|source>/` with a key
 (the recording's file content, the settings each level depends on, the
@@ -337,7 +349,7 @@ with a message, and steps 1 to 5 are unchanged.
 | File | Content |
 |---|---|
 | `psd_log.txt`, `provenance_psd.mat` | the log (channels left out, failures, the tests), the settings, recordings, families and summary |
-| `recordings.csv` | one row per recording: status, rate, seconds analysed, seconds and share inside the Welch segments (`used_s`, `used_share`), pieces, Welch segments, channels, IAF (and its flag), the strongest narrow line (`line_hz`, `line_ratio`, `line_channels`: see Line noise), the bands whose periodic power starts less than 2 Hz above the start of the fit (`near_fit_start`: see Reading the measures), and per level the median specparam R², the shares of fits with R² below 0.9 and with 3 peaks (`fit_r2_low_<level>`, `peaks_at_limit_<level>`) and, with `S.psd.min_r2`, of fits left out (`fit_excluded_<level>`), the share of channels/regions with an alpha peak and the number whose spectrum rises over the fit range (`rising_<level>`) |
+| `recordings.csv` | one row per recording: status, rate, seconds analysed, seconds and share inside the Welch segments (`used_s`, `used_share`), pieces, Welch segments, channels, IAF (and its flag), the strongest narrow line (`line_hz`, `line_ratio`, `line_channels`: see Line noise), the bands whose periodic power starts less than 2 Hz above the start of the fit (`near_fit_start`: see Reading the measures), and per level the median specparam R², the shares of fits with R² below 0.9 and with 3 peaks (`fit_r2_low_<level>`, `peaks_at_limit_<level>`) and, with `S.psd.min_r2`, of fits left out (`fit_excluded_<level>`), the share of channels/regions with an alpha peak and the number whose spectrum rises over the fit range (`rising_<level>`); the muscle index `hf_temporal` (log10 of the share of 30–45 Hz in the 1–45 Hz power of the temporal channels' mean spectrum, as the spectral profile's; descriptive) |
 | `values_<level>_<measure>.csv` | the measures: one row per recording, a column per band and channel or region (`alpha__O1`) or per channel or region (exponent, offset, alpha frequency, `alpha_cog` (not tested), fit R²) |
 | `psd_values.mat` | the same and the spectra (recording × channel/region × frequency), for other plots |
 | `Statistical analysis/summary.csv`, `families.csv`, `clusters.csv` | tests and significant results per family; the families selected; every cluster (family, test, sign, size, mass, p, q, mean effect, its channels or regions) |

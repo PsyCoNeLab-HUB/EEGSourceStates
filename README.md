@@ -308,7 +308,9 @@ row per recording, with:
 1. `recordings.csv`: every recording should be `ok`, with a specparam fit
    R² above about 0.9 (`fit_r2_low_<level>`: the share of its fits below
    0.9, which are tested all the same unless `S.psd.min_r2` leaves them
-   out, `fit_excluded_<level>`); `used_share`, the share of the
+   out, `fit_excluded_<level>`); `hf_temporal`, the muscle index (a
+   warning when the groups differ in it: beta power and the exponent may
+   then be muscle); `used_share`, the share of the
    analysed seconds inside the Welch segments (pieces shorter than
    `S.psd.segment` are not used; a warning below half); `line_hz` and `line_ratio` name a narrow line
    (mains or equipment) in the mean sensor spectrum, flagged from a ratio
