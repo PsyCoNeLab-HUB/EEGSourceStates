@@ -623,6 +623,31 @@ fig = openfig(f3, 'new', 'invisible');
 verifyEqual(tc, numel(findobj(fig, 'Type', 'axes')), 2);                  % a brain per band
 verifySubstring(tc, fig.CreateFcn, 'rotate3d');                         % opens visible, to be turned
 close(fig);
+% S.figures_within_family (on by default): a comparison's map is drawn
+% again in figures/within_family when it marks channels or regions with
+% p_maxT_family <= alpha, or clusters with cluster_p (x 1 map) <= alpha,
+% beyond its significant ones; the clusters significant within their
+% family only get their figure there; a README.txt when it holds a figure
+wf = fullfile(out, 'figures', 'within_family');
+Cl = readtable(fullfile(sa, 'clusters.csv'), 'TextType', 'string');
+for lev = ["sensor", "source_eloreta"]
+    for m = ["absolute", "relative", "periodic"]
+        extra = false;
+        for b = ["alpha", "beta2"]
+            X = readtable(fullfile(sa, lev, "psd_" + lev + "_" + m + "_" + b + "_group_comparison.csv"), ...
+                'TextType', 'string');
+            u = X.p_maxT_family <= S.alpha;
+            c = X.cluster > 0 & X.cluster_p <= S.alpha;
+            extra = extra || any(u & ~X.significant) || any(c & ~X.cluster_significant);
+        end
+        verifyEqual(tc, isfile(fullfile(wf, "map_" + lev + "_" + m + "_patient_control.png")), extra, lev + " " + m);
+    end
+end
+for i = find(Cl.kind == "comparison")'
+    verifyEqual(tc, isfile(fullfile(wf, sprintf('cluster_%s_%d.png', Cl.level(i), i))), ...
+        Cl.cluster_p(i) <= S.alpha && ~Cl.cluster_significant(i), sprintf('cluster %d', i));
+end
+verifyEqual(tc, isfile(fullfile(wf, 'README.txt')), ~isempty(dir(fullfile(wf, '*.png'))));
 fams = readtable(fullfile(sa, 'summary.csv'), 'TextType', 'string');
 verifyEqual(tc, height(fams), 2 * 9);                     % 2 levels x (3 measures x 2 bands + 3)
 % the sensor level: posterior channels differ, more than frontal ones

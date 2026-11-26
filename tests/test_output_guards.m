@@ -12,8 +12,10 @@ function tests = test_output_guards
 %   by the files stage 1 reads; check_settings run again on checked
 %   settings with other measures, bands, groups or S.dynamic derives their
 %   values again (S.derived); recordings lost unequally between groups
-%   give a warning, and their counts per group (group_counts). Needs no
-%   recording.
+%   give a warning, and their counts per group (group_counts); the figures
+%   of tests significant within their family only moved to
+%   figures/within_family or removed (prune_family_figures,
+%   within_family_note). Needs no recording.
 tests = functiontests(localfunctions);
 end
 
@@ -123,6 +125,7 @@ writelines(["ID,age"; "s1,30"], f1);  copyfile(f1, f2);
 S = struct('subs_info', f1, 'results', 'x', 'run_name', 'r1', 'replace_outputs', false, 'n_perm', 10, ...
     'montages', {{'ASA_10-05_343'}});
 T = S;  T.subs_info = f2;  T.results = 'y';  T.run_name = 'r2';  T.replace_outputs = true;
+T.figures_within_family = false;                   % the figures only
 verifyEmpty(tc, settings_changes(settings_snapshot(S), settings_snapshot(T)));
 writelines(["ID,age"; "s1,31"], f2);
 verifyEqual(tc, settings_changes(settings_snapshot(S), settings_snapshot(T)), {'subs_info'});
@@ -161,6 +164,52 @@ S.analysis_name = 'a b';                           % not a folder name
 verifyError(tc, @() check_settings(S), 'check_settings:analysis_name');
 S.analysis_name = '';  S.replace_outputs = 'yes';
 verifyError(tc, @() check_settings(S), 'check_settings:replace_outputs');
+S.replace_outputs = false;
+S2 = check_settings(S);
+verifyTrue(tc, S2.figures_within_family);          % on by default
+S.figures_within_family = 0;
+S2 = check_settings(S);
+verifyEqual(tc, S2.figures_within_family, false);
+S.figures_within_family = 'no';
+verifyError(tc, @() check_settings(S), 'check_settings:figures_within_family');
+end
+
+function test_figures_within_family_moved_or_removed(tc)
+% prune_family_figures: of the figures drawn for p_maxT_family <= alpha,
+% those of the significant tests stay; the others are moved to
+% figures/within_family (S.figures_within_family) or deleted;
+% within_family_note writes the folder's README.txt (the rule, F and
+% alpha x F) and removes the folder when it has no figure left
+addpath(fullfile(stage_folder(tc.TestData.root, 'Analysis'), 'fun'));
+T = table(repmat("fam", 4, 1), repmat("A - B", 4, 1), ["x1"; "x2"; "x3"; "x4"], ones(4, 1), ...
+    [0.01; 0.03; 0.2; 0.04], [true; false; false; false], ...
+    'VariableNames', {'Family', 'Comparison', 'Parameter', 'state', 'p_maxT_family', 'significant'});
+for within = [true, false]
+    out = fullfile(tc.TestData.tmp, sprintf('within_%d', within));
+    mkdir(fullfile(out, 'figures'));
+    for r = [1 2 4]                                % drawn: p_maxT_family <= alpha
+        writelines("png", fullfile(out, 'figures', family_figure_name(T, r)));
+    end
+    [k, rm, mv] = prune_family_figures(T, out, 0.05, within);
+    left = dir(fullfile(out, 'figures', '*.png'));
+    verifyEqual(tc, {left.name}, {family_figure_name(T, 1)});
+    wf = fullfile(out, 'figures', 'within_family');
+    if within
+        verifyEqual(tc, [k, rm, mv], [1, 0, 2]);
+        moved = dir(fullfile(wf, '*.png'));
+        verifyEqual(tc, sort({moved.name}), sort({family_figure_name(T, 2), family_figure_name(T, 4)}));
+        within_family_note(wf, 'statistics', 0.05, table(66, 'VariableNames', {'F'}));
+        txt = regexprep(fileread(fullfile(wf, 'README.txt')), '\s+', ' ');
+        verifySubstring(tc, txt, 'p_maxT_family) is at most 0.05');
+        verifySubstring(tc, txt, 'F = 66 families');
+        verifySubstring(tc, txt, 'alpha x F = 3.3');
+        delete(fullfile(wf, '*.png'));
+        within_family_note(wf, 'statistics', 0.05, table(66, 'VariableNames', {'F'}));
+    else
+        verifyEqual(tc, [k, rm, mv], [1, 2, 0]);
+    end
+    verifyFalse(tc, isfolder(wf));                % no figure in it: no folder
+end
 end
 
 function test_statistics_of_other_settings_kept(tc)

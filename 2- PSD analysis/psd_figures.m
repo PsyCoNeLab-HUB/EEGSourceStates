@@ -32,10 +32,26 @@ function psd_figures(S, L, stats, fig_dir)
 %   cluster_<level>_<n>.png   each significant cluster (clusters.csv, row
 %       n): the mean of its channels or regions per group (comparisons), or
 %       against the score (correlations), with its members named
+%   within_family/   (S.figures_within_family) what is significant within
+%       its family only, with a README.txt (within_family_note): the maps
+%       above again, filled dots on the channels or regions with
+%       p_maxT_family <= S.alpha and open circles on the clusters whose
+%       cluster_p times the maps of their family (1 for a comparison, the
+%       scales of a correlation set) is <= S.alpha (cluster_p_bb without
+%       the F / R of the selection of families), when a map has such
+%       channels, regions or clusters beyond its significant ones (a
+%       correlation map also when nothing in it is significant), and the
+%       cluster figures of the clusters significant within their family
+%       only; the same file names. Exploratory: about S.alpha x F of the F
+%       families reach it by chance
 if ~isfolder(fig_dir), mkdir(fig_dir); end
-for f = [dir(fullfile(fig_dir, '*.png')); dir(fullfile(fig_dir, '*.fig'))]'   % none left from an earlier run
+wf_dir = fullfile(fig_dir, 'within_family');
+for f = [dir(fullfile(fig_dir, '*.png')); dir(fullfile(fig_dir, '*.fig')); dir(fullfile(wf_dir, '*.png')); ...
+        dir(fullfile(wf_dir, '*.fig'))]'           % none left from an earlier run
     delete(fullfile(f.folder, f.name));
 end
+within = isfield(S, 'figures_within_family') && S.figures_within_family;
+if within && ~isfolder(wf_dir), mkdir(wf_dir); end
 o = S.psd;
 T = [];
 try
@@ -62,36 +78,60 @@ for k = 1:numel(L)
             {'exponent', 'offset', 'alpha_frequency'})));
         if isempty(sel), continue; end
         for cmp = S.comparisons(:)'                   % group comparisons
-            P = panels(sel, 'G', @(X) X.Comparison == string(cmp.name), 'g');
+            P = panels(sel, 'G', @(X) X.Comparison == string(cmp.name), 'g', S.alpha);
             if isempty(P), continue; end
             gname = 'Hedges'' g';
             if ~isempty(S.covariates), gname = 'adjusted g'; end    % the effect size of the ANCOVA (perm_ancova_maxT)
-            map_figure(L(k), geo, P, cmap, sprintf('%s, %s: %s (%s)', L(k).name, map_title(m{1}), gname, ...
-                cmp.name), gname, fullfile(fig_dir, sprintf('map_%s_%s_%s.png', L(k).name, map_file(m{1}), ...
-                safe(cmp.name))));
+            ttl = sprintf('%s, %s: %s (%s)', L(k).name, map_title(m{1}), gname, cmp.name);
+            file = sprintf('map_%s_%s_%s.png', L(k).name, map_file(m{1}), safe(cmp.name));
+            map_figure(L(k), geo, P, cmap, ttl, gname, fullfile(fig_dir, file));
+            if within && beyond(P)
+                map_figure(L(k), geo, within_panels(P), cmap, ttl, gname, fullfile(wf_dir, file), true);
+            end
         end
         tests = strings(0, 2);                        % correlations with something significant
+        tests_w = strings(0, 2);                      % or significant within its family
         for r = sel(:)'
             X = r.C;
             if isempty(X) || height(X) == 0, continue; end
             hit = X.significant;
             if ismember('cluster_significant', X.Properties.VariableNames), hit = hit | X.cluster_significant; end
             tests = [tests; [X.CorrelationSet(hit), X.Scale(hit)]]; %#ok<AGROW>
+            [u, c] = within_flags(X, 'C', S.alpha);
+            tests_w = [tests_w; [X.CorrelationSet(u | c), X.Scale(u | c)]]; %#ok<AGROW>
         end
-        if isempty(tests), continue; end
-        tests = unique(tests, 'rows');
-        for t = 1:size(tests, 1)
-            P = panels(sel, 'C', @(X) X.CorrelationSet == tests(t, 1) & X.Scale == tests(t, 2), 'r');
-            rname = 'r';
-            if strcmpi(S.correlation_type, 'spearman'), rname = 'Spearman r'; end
-            map_figure(L(k), geo, P, cmap, sprintf('%s, %s: %s with %s (%s; partial with covariates)', L(k).name, ...
-                map_title(m{1}), rname, tests(t, 2), tests(t, 1)), rname, fullfile(fig_dir, sprintf('map_%s_%s_%s_%s.png', L(k).name, ...
-                map_file(m{1}), safe(tests(t, 1)), safe(tests(t, 2)))));
+        if ~within, tests_w = strings(0, 2); end
+        rname = 'r';
+        if strcmpi(S.correlation_type, 'spearman'), rname = 'Spearman r'; end
+        for t = unique([tests; tests_w], 'rows')'
+            P = panels(sel, 'C', @(X) X.CorrelationSet == t(1) & X.Scale == t(2), 'r', S.alpha);
+            ttl = sprintf('%s, %s: %s with %s (%s; partial with covariates)', L(k).name, map_title(m{1}), rname, ...
+                t(2), t(1));
+            file = sprintf('map_%s_%s_%s_%s.png', L(k).name, map_file(m{1}), safe(t(1)), safe(t(2)));
+            if any(all(tests == t', 2))
+                map_figure(L(k), geo, P, cmap, ttl, rname, fullfile(fig_dir, file));
+            end
+            if within && beyond(P)
+                map_figure(L(k), geo, within_panels(P), cmap, ttl, rname, fullfile(wf_dir, file), true);
+            end
         end
     end
     if isfield(stats, 'clusters') && height(stats.clusters)
-        cluster_figures(S, T, L(k), Gr, stats.clusters, res, fig_dir);
+        Cl = stats.clusters;
+        here = Cl.level == string(L(k).name);
+        cluster_figures(S, T, L(k), Gr, Cl, res, fig_dir, find(here & Cl.cluster_significant), false);
+        if within
+            w = here & ~Cl.cluster_significant & cluster_within_family(Cl, res, S.alpha);
+            cluster_figures(S, T, L(k), Gr, Cl, res, wf_dir, find(w), true);
+        end
     end
+end
+if within || isfolder(wf_dir)                     % its README.txt, or the folder removed when empty
+    fams = table();
+    if isfield(stats, 'families'), fams = stats.families; end
+    kind = '';
+    if within, kind = 'psd'; end
+    within_family_note(wf_dir, kind, S.alpha, fams);
 end
 end
 
@@ -219,27 +259,83 @@ s = m;
 if strcmp(m, 'other'), s = 'aperiodic_alpha'; end
 end
 
-function P = panels(sel, kind, pick, col)
+function P = panels(sel, kind, pick, col, alpha)
 % one panel per family of sel: values (col: g or r), significant units,
-% members of significant clusters
-P = struct('title', {}, 'val', {}, 'sig', {}, 'clu', {});
+% members of significant clusters, and the same significant within their
+% family (within_flags: wsig, wclu)
+P = struct('title', {}, 'val', {}, 'sig', {}, 'clu', {}, 'wsig', {}, 'wclu', {});
 for r = sel(:)'
     X = r.(kind);
     if isempty(X) || height(X) == 0, continue; end
-    X = X(pick(X), :);
+    [u, cw] = within_flags(X, kind, alpha);       % on the whole table: a correlation set's maps (scales)
+    in = pick(X);
+    X = X(in, :);  u = u(in);  cw = cw(in);
     if height(X) == 0, continue; end
     K = max(X.state);
-    v = nan(K, 1);  s = false(K, 1);  c = false(K, 1);
+    v = nan(K, 1);  s = false(K, 1);  c = false(K, 1);  ws = false(K, 1);  wc = false(K, 1);
     v(X.state) = X.(col);
     s(X.state) = X.significant;
     if ismember('cluster_significant', X.Properties.VariableNames), c(X.state) = X.cluster_significant; end
+    ws(X.state) = u;  wc(X.state) = cw;
     t = r.band;
     if isempty(t), t = r.measure; end
-    P(end + 1) = struct('title', strrep(t, '_', ' '), 'val', v, 'sig', s, 'clu', c); %#ok<AGROW>
+    P(end + 1) = struct('title', strrep(t, '_', ' '), 'val', v, 'sig', s, 'clu', c, 'wsig', ws, 'wclu', wc); %#ok<AGROW>
 end
 end
 
-function map_figure(Lk, geo, P, cmap, ttl, clabel, file)
+function [u, c] = within_flags(X, kind, alpha)
+% significant within the family: a channel or region with p_maxT_family <=
+% alpha; a member of a cluster whose cluster_p times the maps of its family
+% (1 for a comparison; for a correlation set, its scales, as psd_statistics
+% counts them) is <= alpha: cluster_p_bb without the F / R of the
+% selection of families. Both include the significant ones
+u = false(height(X), 1);  c = false(height(X), 1);
+if ismember('p_maxT_family', X.Properties.VariableNames), u = X.p_maxT_family <= alpha; end
+if ~all(ismember({'cluster', 'cluster_p'}, X.Properties.VariableNames)), return; end
+nm = ones(height(X), 1);
+if kind == "C"
+    for s = unique(X.CorrelationSet)'
+        in = X.CorrelationSet == s;
+        nm(in) = numel(unique(X.Scale(in)));
+    end
+end
+c = X.cluster > 0 & min(1, X.cluster_p .* nm) <= alpha;
+end
+
+function tf = beyond(P)
+% within the family, a unit or cluster member that is not significant
+tf = false;
+for p = 1:numel(P)
+    tf = tf || any(P(p).wsig & ~P(p).sig) || any(P(p).wclu & ~P(p).clu);
+end
+end
+
+function P = within_panels(P)
+% the panels with the marks of what is significant within its family
+for p = 1:numel(P)
+    P(p).sig = P(p).wsig;  P(p).clu = P(p).wclu;
+end
+end
+
+function w = cluster_within_family(Cl, res, alpha)
+% the clusters of clusters.csv significant within their family: cluster_p
+% times the maps of the family (as within_flags) <= alpha
+w = false(height(Cl), 1);
+for i = 1:height(Cl)
+    nm = 1;
+    if Cl.kind(i) == "correlation"
+        r = res(strcmp({res.family}, Cl.family(i)));
+        if isempty(r) || isempty(r(1).C), continue; end
+        X = r(1).C;
+        nm = numel(unique(X.Scale(X.CorrelationSet == Cl.test(i))));
+    end
+    w(i) = min(1, Cl.cluster_p(i) * nm) <= alpha;
+end
+end
+
+function map_figure(Lk, geo, P, cmap, ttl, clabel, file, within)
+% within: the marks are what is significant within its family only (within_panels)
+if nargin < 8, within = false; end
 K = numel(Lk.units);
 for p = 1:numel(P)                                    % every unit (one never tested: NaN)
     for f = {'val', 'sig', 'clu'}
@@ -284,14 +380,23 @@ end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
 cb.Label.String = clabel;
-title(tl, {strrep(ttl, '_', '\_'), 'filled dot: significant (p_{bb} \leq \alpha); open circle: in a significant cluster'}, ...
-    'FontSize', 10, 'Interpreter', 'tex');
+title(tl, {strrep(ttl, '_', '\_'), mark_note(within)}, 'FontSize', 10, 'Interpreter', 'tex');
 exportgraphics(fig, file, 'Resolution', 150);
 close(fig);
-if ~strcmp(geo.level, 'sensor'), cortex_3d(geo, P, cmap, clim, ttl, clabel, strrep(file, '.png', '.fig')); end
+if ~strcmp(geo.level, 'sensor'), cortex_3d(geo, P, cmap, clim, ttl, clabel, strrep(file, '.png', '.fig'), within); end
 end
 
-function cortex_3d(geo, P, cmap, clim, ttl, clabel, file)
+function s = mark_note(within)
+% the line under a map's title that says what its marks are
+if within
+    s = ['significant within its family only, exploratory: filled dot p_{maxT family} \leq \alpha; ' ...
+        'open circle: cluster p \times maps \leq \alpha'];
+else
+    s = 'filled dot: significant (p_{bb} \leq \alpha); open circle: in a significant cluster';
+end
+end
+
+function cortex_3d(geo, P, cmap, clim, ttl, clabel, file, within)
 % the cortex maps in 3-D, one brain per band, saved as a MATLAB figure that
 % opens visible and can be turned with the mouse
 np = numel(P);
@@ -307,8 +412,8 @@ end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
 cb.Label.String = clabel;
-title(tl, {strrep(ttl, '_', '\_'), ['filled dot: significant (p_{bb} \leq \alpha); open circle: in a ' ...
-    'significant cluster. Turn a brain with the mouse']}, 'FontSize', 10, 'Interpreter', 'tex');
+title(tl, {strrep(ttl, '_', '\_'), [mark_note(within) '. Turn a brain with the mouse']}, 'FontSize', 10, ...
+    'Interpreter', 'tex');
 set(fig, 'CreateFcn', ['set(gcbo, ''Visible'', ''on''); r = rotate3d(gcbo); ' ...   % when opened: visible,
     'r.ActionPostCallback = @(~, e) camlight(findobj(e.Axes, ''Type'', ''light''), ''headlight''); ' ...   % turned
     'r.Enable = ''on''; clear r']);                   % with the mouse, the light following the camera
@@ -346,8 +451,10 @@ cmap = interp1(linspace(0, 1, size(k, 1)), k, linspace(0, 1, 256));
 end
 
 %% ===== clusters =====
-function cluster_figures(S, T, Lk, Gr, Cl, res, fig_dir)
-for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
+function cluster_figures(S, T, Lk, Gr, Cl, res, fig_dir, rows, within)
+% the clusters of rows (rows of clusters.csv); within: significant within
+% their family only (a line of the title says so)
+for i = rows(:)'
     units = split(Cl.units(i), "; ");          % names may hold spaces (regions)
     in = ismember(lower(string(Lk.units)), lower(units));
     b = find(strcmp({S.psd.bands.name}, Cl.band(i)));
@@ -382,9 +489,11 @@ for i = find(Cl.level == string(Lk.name) & Cl.cluster_significant)'
     ylabel(ax, sprintf('%s, cluster mean', measure_label(char(Cl.measure(i)), Lk.level)), 'Interpreter', 'none');
     members = strjoin(units, ' ');
     if strlength(members) > 90, members = extractBefore(members, 88) + " ..."; end
-    title(ax, {sprintf('%s %s, %s: cluster %d (%d %s), %s, p = %.4f, p_bb = %.4f', Lk.name, ...
+    lines = {sprintf('%s %s, %s: cluster %d (%d %s), %s, p = %.4f, p_bb = %.4f', Lk.name, ...
         strtrim(Cl.measure(i) + " " + Cl.band(i)), Cl.test(i), Cl.cluster(i), Cl.size(i), unit_word(Lk.level), ...
-        eff, Cl.cluster_p(i), Cl.cluster_p_bb(i)), members}, 'Interpreter', 'none', 'FontSize', 8);
+        eff, Cl.cluster_p(i), Cl.cluster_p_bb(i)), members};
+    if within, lines{end + 1} = 'significant within its family only (p x maps <= alpha): exploratory'; end
+    title(ax, lines, 'Interpreter', 'none', 'FontSize', 8);
     box(ax, 'on');
     exportgraphics(fig, fullfile(fig_dir, sprintf('cluster_%s_%d.png', Lk.name, i)), 'Resolution', 150);
     close(fig);

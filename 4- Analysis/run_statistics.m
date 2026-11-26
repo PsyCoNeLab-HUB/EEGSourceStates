@@ -349,7 +349,7 @@ catch err
     failures = note_failure(failures, 'NBS over the run (q_run)', err, stop);
 end
 summary.status(isnan(summary.group_tests)) = "failed";   % a family that failed: no tests, no adjustment
-[summary, families] = adjust_over_families(done, summary, S.alpha, S.figures, S.n_perm);
+[summary, families] = adjust_over_families(done, summary, S.alpha, S.figures, S.n_perm, S.figures_within_family);
 [summary, families] = with_states_checks(summary, families, checks);
 summary.code_fingerprint = repmat(string(code), height(summary), 1);
 summary.subject_table_fingerprint = repmat(string(table_fp), height(summary), 1);
@@ -608,12 +608,14 @@ end
 failures(end + 1, :) = [string(what), string(err.message)];
 end
 
-function [summary, families] = adjust_over_families(done, summary, alpha, figures, n_perm)
+function [summary, families] = adjust_over_families(done, summary, alpha, figures, n_perm, within)
 % Benjamini-Bogomolov over all families of the run (family_adjust); every
 % table rewritten with the new columns; the summary gets the number of
 % significant tests of each feature family; the figures of the tests that
-% are not significant after the adjustment are removed (drawn for
-% p_maxT_family <= alpha)
+% are not significant after the adjustment (drawn for p_maxT_family <=
+% alpha) are moved to figures/within_family, with its README.txt (within,
+% S.figures_within_family: significant within their family only), or
+% removed
 tabs = {};  fam = {};  where = zeros(0, 3);
 for d = 1:numel(done)
     for kind = 1:2
@@ -632,7 +634,7 @@ if isempty(tabs)
     return
 end
 [tabs, families] = family_adjust(tabs, fam, alpha, n_perm);
-kept = 0;  removed = 0;
+kept = 0;  removed = 0;  moved = 0;
 for i = 1:numel(tabs)
     d = done(where(i, 1));
     T = tabs{i};
@@ -641,11 +643,21 @@ for i = 1:numel(tabs)
     row = summary.tag == d.tag & summary.family == T.Family(1);
     summary.(col)(row) = nnz(T.significant);
     if figures                                     % the figures drawn for p_maxT_family <= alpha: the significant kept
-        [k, r] = prune_family_figures(T, d.dir, alpha);
-        kept = kept + k;  removed = removed + r;
+        [k, r, m] = prune_family_figures(T, d.dir, alpha, within);
+        kept = kept + k;  removed = removed + r;  moved = moved + m;
     end
 end
-if figures && kept + removed > 0
+if figures                                         % each folder's within_family: its README.txt, or none
+    kind = '';                                     % when it holds no figure (none left from an earlier run)
+    if within, kind = 'statistics'; end
+    for dd = reshape(unique(string({done.dir})), 1, [])
+        within_family_note(fullfile(dd, 'figures', 'within_family'), kind, alpha, families);
+    end
+end
+if figures && within && kept + moved > 0
+    fprintf(['Figures: %d of the tests significant after the adjustment over families kept, %d moved to ' ...
+        'figures/within_family (significant within their family only: exploratory)\n'], kept, moved);
+elseif figures && kept + removed > 0
     fprintf(['Figures: %d of the tests significant after the adjustment over families kept, %d removed ' ...
         '(family-wise p <= %.2f only)\n'], kept, removed, alpha);
 end

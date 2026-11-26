@@ -884,6 +884,46 @@ left = dir(fullfile(out, 'figures', 'prune_*.png'));
 verifyEqual(tc, {left.name}, {family_figure_name(G, i)});
 end
 
+function test_figures_significant_within_their_family_are_moved(tc)
+% S.figures_within_family: the figures of the tests significant within
+% their family only (p_maxT_family <= alpha, not significant after the
+% adjustment over families) are moved to figures/within_family with the
+% same name, those of the significant tests stay; within_family_note
+% writes the folder's README.txt (the rule, F and alpha x F); the family
+% run again removes its figures there first, and a folder left without
+% figures loses its README.txt and is removed
+[S, F] = simulated_study(tc, 20, 7);
+S.figures = true;
+out = fullfile(tc.TestData.tmp, 'out_within');
+[G, C] = permu_ttest_permu_corr_BNS(S, F, 'fam', out);
+iG = find(G.p_maxT_family <= S.alpha);  iC = find(C.p_maxT_family <= S.alpha);
+verifyGreaterThan(tc, numel(iG), 1);  verifyGreaterThan(tc, numel(iC), 0);
+G.significant = false(height(G), 1);  G.significant(iG(1)) = true;
+C.significant = false(height(C), 1);
+[k, r, m] = prune_family_figures(G, out, S.alpha, true);
+verifyEqual(tc, [k, r, m], [1, 0, numel(iG) - 1]);
+[k, r, m] = prune_family_figures(C, out, S.alpha, true);
+verifyEqual(tc, [k, r, m], [0, 0, numel(iC)]);
+left = dir(fullfile(out, 'figures', 'fam_*.png'));
+verifyEqual(tc, {left.name}, {family_figure_name(G, iG(1))});
+wf = fullfile(out, 'figures', 'within_family');
+moved = dir(fullfile(wf, 'fam_*.png'));
+expected = [arrayfun(@(r) family_figure_name(G, r), iG(2:end)', 'UniformOutput', false), ...
+    arrayfun(@(r) family_figure_name(C, r), iC', 'UniformOutput', false)];
+verifyEqual(tc, sort({moved.name}), sort(expected));
+fams = table(66, 'VariableNames', {'F'});
+within_family_note(wf, 'statistics', S.alpha, fams);
+txt = regexprep(fileread(fullfile(wf, 'README.txt')), '\s+', ' ');
+verifySubstring(tc, txt, 'p_maxT_family) is at most 0.05');
+verifySubstring(tc, txt, 'F = 66 families');
+verifySubstring(tc, txt, 'alpha x F = 3.3');
+verifySubstring(tc, txt, 'exploratory');
+permu_ttest_permu_corr_BNS(S, F, 'fam', out);      % the family again: none left from the earlier run
+verifyEmpty(tc, dir(fullfile(wf, 'fam_*.png')));
+within_family_note(wf, '', S.alpha, fams);         % no figure: the README.txt and the folder removed
+verifyFalse(tc, isfolder(wf));
+end
+
 function test_sample_sizes_use_the_covariates_each_comparison_can_use(tc)
 % a dose missing for every control: the test leaves it out, the check
 % counted it (15 and 0, NOT TESTABLE, where the test ran 15 against 15);

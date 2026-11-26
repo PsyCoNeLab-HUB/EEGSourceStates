@@ -332,7 +332,9 @@ row per recording, with:
    periodic result of such a band with a later fit start (a warning,
    `docs/psd.md`, "Reading the measures").
 2. `Statistical analysis/summary.csv` and `clusters.csv`.
-3. The scalp and cortex maps in `figures/`.
+3. The scalp and cortex maps in `figures/` (and in
+   `figures/within_family/`, what is significant within its family only:
+   exploratory, see below).
    Absolute regional power and the 1/f offset share one scale only when
    every recording has the same inverse operator (one head, the same
    channels, eLORETA or wMNE): otherwise a warning (`psd:absolute_scale`),
@@ -397,6 +399,12 @@ reading any state result:
    - `p_bb` = `p_maxT_family` × families / families selected
      (Benjamini–Bogomolov), and `significant` = 1 when `p_bb` ≤ `S.alpha`;
    - `q_fdr`, the FDR q within the family, describes; it decides nothing.
+   The figures in `figures/` are those of the significant tests. With
+   `S.figures_within_family` (the default), those of the tests significant
+   within their family only (`p_maxT_family` ≤ `S.alpha`, `significant` 0)
+   are in `figures/within_family/`, with a `README.txt`: when no family
+   has an effect, about `S.alpha` × families reach that by chance, so read
+   them as leads, not results.
    Read the effect size `g` and its CI (bias-corrected and accelerated
    bootstrap) with every p, and each group's
    mean and SD (`mean_A`, `sd_A`, `mean_B`, `sd_B`). With covariates,
@@ -457,6 +465,7 @@ defaults, are in `docs/settings.md`.
 | `S.n_perm`, `S.alpha`, `S.seed` | 10000, 0.05, 20261015 | permutations, level, seed of every random step |
 | `S.static_measures`, `S.static_matrices`, `S.static_families` | the state measure; `full`; `global` | static connectivity: measures, matrices (`'full'`: each measure over the whole recording; `'window_mean'`: the mean of each measure's windows, also in a static-only run, biased upwards for phase measures and following band power (stage 4 warns once per run); both: `{'full', 'window_mean'}`; `docs/static_mode.md`) and feature families (also `networks`, `regions`, `power`) |
 | `S.psd` | on, sensor and source, 8 bands; `S.psd.n_perm` = `S.n_perm`; `region_spectra` `'signal'`; `vertex_maps` true; `min_r2` `[]` (every fit used) | the power spectra (`docs/psd.md`); its statistics have many families and may need more permutations (the log says how many); a region's spectrum from its signal or from the mean of its sources' PSDs; maps of every source's power (descriptive); `min_r2` leaves out the fit measures of poor specparam fits |
+| `S.figures`, `S.figures_within_family` | on, on | figures of the significant results (statistics, PSD, states); those significant within their family only (exploratory) in `figures/within_family/`, with a `README.txt`, or (`false`) removed |
 | `S.run_name`, `S.analysis_name`, `S.replace_outputs` | none, none, `false` | name of the run folder of stages 3 and 4 and of the PSD folder; a variant of the statistics next to the existing ones (`Analysis_<name>`); outputs made with other settings are kept and the run stops, unless `S.replace_outputs = true` (one `S.results` folder per configuration of stage 1) |
 | `S.parallel`, `S.max_workers` | on, 8 | parallel computing (at most the computer's workers) |
 

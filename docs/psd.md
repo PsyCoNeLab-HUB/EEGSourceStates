@@ -261,6 +261,20 @@ alpha power for alpha power leaves nothing to interpret).
   measure's own and same-quantity ones and any left out as unusable), on
   the set's subjects, so the partial r drawn is the one tested.
 
+With `S.figures_within_family` (the default), `figures/within_family/`
+holds what is significant within its family only, under the same file
+names, with a `README.txt` that gives the rule: a map is drawn again there,
+its filled dots on the channels or regions with `p_maxT_family` ≤ alpha
+and its open circles on the clusters whose `cluster_p` times the maps of
+their family (1 for a comparison, the scales of a correlation set) is
+≤ alpha, when it has such channels, regions or clusters beyond its
+significant ones (a correlation map also when nothing in it is
+significant); and each cluster significant within its family only gets its
+`cluster_<level>_<n>.png` there. These are `p_bb` and `cluster_p_bb`
+without the F / R of the selection of families. When no family has an
+effect, about alpha × F of the F families reach it by chance, so these
+figures are exploratory: a lead to test in new data. `S.figures_within_family = false` draws none.
+
 **5. A region's signal against its sources' power** (`psd_region_check.m`,
 always with the regions). A region's signal is the sign-flipped mean of
 its sources (stage 1's scout function `'mean'`): sources whose activity is
@@ -358,7 +372,7 @@ with a message, and steps 1 to 5 are unchanged.
 | `region_power_check.csv` | per inverse, region and band: the region signal's band power over the mean of its sources' (median, quartiles), their correlations, g with each (step 5) |
 | `region_point_spread.csv` | per inverse and region: the share of the region's signal from its own sources, the rank of its own signal for a source at its centre and for the whole region, what is left of the whole region's activity after cancellation (step 5; descriptive) |
 | `vertex_values_<inverse>.mat` | every source's absolute and relative band power per recording, group means, g and r (step 6) |
-| `figures/` | the figures above (`.png`; the cortex maps also as rotatable `.fig`) |
+| `figures/` | the figures above (`.png`; the cortex maps also as rotatable `.fig`); `figures/within_family/`: what is significant within its family only, exploratory, with its `README.txt` (step 4, `S.figures_within_family`) |
 
 `<level>` is `sensor` or `source_<inverse>` (e.g. `source_eloreta`;
 `source_<inverse>_vertexmean` with `S.psd.region_spectra = 'vertex_mean'`).

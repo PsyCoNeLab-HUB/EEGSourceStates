@@ -144,7 +144,9 @@ end
 fig_dir = fullfile(out_dir, 'figures');
 if S.figures
     if ~isfolder(fig_dir), mkdir(fig_dir); end
-    for f = dir(fullfile(fig_dir, [family '_*.png']))', delete(fullfile(f.folder, f.name)); end   % none left from an earlier run
+    for f = [dir(fullfile(fig_dir, [family '_*.png'])); dir(fullfile(fig_dir, 'within_family', [family '_*.png']))]'
+        delete(fullfile(f.folder, f.name));        % none left from an earlier run (within_family:
+    end                                            % S.figures_within_family, prune_family_figures)
 end
 
 %% Group comparisons

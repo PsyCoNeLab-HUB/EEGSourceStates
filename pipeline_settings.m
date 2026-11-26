@@ -299,6 +299,11 @@ S.network_tests = struct('n_perm', 10000, 'n_boot', 1000, 'min_windows', 10);   
 S.figures       = true;         % box and scatter plots of the significant results (drawn for
                                 % p_maxT_family <= alpha, kept when significant over the families); the state
                                 % figures (plot_state_networks: connectograms and brain views)
+S.figures_within_family = true; % with S.figures: the figures of results significant within their family
+                                % only (p_maxT_family <= alpha, not significant over the families) moved to
+                                % figures/within_family, with a README.txt (exploratory: about alpha x F
+                                % families reach it by chance), in the statistics and the PSD analysis;
+                                % false: removed
 S.state_free    = true;         % stage 4 family 'state_free': the window-to-window variation of
                                 % connectivity without states (mean, SD, CV and autocorrelation of each
                                 % window's mean connectivity, graph-measure variability, gradient scores of
