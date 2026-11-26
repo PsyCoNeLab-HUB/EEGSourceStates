@@ -762,7 +762,8 @@ end
 function test_outputs_of_equivalent_earlier_code_are_accepted(tc)
 % settings_key accepts the key of other stage 1 code when equivalent_code.txt
 % lists it for the current code, and only then (a copy of the stage 1 code);
-% each code's keys come with the key the same settings had before 1.4.0
+% each code's keys come with the key that held the other inverse methods'
+% parameters (earlier code) and the key the same settings had before 1.4.0
 S = tc.TestData.S;
 root = fullfile(tc.TestData.tmp, 'root');
 d = dir(fullfile(S.root, '1- EEG source connectivity', '**', '*.m'));
@@ -774,7 +775,7 @@ end
 for f = {'band_edges.m', 'file_tag.m', 'subject_ids.m'}, copyfile(fullfile(S.root, f{1}), root); end
 S.root = root;
 [old_key, ~, old_accepted] = settings_key(S, '', S.inv{1}, S.bands(1).name);
-verifyEqual(tc, numel(old_accepted), 2);                            % this code: its key, the key before 1.4.0
+verifyEqual(tc, numel(old_accepted), 3);                            % this code: its key, with the other methods' parameters, before 1.4.0
 verifyEqual(tc, old_accepted{1}, old_key);
 [~, old_code] = code_fingerprint(S, 'stage1');
 fid = fopen(fullfile(root, '1- EEG source connectivity', 'run_pipeline.m'), 'a');
@@ -782,7 +783,7 @@ fprintf(fid, '\n%% a change of the stage 1 code\n');
 fclose(fid);
 [key, ~, accepted] = settings_key(S, '', S.inv{1}, S.bands(1).name);
 verifyNotEqual(tc, key, old_key);
-verifyEqual(tc, numel(accepted), 2);
+verifyEqual(tc, numel(accepted), 3);
 verifyEqual(tc, accepted{1}, key);
 verifyEmpty(tc, intersect(accepted, old_accepted));                 % not listed: stale
 [~, code] = code_fingerprint(S, 'stage1');
@@ -791,8 +792,8 @@ writelines(["% comment " + code + " " + old_code, code + " " + old_code + " a no
     fullfile(root, '1- EEG source connectivity', 'equivalent_code.txt'));
 [key2, ~, accepted] = settings_key(S, '', S.inv{1}, S.bands(1).name);
 verifyEqual(tc, key2, key);                                         % the key of new outputs is unchanged
-verifyEqual(tc, accepted(1:2), {key, old_key});                     % each code's key, then the keys before 1.4.0
-verifyEqual(tc, numel(accepted), 4);
+verifyEqual(tc, accepted(1:2), {key, old_key});                     % each code's key, then the earlier keys of each
+verifyEqual(tc, numel(accepted), 6);
 verifyTrue(tc, all(ismember(old_accepted, accepted)));
 S.bands(2).name = 'theta';  S.bands(2).fmin = 4;  S.bands(2).fmax = 8;   % a second band
 [~, ~, other] = settings_key(S, '', S.inv{1}, 'theta');
@@ -868,20 +869,36 @@ verifyTrue(tc, isfile(scouts));
 evalc('qc = run_pipeline(tc.TestData.name, tc.TestData.data, conn, S);');
 verifyEqual(tc, qc.status, "skipped (up to date)");
 % region time series of earlier code with the same outputs (an accepted
-% key), kept by a recording computed again without S.save_scouts: given
-% the current key, that of the outputs made now, so check_scouts reads
+% key), kept by a recording computed again without S.save_scouts: not
+% written to (the file keeps its key, the record of the code that made
+% it), and the outputs made now record that key, so check_scouts reads
 % them with these outputs
 [~, ~, acc] = settings_key(S, '', S.inv{1}, '', 'scouts');
 verifyGreaterThan(tc, numel(acc), 1);
 scouts_key = acc{end};  save(scouts, 'scouts_key', '-append');      % as earlier code saved them
+before = file_bytes(scouts);
 out = fullfile(conn, 'cmats', rec, ['static_cmats_' S.inv{1} '_' S.montages{1} '_Desikan_Killiany_68_alpha.mat']);
 delete(out);
 S.save_scouts = false;
 evalc('qc = run_pipeline(tc.TestData.name, tc.TestData.data, conn, S);');
 verifyEqual(tc, qc.status, "ok", qc.message);
 verifyTrue(tc, isfile(scouts));
+verifyEqual(tc, file_bytes(scouts), before);                       % the file is not written to
 w = load(scouts, 'scouts_key');
-verifyEqual(tc, w.scouts_key, acc{1});
+verifyEqual(tc, w.scouts_key, acc{end});
+M = load(out, 'info');
+verifyEqual(tc, M.info.scouts_key, acc{end});
+verifyNotEmpty(tc, check_scouts(scouts, M.info, {'src_data'}).src_data);
+% a file of an earlier version (no key) with the same signals: kept, not
+% written to; the outputs record the current key and check_scouts reads
+% the file by its channels, regions and sampling rate
+s = load(scouts);  s = rmfield(s, {'scouts_key', 'input_key'});
+save(scouts, '-struct', 's');
+before = file_bytes(scouts);
+delete(out);
+evalc('qc = run_pipeline(tc.TestData.name, tc.TestData.data, conn, S);');
+verifyEqual(tc, qc.status, "ok", qc.message);
+verifyEqual(tc, file_bytes(scouts), before);
 M = load(out, 'info');
 verifyEqual(tc, M.info.scouts_key, acc{1});
 verifyNotEmpty(tc, check_scouts(scouts, M.info, {'src_data'}).src_data);
@@ -1168,4 +1185,9 @@ fid = fopen(file, 'r+');
 fseek(fid, 256 + nch * 96, 'bof');                 % PhysDim: 8 characters per channel
 fwrite(fid, repmat(sprintf('%-8s', unit), 1, nch), 'char');
 fclose(fid);
+end
+
+function b = file_bytes(f)
+% the bytes of a file (to check that it was not written to)
+fid = fopen(f, 'r');  b = fread(fid, Inf, '*uint8');  fclose(fid);
 end

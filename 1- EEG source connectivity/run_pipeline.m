@@ -66,7 +66,9 @@ function qc = run_pipeline(sub, data_path, path_to_save, S)
 %   input key; their outputs keep that key (info.scouts_key), so that the
 %   steps that read them check they belong together (check_scouts). A
 %   recording recomputed without S.save_scouts removes the region time
-%   series of an earlier run that are not the ones computed now.
+%   series of an earlier run that are not the ones computed now; those it
+%   keeps (made by equivalent code) are not written to, and its outputs
+%   record their key.
 %   An error is reported in qc (status "failed", message) and printed, so
 %   one bad recording does not stop the others; S.stop_on_error = true
 %   rethrows it instead.
@@ -315,14 +317,16 @@ for m = 1:numel(S.montages)
             % recording's input key (consumers check them: check_scouts);
             % without S.save_scouts, region time series of an earlier run
             % that are not these are removed, so that none is left that
-            % does not match the outputs made now
+            % does not match the outputs made now; those kept are not
+            % written to, and the outputs made now record their key
+            made_key = scouts_keys{iv}{1};
             if S.save_scouts
                 segments = eeg.segments; onset_s = eeg.onset_s; channels = labels; %#ok<NASGU>
-                scouts_key = scouts_keys{iv}{1}; %#ok<NASGU>
+                scouts_key = made_key; %#ok<NASGU>
                 save(scouts{iv}, 'src_data', 'scout_filters', 'srate', 'roi_labels', 'channels', 'segments', ...
                     'onset_s', 'scouts_key', 'input_key');
             elseif isfile(scouts{iv})
-                stale_scouts(scouts{iv}, scouts_keys{iv}, input_key, src_data, eeg.segments, sub_name);
+                made_key = stale_scouts(scouts{iv}, scouts_keys{iv}, input_key, src_data, eeg.segments, sub_name);
             end
 
             %% connectivity in every band
@@ -442,7 +446,8 @@ for m = 1:numel(S.montages)
                 info.settings_key = key(S.inv{iv}, S.bands(b).name);   % stage 1 settings of this output
                 info.settings = settings_of(S.inv{iv}, S.bands(b).name); % ... and the settings themselves
                 info.input_key = input_key;               % the recording's files
-                info.scouts_key = scouts_keys{iv}{1};     % the settings of its region time series
+                info.scouts_key = made_key;               % the settings of its region time series (the key
+                                                          % of those kept from an earlier run: equivalent)
                 info.filter_transition_hz = tran;
                 for k = 1:numel(info.windows)             % window centres in seconds of the recording
                     info.windows{k}.centre_s = sample_to_time(info.windows{k}.centre_sample, seg, onset, srate);
@@ -632,27 +637,28 @@ w = load(file, 'scouts_key', 'input_key');
 tf = any(strcmp(w.scouts_key, keys)) && isfield(w, 'input_key') && strcmp(w.input_key, input_key);
 end
 
-function stale_scouts(file, keys, input_key, src_data, segments, sub_name)
+function made_key = stale_scouts(file, keys, input_key, src_data, segments, sub_name)
 % a run without S.save_scouts recomputes this recording: the region time
 % series that an earlier run saved are kept when they are those computed
-% now (their key, or, for a file without one, the same signals: the key
-% is then added), else removed with a note
+% now (their key, or, for a file without one, the same signals), else
+% removed with a note. A kept file is not written to (it keeps the record
+% of the code that made it, and a large file is not rewritten in place):
+% made_key is the key that the outputs made now record, the file's own
+% (made by equivalent code or with an equivalent key: check_scouts compares
+% the two), or the current key (a file without one, which check_scouts
+% checks by its channels, regions and sampling rate, or a file removed)
+made_key = keys{1};
 v = who('-file', file);
 if ismember('scouts_key', v)
     if scouts_up_to_date(file, keys, input_key)
         w = load(file, 'scouts_key');
-        if ~strcmp(w.scouts_key, keys{1})               % made by equivalent code or with an equivalent
-            scouts_key = keys{1}; %#ok<NASGU>          % key: the current key, that of the outputs made
-            save(file, 'scouts_key', '-append');       % now (check_scouts compares them)
-        end
+        made_key = w.scouts_key;
         return
     end
 else
     w = load(file, 'src_data', 'segments');
     if isequal(size(w.src_data), size(src_data)) && isequal(w.segments, segments) && ...
             max(abs(double(w.src_data(:)) - double(src_data(:)))) <= 1e-9 * max(abs(double(src_data(:))))
-        scouts_key = keys{1}; %#ok<NASGU>
-        save(file, 'scouts_key', 'input_key', '-append');
         return
     end
 end
