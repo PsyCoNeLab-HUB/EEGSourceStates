@@ -24,7 +24,7 @@ authors:
     orcid: "https://orcid.org/0000-0002-5395-775X"
     affiliation: "Laboratory of Psychophysiology and Cognitive Neuroscience, Department of Systems Medicine, University of Rome Tor Vergata, Rome, Italy"
 version: "1.4.0"
-date-released: "2026-11-17"
+date-released: "2026-11-27"
 # the project's own files: GPL-3.0-or-later (LICENSE.md); with the files taken from Brainstorm
 # (GPL-3.0), the whole is distributed under GPL-3.0 (README, Licence)
 license: GPL-3.0-only
