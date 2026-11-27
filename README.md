@@ -63,6 +63,12 @@ its own: the same code, with a template set up for static analyses.
   - On Windows, FieldTrip's compiled (MEX) files need Microsoft's Visual
     C++ 2010 Redistributable (x64); `setup_toolboxes` stops with this
     remedy when it is missing.
+  - On Windows a path holds at most 259 characters. Stage 3's files lie
+    up to about 180 characters below `S.results` (the run's folder alone
+    is about 80, `S.run_name` replaces it), stage 4's up to about 260
+    (figures named after long comparisons, correlation sets and features):
+    keep `S.results` short (for example `C:\eeg`). Stage 3 stops before
+    its clustering when one of its files would not fit.
   - Tested on macOS (Apple silicon) with R2026a; the GitHub workflow
     (`.github/workflows/tests.yml`) runs the tests on R2024b, the oldest
     release supported, and the latest, and once without the Parallel
@@ -804,7 +810,7 @@ Cite EEGSourceStates as given in `CITATION.cff` (on GitHub: "Cite this
 repository"):
 
 > Aubonnet R (2026). *EEGSourceStates: EEG source connectivity and brain network
-> states.* Version 1.4.0, MATLAB software.
+> states.* Version 1.4.1, MATLAB software.
 > <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
 
 Please also cite:

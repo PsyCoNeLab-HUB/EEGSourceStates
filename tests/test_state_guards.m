@@ -197,7 +197,7 @@ verifyWarning(tc, @() quiet(@() compute_modkmeans_states_meta_crit(S)), 'stage3:
 w = load(cache);
 verifyTrue(tc, isfield(w, 'Res') && isfield(w, 'key'));
 verifyNumElements(tc, w.Res.A_all, numel(S.NCs));         % the maps of every number of states
-verifyEmpty(tc, dir(fullfile(res, '*.partial.mat')));
+verifyEmpty(tc, dir(fullfile(res, '*.tmp')));
 verifyTrue(tc, isfile(fullfile(res, ['CAT_IC_dyn_' tag '.mat'])));
 end
 

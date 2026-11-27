@@ -172,13 +172,14 @@ function test_peak_width_floor_of_two_bins(tc)
 % segments) an alpha peak of SD 0.3 Hz on a 1/f spectrum is fitted with an
 % SD of at least 0.5 Hz, not near 0.3 Hz as Brainstorm's own lower limit
 % (0.5 Hz wide, SD 0.25) allows. The constrained fit (fmincon) keeps the
-% peak, at least that wide; the unconstrained one (fminsearch) drops a peak
-% fitted beyond the limits
+% peak, at least that wide; the unconstrained one (fminsearch, without the
+% Optimization Toolbox) drops a peak fitted beyond the limits, so it may
+% keep no peak at all
 f = 1:0.5:45;
 P = 10 .^ (2 - 1.5 * log10(f) + 0.6 * exp(-(f - 10) .^ 2 / (2 * 0.3 ^ 2)));
 fit = psd_specparam(f, P, [2 40]);
 pk = fit.peaks{1};
-verifyGreaterThanOrEqual(tc, pk(:, 3), 0.5 - 1e-6);
+verifyTrue(tc, all(pk(:, 3) >= 0.5 - 1e-6), sprintf('%s: peaks %s', fit.optimisation, mat2str(pk, 3)));
 if strcmp(fit.optimisation, 'fmincon')
     verifySize(tc, pk(abs(pk(:, 1) - 10) < 0.5, :), [1 3]);   % the alpha peak, kept
 end

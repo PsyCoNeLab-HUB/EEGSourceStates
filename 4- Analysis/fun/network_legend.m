@@ -15,7 +15,11 @@ function ax = network_legend(fig, nets, edges, nodes, note)
 %   An edge item or the note wider than the figure is broken into lines.
 %   Returns the legend's axes (pixels; drawn with the figure's other
 %   content moved up, so nothing overlaps). Call it once the figure's other
-%   content is drawn, before exporting it.
+%   content is drawn, before exporting it. Where the screen keeps the
+%   figure from growing by the legend's height (Windows keeps a figure
+%   within the screen), the content is made smaller to fit above it. Where
+%   MATLAB measures no text (Linux without a display), the widths are
+%   estimated from the characters and the font size.
 if nargin < 3, edges = {}; end
 if nargin < 4, nodes = []; end
 if nargin < 5, note = ''; end
@@ -37,7 +41,7 @@ tN = gobjects(numel(nets), 1);
 wN = zeros(numel(nets), 1);
 for i = 1:numel(nets)
     tN(i) = text(ax, 0, 0, lab(i), 'FontSize', 8, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
-    wN(i) = 14 + tN(i).Extent(3) + 18;
+    wN(i) = 14 + width_of(tN(i)) + 18;
 end
 [rN, xN] = wrap(wN, avail);
 % edges: a line and its meaning; then the dots' size
@@ -48,13 +52,13 @@ lE = ones(nE + (nE > 0), 1);                          % lines of each item
 for i = 1:nE
     tE(i) = text(ax, 0, 0, edges{i, 2}, 'FontSize', 7.5, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
     lE(i) = fit_lines(tE(i), avail - 46);
-    wE(i) = 28 + tE(i).Extent(3) + 18;
+    wE(i) = 28 + width_of(tE(i)) + 18;
 end
 if nE > 0
     tE(end) = text(ax, 0, 0, ['dot size: summed absolute weight of the region''s drawn edges, relative ' ...
         'within each panel'], 'FontSize', 7.5, 'Interpreter', 'none', 'VerticalAlignment', 'middle');
     lE(end) = fit_lines(tE(end), avail - 48);
-    wE(end) = 30 + tE(end).Extent(3) + 18;
+    wE(end) = 30 + width_of(tE(end)) + 18;
 end
 [rE, xE] = wrap(wE, avail);
 hRowE = arrayfun(@(r) max(lE(rE == r)), 1:max([rE; 0]))';   % each row of the edge key: its tallest item
@@ -65,7 +69,7 @@ wR = 0;
 for i = 1:size(K, 1)
     tR(i) = text(ax, 0, 0, K(i, 1) + "  " + K(i, 2), 'FontSize', 6.5, 'Interpreter', 'none', ...
         'VerticalAlignment', 'middle');
-    wR = max(wR, tR(i).Extent(3));
+    wR = max(wR, width_of(tR(i)));
 end
 nc = max(1, floor(avail / (wR + 14)));
 nr = ceil(size(K, 1) / nc);
@@ -81,24 +85,30 @@ hN = 18;  hE = 17;  hR = 11;  hT = 14;  gap = 6;
 H = gap + max([rN; 0]) * hN + (nE > 0) * (gap + sum(hRowE) * hE) + (nr > 0) * (gap + nr * hR) ...
     + (lT > 0) * (gap + lT * hT) + gap;
 % the figure grows by H at the bottom; its content keeps its size and moves
-% up (in normalized units, which do not depend on when the figure's new
-% size takes effect)
+% up above the legend. Where the screen keeps the figure smaller than
+% asked (Windows keeps a figure within the screen's work area), the content
+% is made smaller to fit in the height above the legend
 h0 = fig.Position(4);
-h1 = h0 + H;
 units = cell(numel(kids), 1);
+prop = cell(numel(kids), 1);
+pos = cell(numel(kids), 1);
 for k = 1:numel(kids)
     if ~isprop(kids(k), 'Units'), continue; end
     units{k} = kids(k).Units;
     kids(k).Units = 'normalized';
-    p = 'Position';
-    if isprop(kids(k), 'OuterPosition'), p = 'OuterPosition'; end
-    q = kids(k).(p);
-    kids(k).(p) = [q(1), (q(2) * h0 + H) / h1, q(3), q(4) * h0 / h1];
+    prop{k} = 'Position';
+    if isprop(kids(k), 'OuterPosition'), prop{k} = 'OuterPosition'; end
+    pos{k} = kids(k).(prop{k});                       % fractions of the height h0
 end
-fig.Position(4) = h1;
+fig.Position(4) = h0 + H;
 drawnow;
+h1 = fig.Position(4);                                 % h0 + H, or less where the screen caps it
+hC = max(h1 - H, 1);                                  % the content's height, above the legend
 for k = 1:numel(kids)
-    if ~isempty(units{k}), kids(k).Units = units{k}; end
+    if isempty(units{k}), continue; end
+    q = pos{k};
+    kids(k).(prop{k}) = [q(1), (q(2) * hC + H) / h1, q(3), q(4) * hC / h1];
+    kids(k).Units = units{k};
 end
 ax.Position = [0 0 W H];
 ax.YLim = [0 H];
@@ -143,13 +153,13 @@ function n = fit_lines(t, maxw)
 % the text of t broken at spaces into lines no wider than maxw pixels (a
 % word longer than that keeps its own line); the number of lines
 n = 1;
-if t.Extent(3) <= maxw, return; end
+if width_of(t) <= maxw, return; end
 words = split(strtrim(string(t.String)));
 lines = strings(0, 1);
 cur = words(1);
 for k = 2:numel(words)
     t.String = cur + " " + words(k);
-    if t.Extent(3) > maxw
+    if width_of(t) > maxw
         lines(end + 1, 1) = cur; %#ok<AGROW>
         cur = words(k);
     else
@@ -159,6 +169,17 @@ end
 lines(end + 1, 1) = cur;
 t.String = cellstr(lines);
 n = numel(lines);
+end
+
+function w = width_of(t)
+% the width of text t in pixels (the legend's axes are in pixels): its
+% Extent, or, where MATLAB measures no text (Linux without a display: an
+% Extent of about 0), an estimate from its longest line, 0.55 x the font
+% size per character (measured on words of the legend: 0.38-0.52; "W" 0.95)
+n = max([strlength(string(t.String)); 0]);
+e = 0.55 * n * t.FontSize * get(groot, 'ScreenPixelsPerInch') / 72;
+w = t.Extent(3);
+if w < 0.1 * e, w = e; end
 end
 
 function [row, x] = wrap(w, avail)
