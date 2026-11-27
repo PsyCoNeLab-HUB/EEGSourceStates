@@ -12,8 +12,8 @@
   (`.github/workflows/tests.yml`). Releases before R2024b are not tested.
 - These toolboxes, in a folder `Toolboxes` next to this one (or anywhere
   on the MATLAB path, or set `S.toolbox_paths.<name>` to the toolbox's
-  root folder, e.g. `S.toolbox_paths.brainstorm = '/apps/brainstorm3'`). They are not
-  redistributed here; versions tested in brackets:
+  root folder, e.g. `S.toolbox_paths.brainstorm = '/apps/brainstorm3'`). Versions
+  tested in brackets:
 
 | Toolbox | Used for | Where |
 |---|---|---|

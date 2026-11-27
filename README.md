@@ -86,26 +86,26 @@ its own: the same code, with a template set up for static analyses.
     recordings of 300 s at 1000 Hz in alpha), in the surrogate test,
     which holds about 14 GB of windows and 10.5 GB of region signals;
     9.4 GB without the test (`S.null_test.n_surrogates = 0`).
-- Free toolboxes, not redistributed here (tested versions and details are
-  in `docs/toolboxes.md`):
+- Toolboxes (tested versions and details in `docs/toolboxes.md`):
 
 | Toolbox | Used for | Needed for |
 |---|---|---|
-| FieldTrip (commit 0beabe6, April 2023) | reading the files, eLORETA, LCMV | every run |
-| Brainstorm 3 (3.250107) | band-pass filters, region values | every run |
-| restingIAF (commit b25db38) | individual alpha frequency | the spectral profile (on by default), bands anchored on the IAF |
-| modkmeans and calc_fitmeas (Microstate EEGlab toolbox) | modified k-means, fit measures | stage 3 |
-| CVIK (commit 22382ec) | cluster validity indices | stage 3 |
-| Brain Connectivity Toolbox (2019-03-03) | graph metrics | stage 3 |
-| *included:* NBS 1.2 (`4- Analysis/fun/NBS`, unchanged) | network-based statistic | stage 4 |
+| [FieldTrip](https://www.fieldtriptoolbox.org) (commit 0beabe6, April 2023) | reading the files, eLORETA, LCMV | every run |
+| [Brainstorm 3](https://neuroimage.usc.edu/brainstorm) (3.250107) | band-pass filters, region values | every run |
+| [restingIAF](https://github.com/corcorana/restingIAF) (commit b25db38) | individual alpha frequency | the spectral profile (on by default), bands anchored on the IAF |
+| modkmeans and calc_fitmeas ([Microstate EEGlab toolbox](https://github.com/atpoulsen/Microstate-EEGlab-toolbox)) | modified k-means, fit measures | stage 3 |
+| [CVIK](https://github.com/adanjoga/cvik-toolbox) (commit 22382ec) | cluster validity indices | stage 3 |
+| [Brain Connectivity Toolbox](https://sites.google.com/site/bctnet/) (2019-03-03) | graph metrics | stage 3 |
+| *included:* [NBS](https://www.nitrc.org/projects/nbs) 1.2 (`4- Analysis/fun/NBS`, unchanged) | network-based statistic | stage 4 |
 
-- Only for a cap with non-standard labels: OpenMEEG. Install it either as
+- Only for a cap with non-standard labels: [OpenMEEG](https://openmeeg.github.io). Install it either as
   command-line programs, or as the Python package (`pip install openmeeg
   scipy numpy`, then set `S.openmeeg_python` to that Python).
 - Only for another head model: OpenMEEG, Brainstorm's whole folder and,
-  for T1 MRIs, SPM12 (Wellcome Centre for Human Neuroimaging,
-  <https://www.fil.ion.ucl.ac.uk/spm/>) and CAT12 (Gaser et al. 2024);
-  segmentations made by FreeSurfer (Fischl 2012) can be imported (see
+  for T1 MRIs, [SPM12](https://www.fil.ion.ucl.ac.uk/spm/) and
+  [CAT12](https://neuro-jena.github.io/cat/) (Gaser et al. 2024);
+  segmentations made by [FreeSurfer](https://surfer.nmr.mgh.harvard.edu/)
+  (Fischl 2012) can be imported (see
   `docs/anatomy.md`).
 
 ## 2. Installation
