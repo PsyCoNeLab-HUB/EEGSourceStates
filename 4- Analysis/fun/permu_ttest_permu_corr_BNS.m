@@ -9,7 +9,14 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %           or regions as states, the PSD analysis) and opts.cluster_alpha
 %           also tests clusters of neighbouring states (cluster_perm_test,
 %           on the permutations of each test): G and C get the columns
-%           cluster, cluster_sign, cluster_size, cluster_mass, cluster_p
+%           cluster, cluster_sign, cluster_size, cluster_mass, cluster_p;
+%           opts.cluster_units (logical, one per state of the adjacency):
+%           only these enter clusters, the others get cluster 0 (the PSD's
+%           channels missing from some recordings, S.psd.channel_share);
+%           opts.ids: the order of the recordings (the rows the
+%           permutations draw from); by default their order in F, which a
+%           recording without a value for the first state changes (the
+%           tests stay valid, their random draws are others)
 %   F       long table (id, feature, state, value) built by one of the five
 %           analysis functions (permu_ttest_permu_corr_*_multcomp_BNS,
 %           static_*_stats_permu); state 0 = a feature without states.
@@ -164,6 +171,10 @@ features_file = fullfile(out_dir, ['features_' char(family) '.csv']);   % none l
 if isfile(features_file), delete(features_file); end
 T = read_subject_table(S);
 ids = unique(string(F.id), 'stable');
+if isfield(opts, 'ids') && ~isempty(opts.ids)   % the caller's order, whatever values are missing
+    o_ids = string(opts.ids(:));
+    ids = [o_ids(ismember(o_ids, ids)); ids(~ismember(ids, o_ids))];
+end
 [ok, row] = ismember(ids, T.(S.id_column));
 if ~all(ok)
     error('permu:join', 'Subjects with EEG features but no row in the subject table: %s', strjoin(ids(~ok), ', '));
@@ -523,7 +534,12 @@ function Cl = cluster_columns(D, F, f, opts)
 % adjacency of its states (the state numbers index opts.adjacency)
 st = unique(F.state(F.feature == f));
 st = st(1:min(numel(D.t_obs), end));
-Cl = cluster_perm_test(D.t_obs, D.T, D.df, opts.adjacency(st, st), opts.cluster_alpha);
+t = D.t_obs;  T = D.T;
+if isfield(opts, 'cluster_units') && ~isempty(opts.cluster_units)   % the others: not tested (NaN)
+    out = ~opts.cluster_units(st);
+    t(out) = NaN;  T(:, out) = NaN;
+end
+Cl = cluster_perm_test(t, T, D.df, opts.adjacency(st, st), opts.cluster_alpha);
 end
 
 function P = figure_groups(S, T)

@@ -231,7 +231,8 @@ if ~isempty(P)                                  % a measure that is a covariate:
             zeros(height(P) * numel(tested), 1), reshape(P{:, tested}, [], 1), ...
             'VariableNames', {'id', 'feature', 'state', 'value'});
         F = in_groups(S, F(~isnan(F.value), :), 'spectral profile');
-        [G, C] = permu_ttest_permu_corr_BNS(S, F, 'spectral', fullfile(out, 'spectral_profile'));
+        [G, C] = permu_ttest_permu_corr_BNS(S, F, 'spectral', fullfile(out, 'spectral_profile'), ...
+            struct('ids', string(P.ID)));       % the recordings' order, whatever measure is missing
         done(end + 1) = struct('tag', "spectral", 'dir', fullfile(out, 'spectral_profile'), 'G', G, 'C', C);
         nG = 0; nC = 0;
         if height(G), nG = nnz(G.q_fdr < S.alpha); end

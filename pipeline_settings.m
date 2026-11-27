@@ -414,6 +414,9 @@ S.psd = struct( ...
     'min_r2', [], ...               % [] = every specparam fit used; e.g. 0.8: the exponent, offset, periodic power
     ...                             % and alpha frequency of a channel or region whose fit has a lower R^2 are
     ...                             % left out (NaN; recordings.csv: fit_excluded_<level>)
+    'channel_share', 1, ...         % channels: those of every recording (1); e.g. 0.9: also those of at least 90%
+    ...                             % of the recordings, NaN in the others (their tests use the recordings that
+    ...                             % have them; the cluster test keeps to the channels of every recording)
     'cluster', struct('run', true, 'alpha', 0.05), ...   % cluster test over neighbouring channels and regions
     'n_perm', []);                  % permutations of its statistics ([] = S.n_perm)
                                     % Cluster test: cluster-forming threshold two-sided p < 0.05 of each one's t.

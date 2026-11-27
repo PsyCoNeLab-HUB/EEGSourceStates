@@ -32,8 +32,11 @@ function failures = run_psd_analysis(S)
 %      and offset of the fit) and 'alpha_frequency' (specparam's alpha
 %      peak; NaN without one), as listed in S.psd.measures; the centre of
 %      gravity of the power above the fit in the alpha range is reported,
-%      not tested. Channels: those of every recording (a warning names
-%      those left out). Each recording's spectra are checked for narrow
+%      not tested. Channels: those of every recording, or of at least the
+%      share S.psd.channel_share of them (NaN in the others; their tests use
+%      the recordings that have them, the cluster test keeps to the channels
+%      of every recording); warnings name those left out and those kept
+%      with missing recordings. Each recording's spectra are checked for narrow
 %      lines (psd_line_check) and spectra that rise over the fit range
 %      (a negative exponent): recordings.csv and a warning; so are bands
 %      whose periodic power starts within 2 Hz of the start of the fit
@@ -280,7 +283,7 @@ f = L(k).freq(:)';
 hi = f >= 30 & f <= 45;  all_ = f >= 1 & f <= 45;
 v = nan(height(Q), 1);
 for i = 1:numel(L(k).rec)
-    pT = mean(double(reshape(L(k).pow(i, in, :), nnz(in), [])), 1);
+    pT = mean(double(reshape(L(k).pow(i, in, :), nnz(in), [])), 1, 'omitnan');   % (a channel it lacks: NaN)
     v(L(k).rec(i)) = log10(sum(pT(hi)) / sum(pT(all_)));
 end
 Q.hf_temporal = v;
@@ -368,7 +371,7 @@ for s = 1:n
     if ~isfield(R(s).sensor, 'error') && isfield(R(s).sensor, 'iaf'), iaf(s) = R(s).sensor.iaf.value; end
 end
 L = struct('name', {}, 'level', {}, 'inverse', {}, 'units', {}, 'rec', {}, 'stems', {}, 'ids', {}, ...
-    'freq', {}, 'pow', {}, 'flat', {}, 'M', {}, 'iaf', {}, 'failed', {}, 'check', {});
+    'freq', {}, 'pow', {}, 'flat', {}, 'M', {}, 'iaf', {}, 'failed', {}, 'check', {}, 'present', {});
 for k = 1:numel(names)
     spec = cell(n, 1);  failed = strings(0, 1);
     for s = 1:n
@@ -395,21 +398,45 @@ for k = 1:numel(names)
         warning('psd:none', '%s: no recording has spectra', names{k});
         continue
     end
-    % the channels (regions) of every recording, in the order of the first
+    % the channels (regions) of every recording, in the order of the first;
+    % channels also when at least S.psd.channel_share of the recordings have
+    % them (present: recordings x channels)
     all_labels = cellfun(@(x) lower(x.labels), spec(ok), 'UniformOutput', false);
     units = spec{ok(1)}.labels;
+    if strcmp(lev{k}, 'sensor')                      % every recording's channels, the first's first
+        for i = 2:numel(ok)
+            u = spec{ok(i)}.labels;
+            units = [units(:)', u(~ismember(lower(u), lower(units)))];
+        end
+    end
     present = cell2mat(cellfun(@(l) ismember(lower(units), l), all_labels(:), 'UniformOutput', false));
-    common = units(all(present, 1));
+    kept = all(present, 1);
+    if strcmp(lev{k}, 'sensor'), kept = sum(present, 1) >= o.channel_share * numel(ok) - 1e-9; end
+    common = units(kept);  present = present(:, kept);
     if strcmp(lev{k}, 'sensor')
         elec = get_ftElec(S.montages{1});                 % the cap's order
         [~, ord] = ismember(lower(common), lower(elec.label));
-        [~, s_] = sort(ord);  common = common(s_);
+        [~, s_] = sort(ord);  common = common(s_);  present = present(:, s_);
         everyone = unique([all_labels{:}]);
         left = setdiff(everyone, lower(common));
         if ~isempty(left)
+            why = 'not in every recording';
+            if o.channel_share < 1
+                why = sprintf('in fewer than %g%% of the recordings, S.psd.channel_share = %g', ...
+                    100 * o.channel_share, o.channel_share);
+            end
             cnt = cellfun(@(c) sum(cellfun(@(l) ismember(c, l), all_labels)), left);
-            warning('psd:channels', ['Channels left out of the PSD maps and tests (not in every recording; ' ...
-                'recordings with them): %s'], strjoin(compose('%s (%d)', string(left(:)), cnt(:)), ', '));
+            warning('psd:channels', ['Channels left out of the PSD maps and tests (%s; recordings with ' ...
+                'them): %s'], why, strjoin(compose('%s (%d)', string(left(:)), cnt(:)), ', '));
+        end
+        part = find(~all(present, 1));
+        if ~isempty(part)
+            warning('psd:channels_missing', ['Channels kept in the PSD maps and tests although some ' ...
+                'recordings lack them (S.psd.channel_share = %g; recordings with them, of %d): %s. Their ' ...
+                'values are NaN in the others, their tests use the recordings that have them, and the ' ...
+                'cluster test leaves them out (it keeps to the channels of every recording)'], ...
+                o.channel_share, numel(ok), strjoin(compose('%s (%d)', string(reshape(common(part), [], 1)), ...
+                reshape(sum(present(:, part), 1), [], 1)), ', '));
         end
     elseif numel(common) < numel(units)
         error('psd:regions', '%s: the recordings have different regions', names{k});
@@ -435,7 +462,8 @@ for k = 1:numel(names)
     end
     for i = 1:nr
         x = spec{ok(i)};
-        [~, row] = ismember(lower(common), lower(x.labels));
+        [has, row] = ismember(lower(common), lower(x.labels));   % has: the units it has (all but with
+        row = row(has);                                          % S.psd.channel_share < 1)
         if strcmp(lev{k}, 'source') && vm
             P = double(x.pow_vertex_mean(row, :));
             fit = fit_rows(x.fit_vertex_mean, row);
@@ -449,30 +477,30 @@ for k = 1:numel(names)
             if vm, Po = x.pow;  fo = x.fit; else, Po = x.pow_vertex_mean;  fo = x.fit_vertex_mean; end   % the other one
             other = psd_measures(freq, double(Po(row, :)), fit_rows(fo, row), o, iaf(ok(i)), S.iaf);
             for f = {'absolute', 'relative', 'periodic'}
-                chk.(kinds{1 + vm}).(f{1})(i, :, :) = m.(f{1});
-                chk.(kinds{2 - vm}).(f{1})(i, :, :) = other.(f{1});
+                chk.(kinds{1 + vm}).(f{1})(i, has, :) = m.(f{1});
+                chk.(kinds{2 - vm}).(f{1})(i, has, :) = other.(f{1});
             end
             if isfield(x, 'spread') && isstruct(x.spread)
                 for f = fieldnames(chk.spread)'
-                    chk.spread.(f{1})(i, :) = x.spread.(f{1})(row);
+                    chk.spread.(f{1})(i, has) = x.spread.(f{1})(row);
                 end
             end
         end
-        pow(i, :, :) = P;
-        flat(i, :, :) = log10(P) - fit.ap;
-        for f = {'absolute', 'relative', 'periodic'}, M.(f{1})(i, :, :) = m.(f{1}); end
+        pow(i, has, :) = P;
+        flat(i, has, :) = log10(P) - fit.ap;
+        for f = {'absolute', 'relative', 'periodic'}, M.(f{1})(i, has, :) = m.(f{1}); end
         for f = {'exponent', 'offset', 'alpha_frequency', 'alpha_peak', 'alpha_cog', 'n_peaks', 'peaks_at_limit', ...
                 'fit_excluded'}
-            M.(f{1})(i, :) = m.(f{1});
+            M.(f{1})(i, has) = m.(f{1});
         end
-        M.fit_r2(i, :) = m.fit_r2;
+        M.fit_r2(i, has) = m.fit_r2;
         M.edges(i, :, :) = m.edges;
         left(i, :) = m.left_out;
     end
     bands_left_out(S, names{k}, stems(ok), left);
     L(end + 1) = struct('name', names{k}, 'level', lev{k}, 'inverse', inv{k}, 'units', {common(:)'}, ...
         'rec', ok(:), 'stems', {stems(ok)}, 'ids', ids(ok), 'freq', freq, 'pow', pow, 'flat', flat, ...
-        'M', M, 'iaf', iaf(ok), 'failed', failed, 'check', chk); %#ok<AGROW>
+        'M', M, 'iaf', iaf(ok), 'failed', failed, 'check', chk, 'present', present); %#ok<AGROW>
     fprintf(['%s: %d recordings, %d %s; median specparam R^2 %.3f, below 0.9 in %.0f%% of the fits, ' ...
         'the most peaks (3) in %.0f%%\n'], names{k}, nr, K, unit_word(lev{k}), median(M.fit_r2(:), 'omitnan'), ...
         100 * mean(M.fit_r2(~isnan(M.fit_r2)) < 0.9), 100 * mean(M.peaks_at_limit(~isnan(M.fit_r2))));
@@ -542,7 +570,7 @@ end
 for k = 1:numel(L)                                   % fit quality, alpha peaks, rising spectra of each level
     v = nan(n, 1);  a = nan(n, 1);  u = nan(n, 1);
     v(L(k).rec) = median(L(k).M.fit_r2, 2, 'omitnan');
-    a(L(k).rec) = mean(L(k).M.alpha_peak, 2);
+    a(L(k).rec) = sum(L(k).M.alpha_peak, 2) ./ sum(L(k).present, 2);   % of the channels it has
     u(L(k).rec) = sum(L(k).M.exponent < 0, 2);
     Q.(['fit_r2_' L(k).name]) = v;
     w = nan(n, 1);  w(L(k).rec) = sum(L(k).M.fit_r2 < 0.9, 2) ./ sum(~isnan(L(k).M.fit_r2), 2);
@@ -587,7 +615,8 @@ if anchored && strcmp(S.iaf.no_peak, 'exclude')
 end
 if ismember('alpha_frequency', o.measures)
     for k = 1:numel(L)
-        alpha_missing(S, stems(L(k).rec), 1 - mean(L(k).M.alpha_peak, 2), L(k).name, L(k).level);
+        alpha_missing(S, stems(L(k).rec), 1 - sum(L(k).M.alpha_peak, 2) ./ sum(L(k).present, 2), L(k).name, ...
+            L(k).level);
     end
 end
 if ismember('periodic', o.measures)                  % bands whose periodic power starts near the fit's start

@@ -439,6 +439,35 @@ verifyFalse(tc, any(C.Parameter == "OrgTM_1to1"));
 verifyTrue(tc, all(isnan(G.p_unc(G.Parameter == "Rare"))));
 end
 
+function test_order_of_the_recordings_whatever_is_missing(tc)
+% the recordings keep the caller's order in the tests (opts.ids): in F,
+% when it lists the states one after the other (as the PSD does), a
+% recording without a value for the first state came last, and every test
+% drew other permutations (valid, but other p values); with opts.ids the
+% other states' tests are those of the complete data
+[S, F] = simulated_study(tc, 10, 11);
+S.n_perm = 500;
+ids = unique(F.id, 'stable');
+[~, pos] = ismember(F.id, ids);
+F = sortrows(addvars(F, pos), {'state', 'pos'});
+F.pos = [];
+Fm = F(2:end, :);                                   % the first recording has no value for state 1
+verifyEqual(tc, F.id(1), ids(1));
+verifyEqual(tc, F.state(1), 1);
+out = fullfile(tc.TestData.tmp, 'order');
+[G0, C0] = permu_ttest_permu_corr_BNS(S, F, 'order', fullfile(out, 'complete'));
+[G1, C1] = permu_ttest_permu_corr_BNS(S, Fm, 'order', fullfile(out, 'missing'), struct('ids', ids));
+G2 = permu_ttest_permu_corr_BNS(S, Fm, 'order', fullfile(out, 'missing_order_of_F'));
+k = G0.state > 1;
+verifyEqual(tc, G1.t(k), G0.t(k), 'AbsTol', 1e-12);
+verifyEqual(tc, G1.p_unc(k), G0.p_unc(k), 'AbsTol', 1e-12);
+verifyEqual(tc, G2.t(k), G0.t(k), 'AbsTol', 1e-12);
+verifyNotEqual(tc, G2.p_unc(k), G0.p_unc(k));        % F's order: other permutations
+verifyEqual(tc, G1.N_A(~k) + G1.N_B(~k), G0.N_A(~k) + G0.N_B(~k) - 1);
+kc = C0.state > 1;
+verifyEqual(tc, C1.p_unc(kc), C0.p_unc(kc), 'AbsTol', 1e-12);
+end
+
 function test_decimal_commas(tc)
 % a semicolon table from Excel with European settings: "286,5" next to "400"
 % (plain readtable gives NaN for it) and a column of decimals only

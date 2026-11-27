@@ -27,6 +27,10 @@ function tests = test_psd
 %     Brainstorm's PSD of a source map and of a scout ('after'), each
 %     region's signal power at most the mean of its sources' power;
 %   - the settings S.psd (defaults, errors);
+%   - S.psd.channel_share: two recordings lacking a channel each; with 1
+%     both channels are left out, with 0.9 kept (NaN in the recording that
+%     lacks it, tested on 15 recordings, out of the clusters), and the
+%     tests, clusters and neighbours of the other channels are those of 1;
 %   - the whole step on simulated recordings (8 controls, 8 patients, the
 %     64 channels of static_test_recordings' cap, 60 s at 256 Hz) whose
 %     patients have a stronger alpha rhythm in the occipital regions and a
@@ -588,6 +592,7 @@ verifyTrue(tc, S.psd.run && S.psd.cluster.run);
 verifyEmpty(tc, S.psd.n_perm);                            % [] = S.n_perm
 verifyEqual(tc, S.psd.region_spectra, 'signal');
 verifyTrue(tc, S.psd.vertex_maps);
+verifyEqual(tc, S.psd.channel_share, 1);
 S2 = S;  S2.psd = struct('segment', 2);                   % partial: the rest from the defaults
 lastwarn('');  S2 = check_settings(S2);  [~, id] = lastwarn();   % 1 Hz = 2 bins of 0.5 Hz: no warning
 verifyNotEqual(tc, id, 'check_settings:psd_low_frequency');
@@ -612,10 +617,97 @@ bad = {struct('measure', {{'absolute'}}), struct('measures', {{'abs'}}), struct(
     struct('bands', struct('name', {'a', 'a'}, 'fmin', {1, 2}, 'fmax', {2, 3})), ...
     struct('cluster', struct('run', true, 'alpha', 2)), struct('run', 'yes'), struct('n_perm', 0), struct('n_perm', 2.5), ...
     struct('region_spectra', 'mean'), struct('region_spectra', 1), struct('vertex_maps', 'yes'), ...
-    struct('vertex_maps', [true false]), struct('power_line', '55'), struct('power_line', true)};
+    struct('vertex_maps', [true false]), struct('power_line', '55'), struct('power_line', true), ...
+    struct('channel_share', 0), struct('channel_share', 1.1), struct('channel_share', 'all')};
 for i = 1:numel(bad)
     S2 = S;  S2.psd = bad{i};
     verifyError(tc, @() check_settings(S2), 'check_settings:psd', jsonencode(bad{i}));
+end
+end
+
+function test_channel_share(tc)
+% S.psd.channel_share: two of the 16 recordings each lack a channel (O1,
+% Fp1). With 1 (default) both are left out; with 0.9 both are kept, NaN in
+% the recording that lacks them, tested on the 15 others, and left out of
+% the cluster test, whose channels (those of every recording), neighbours
+% and clusters stay those of 1, as do the other channels' tests (Fp1 is
+% the first channel: the recordings keep their order in the tests)
+S = tc.TestData.S;
+folder0 = alpha_dataset(S);
+folder = fullfile(tempdir, 'psd_test_recordings_share');
+rmdir_if(folder);
+copyfile(folder0, folder);
+c0 = onCleanup(@() rmdir_if(folder));
+drop = {'sub-control01', 'O1'; 'sub-patient01', 'Fp1'};
+for i = 1:size(drop, 1)
+    f = fullfile(folder, drop{i, 1}, 'eeg', [drop{i, 1} '_task-rest_eeg.set']);
+    w = load(f, '-mat');
+    EEG = w.EEG;
+    keep = ~strcmpi({EEG.chanlocs.labels}, drop{i, 2});
+    verifyEqual(tc, nnz(~keep), 1);
+    EEG.data = EEG.data(keep, :);  EEG.chanlocs = EEG.chanlocs(keep);  EEG.nbchan = nnz(keep);
+    save(f, 'EEG', '-v7');
+end
+S.data = folder;
+S.file_pattern = {'sub-*/eeg/*_eeg.set'};
+S.id_regexp = '^(sub-[A-Za-z0-9]+)_';
+S.subs_info = fullfile(folder, 'participants.tsv');
+S.id_column = 'participant_id';
+S.results = fullfile(tempdir, 'psd_test_results_share');
+rmdir_if(S.results);
+c1 = onCleanup(@() rmdir_if(S.results));
+S.n_perm = 500;  S.figures = false;
+S.psd.levels = {'sensor'};
+S.psd.measures = {'absolute'};
+S.psd.bands = struct('name', 'alpha', 'fmin', 7, 'fmax', 13);
+S.correlations = struct('name', 'Score', 'columns', '^score$', 'subjects', {{'group', '==', 'patient'}}, ...
+    'covariates', {{}}, 'zero_as_missing', false);
+S.run_name = 'all';
+log1 = evalc('run_psd_analysis(S);');
+verifySubstring(tc, regexprep(log1, '\s+', ' '), 'Channels left out of the PSD maps and tests (not in every recording');
+S2 = S;  S2.run_name = 'share';  S2.psd.channel_share = 0.9;
+log2 = evalc('run_psd_analysis(S2);');
+verifySubstring(tc, regexprep(log2, '\s+', ' '), 'Channels kept in the PSD maps and tests although some recordings lack them');
+verifyFalse(tc, contains(log2, 'Channels left out'));
+w1 = load(fullfile(S.results, 'PSD', 'all', 'psd_values.mat'), 'psd');
+w2 = load(fullfile(S.results, 'PSD', 'share', 'psd_values.mat'), 'psd');
+u1 = string(w1.psd(1).units);  u2 = string(w2.psd(1).units);
+verifyEqual(tc, numel(u1), 62);
+verifyEqual(tc, numel(u2), 64);
+verifyEqual(tc, u2(ismember(u2, u1)), u1);                 % the cap's order
+verifyTrue(tc, all(w1.psd(1).present(:)));
+P2 = w2.psd(1).present;
+for i = 1:size(drop, 1)
+    r = strcmp(w2.psd(1).stems, [drop{i, 1} '_task-rest_eeg']);
+    c = u2 == drop{i, 2};
+    verifyEqual(tc, find(~P2(:, c)), find(r));
+    verifyTrue(tc, isnan(w2.psd(1).M.absolute(r, c)));
+    verifyTrue(tc, all(~isnan(w2.psd(1).M.absolute(~r, c))));
+end
+verifyEqual(tc, nnz(~P2), 2);
+[~, j] = ismember(u1, u2);
+verifyEqual(tc, w2.psd(1).M.absolute(:, j), w1.psd(1).M.absolute, 'AbsTol', 1e-12);   % the same values
+sa1 = fullfile(S.results, 'PSD', 'all', 'Statistical analysis');
+sa2 = fullfile(S.results, 'PSD', 'share', 'Statistical analysis');
+verifyEqual(tc, readtable(fullfile(sa2, 'neighbours_sensor.csv'), 'TextType', 'string'), ...
+    readtable(fullfile(sa1, 'neighbours_sensor.csv'), 'TextType', 'string'));   % the 62 of every recording
+for kind = ["group_comparison", "correlations"]
+    G1 = readtable(fullfile(sa1, 'sensor', "psd_sensor_absolute_alpha_" + kind + ".csv"), 'TextType', 'string');
+    G2 = readtable(fullfile(sa2, 'sensor', "psd_sensor_absolute_alpha_" + kind + ".csv"), 'TextType', 'string');
+    verifyEqual(tc, height(G2), height(G1) / 62 * 64);
+    [in, j] = ismember(G2.Unit, G1.Unit);
+    verifyEqual(tc, sort(unique(G2.Unit(~in))), ["Fp1"; "O1"]);
+    G1 = G1(j(in), :);  G2o = G2(~in, :);  G2 = G2(in, :);
+    for v = intersect(["t", "p_unc", "g", "r", "N_A", "N_B", "N", "cluster", "cluster_sign", "cluster_mass", ...
+            "cluster_p"], string(G1.Properties.VariableNames))
+        verifyEqual(tc, G2.(v), G1.(v), 'AbsTol', 1e-9, kind + ": " + v);
+    end
+    verifyEqual(tc, G2o.cluster, zeros(height(G2o), 1));      % out of the clusters
+    verifyTrue(tc, all(isnan(G2o.cluster_p)));
+    if kind == "group_comparison"
+        verifyEqual(tc, G2o.N_A + G2o.N_B, repmat(15, height(G2o), 1));   % tested on the recordings with it
+        verifyTrue(tc, all(~isnan(G2o.p_unc)));
+    end
 end
 end
 

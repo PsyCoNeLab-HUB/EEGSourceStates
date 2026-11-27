@@ -82,19 +82,24 @@ for k = 1:numel(L)
             strjoin(dup, ', '));
     end
     copts = struct();
-    if o.cluster.run
-        [A, ai] = psd_adjacency(L(k).level, L(k).units, S);
-        copts = struct('adjacency', A, 'cluster_alpha', o.cluster.alpha);
-        nb = arrayfun(@(i) strjoin(L(k).units(A(i, :)), '; '), (1:numel(L(k).units))', 'UniformOutput', false);
-        writetable(table(string(L(k).units(:)), ai.n_neighbours, string(nb), 'VariableNames', ...
+    if o.cluster.run                                 % on the units of every recording (S.psd.channel_share),
+        cu = true(1, numel(L(k).units));             % their neighbours among them
+        if isfield(L(k), 'present') && ~isempty(L(k).present), cu = all(L(k).present, 1); end
+        uc = L(k).units(cu);
+        [Ac, ai] = psd_adjacency(L(k).level, uc, S);
+        A = false(numel(cu));  A(cu, cu) = Ac;
+        copts = struct('adjacency', A, 'cluster_alpha', o.cluster.alpha, 'cluster_units', cu);
+        nb = arrayfun(@(i) strjoin(uc(Ac(i, :)), '; '), (1:numel(uc))', 'UniformOutput', false);
+        writetable(table(string(uc(:)), ai.n_neighbours, string(nb), 'VariableNames', ...
             {'unit', 'n_neighbours', 'neighbours'}), fullfile(out, ['neighbours_' L(k).name '.csv']));
         fprintf('%s: %d recordings in the tests; neighbours per %s: median %g (%d-%d)\n', L(k).name, nnz(keep), ...
             unit_word(L(k).level), median(ai.n_neighbours), min(ai.n_neighbours), max(ai.n_neighbours));
         if any(ai.n_neighbours == 0)
             warning('psd:neighbours', '%s: without neighbours (clusters of one): %s', L(k).name, ...
-                strjoin(L(k).units(ai.n_neighbours == 0), ', '));
+                strjoin(uc(ai.n_neighbours == 0), ', '));
         end
     end
+    copts.ids = string(ids(:));                      % the recordings' order in the tests, whatever is missing
     d = fullfile(out, L(k).name);
     for q = 1:size(list, 1)
         [m, b] = list{q, :};

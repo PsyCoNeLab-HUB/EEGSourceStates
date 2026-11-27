@@ -133,7 +133,21 @@ edge can be anchored on each recording's IAF as in `S.bands_individual`
 (e.g. `'fmin', 'iaf-2'`; `band_edges.m`, `S.iaf`); the IAF is then
 computed at the scalp as in stage 1 and listed in `recordings.csv`.
 Channels: those present in every recording (a warning names those left
-out). Regions: the atlas's.
+out), or, with `S.psd.channel_share` below 1 (e.g. 0.9), also those
+present in at least that share of the recordings, as when a few bad
+channels were removed, not interpolated: their values are NaN in the
+recordings that lack them, so their tests and maps use the others, and a
+warning names them with the number of recordings that have them. The
+cluster test keeps to the channels of every recording, with their
+neighbours among them, so its clusters are those of `channel_share = 1`;
+the other channels' tests are those of 1 too (their max-T p can differ:
+the family has more tests). A different share is a different analysis
+of the same spectra (another `S.run_name` or `S.analysis_name`).
+A channel missing more often in one group (removed for artefacts that
+come with the condition) is compared on the recordings that kept it,
+which may not be like the others: the warning gives how many recordings
+have each such channel, and `psd.present` which ones.
+Regions: the atlas's.
 
 **3. Statistics** (`psd_statistics.m`): the methods of the statistics
 (`permu_ttest_permu_corr_BNS.m`). Each level × measure × band is a family
