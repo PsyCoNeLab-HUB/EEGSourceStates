@@ -808,9 +808,10 @@ repository"):
 > <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
 
 Please also cite:
-- the code it was built from: var-EEG-FC (Allouch et al. 2023) for
-  stage 1, and dynCogPD (Duprez et al. 2022) for the windows, the states
-  and their features;
+- the code it was built from: [var-EEG-FC](https://github.com/sahar-allouch/var-EEG-FC)
+  (Allouch et al. 2023) for stage 1, and [dynCogPD](https://github.com/judytabbal/dynCogPD)
+  (Duprez et al. 2022; [Joan Duprez's fork](https://github.com/jduprez/dynCogPD)) for the
+  windows, the states and their features;
 - the toolboxes it calls: FieldTrip, Brainstorm, OpenMEEG, the Microstate
   EEGlab toolbox, CVIK, the Brain Connectivity Toolbox, NBS, restingIAF,
   ROInets;
