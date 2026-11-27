@@ -5,7 +5,9 @@ function report = check_subject_table(S, sizes)
 %   table will run (any after stage 1), so that a table that does not fit the
 %   recordings stops the run at once instead of after hours of stage 1. It
 %   reads the table (read_subject_table: IDs matched to the recordings
-%   exactly, or one to one ignoring case and leading zeros, printed) and the
+%   exactly, or one to one ignoring case, leading zeros and separators at
+%   the end, printed; one row per subject or columns per time point when
+%   S.table_id_field or S.wide_by are set) and the
 %   recordings of S.data (get_subs, subject_ids), and
 %   - lists the recordings without a row and the rows without a recording;
 %   - checks that S.group_column is a column, and counts the recordings of
@@ -42,17 +44,23 @@ function report = check_subject_table(S, sizes)
 %   S.id_fields names S.group_column). Without recordings
 %   in S.data, the recordings of stage1_summary.csv are checked; without
 %   either, nothing (stage 1 reports the missing recordings).
+%   With one row per subject (S.table_id_field) or columns per time point
+%   (S.wide_by), it prints the subjects and the recordings that have a row,
+%   the loose matches and the columns made per time point, and writes the
+%   table actually used, one row per recording, to
+%   <S.results>/subject_table_used.csv (report.table_used).
 %   report: struct with the recordings (ids), those without a row
-%   (no_row), the rows without a recording (no_recording), the IDs matched
-%   loosely (matched), the recordings per group (n_group) and the sample
-%   sizes (sizes, check_sample_sizes).
+%   (no_row), the rows without a recording (no_recording: the subjects
+%   without one, with one row per subject), the IDs matched loosely
+%   (matched), the recordings per group (n_group) and the sample sizes
+%   (sizes, check_sample_sizes).
 %   report = check_subject_table(S, false): without the sample sizes (the
 %   statistics and the PSD statistics, which check the table this way
 %   when they start, also when run alone, and print the sample sizes
 %   themselves).
 if nargin < 2, sizes = true; end
 report = struct('ids', strings(0, 1), 'no_row', strings(0, 1), 'no_recording', strings(0, 1), ...
-    'matched', table(), 'n_group', [], 'sizes', table());
+    'matched', table(), 'n_group', [], 'sizes', table(), 'table_used', '');
 fprintf('Subject table: ');
 built = isempty(S.subs_info);
 if built
@@ -86,8 +94,26 @@ has = ismember(ids, tid);
 report.ids = ids;  report.matched = matched;
 report.no_row = ids(~has);
 report.no_recording = tid(~ismember(tid, ids));
+u = T.Properties.UserData;
+rows = isstruct(u) && isfield(u, 'subject_rows');
+if rows                                            % one row per subject (S.table_id_field)
+    r = u.subject_rows;
+    report.no_recording = r.no_recording;
+    fprintf('  one row per subject (S.table_id_field = ''%s''): %d subjects with recordings, %d recordings\n', ...
+        r.field, r.n_subjects, height(T));
+end
 if height(matched)
-    fprintf('  IDs matched ignoring case or leading zeros: %s\n', strjoin(matched.table_id + " -> " + matched.recording_id, ', '));
+    what = 'IDs';
+    if rows, what = sprintf('subjects (table -> %s of the file names)', u.subject_rows.field); end
+    fprintf('  %s matched ignoring case, leading zeros or separators at the end: %s\n', what, ...
+        strjoin(matched.table_id + " -> " + matched.recording_id, ', '));
+end
+if isstruct(u) && isfield(u, 'wide')               % columns per time point (S.wide_by)
+    report_wide(u, S);
+end
+if rows || (isfield(S, 'wide_by') && ~isempty(S.wide_by))
+    report.table_used = write_table_used(T, S);
+    fprintf('  table used (one row per recording): %s\n', report.table_used);
 end
 if ~any(has)
     error('check_subject_table:none', ['No recording has a row in the subject table: recording IDs (S.id_regexp ' ...
@@ -233,6 +259,38 @@ for k = 1:numel(sets)
     fprintf('  correlation set %s: %d column(s): %s\n', sets(k).name, numel(sc), some(sc));
 end
 if sizes, report.sizes = check_sample_sizes(S, ids(has)); end
+end
+
+function report_wide(u, S)
+% the columns made per time point (S.wide_by), and the recordings left without a value
+W = u.wide;
+if ~height(W), return; end
+for b = unique(W.name, 'stable')'
+    m = W.name == b;
+    loose = W.matched(m) ~= "exact";
+    note = '';
+    if any(loose), note = sprintf(' (%s matched ignoring case or leading zeros)', strjoin(W.column(m & W.matched ~= "exact"), ', ')); end
+    fprintf('  column %s from %s (S.wide_by = ''%s'')%s\n', b, strjoin('"' + W.column(m) + '"', ', '), S.wide_by, note);
+end
+if ~isempty(u.wide_no_value)
+    fprintf('  recordings without a value of %s in their file name (per-%s columns missing): %s\n', S.wide_by, ...
+        S.wide_by, some(u.wide_no_value));
+end
+if ~isempty(u.wide_missing)
+    fprintf('  columns missing for recordings whose %s has no column of its own: %s\n', S.wide_by, ...
+        strjoin(u.wide_missing, ', '));
+end
+end
+
+function f = write_table_used(T, S)
+% the table actually used, one row per recording (without the measures the
+% pipeline joins from its own outputs), next to the results
+u = T.Properties.UserData;
+if isstruct(u) && isfield(u, 'joined'), T = removevars(T, intersect(u.joined, T.Properties.VariableNames)); end
+T.Properties.UserData = [];
+if ~isfolder(S.results), mkdir(S.results); end
+f = fullfile(S.results, 'subject_table_used.csv');
+writetable(T, f);
 end
 
 function s = table_name(S)

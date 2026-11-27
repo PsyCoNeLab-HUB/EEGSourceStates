@@ -201,8 +201,9 @@ sub-02,patient,27,m,18
 - Any delimiter, and a decimal point or comma. `n/a` or an empty cell
   means missing.
 - IDs are read as text (`001` stays `001`). An ID that matches no
-  recording exactly is matched ignoring case, then leading zeros, when
-  the match is unambiguous; the matches are printed.
+  recording exactly is matched ignoring case, then leading zeros, then
+  separators at the end (`sub-001_`), when the match is unambiguous; the
+  matches are printed.
 - Text columns used as covariates become indicators. List numeric codes
   of categories (site 1/2/3) in `S.categorical_covariates`; otherwise they
   enter as one linear covariate.
@@ -211,7 +212,16 @@ sub-02,patient,27,m,18
   per recording, a column naming the subject and one naming the
   condition. A comparison with `pair_by` (the subject column) compares
   each subject's two recordings (below); a group comparison of such a
-  table would count each subject twice (the table check warns).
+  table would count each subject twice (the table check warns when
+  another comparison pairs the recordings by that column).
+- One row per subject instead: `S.table_id_field` names the token of
+  `S.id_fields` that holds the subject (each recording takes its
+  subject's row), and `S.wide_by = 'time'` turns columns such as
+  `MADRS T0` and `MADRS T1` into a column `MADRS` holding each
+  recording's own value. The table used, one row per recording, is
+  written to `<S.results>/subject_table_used.csv`. Complete settings for
+  one or two recordings per subject, paired or not, with one row per
+  recording or per subject: [docs/subject_tables.md](docs/subject_tables.md).
 - No table (`S.subs_info = ''`): `S.id_fields`, a regular expression
   with named tokens, reads the columns from the file names, e.g.
   `'(?<subject>sub-\d+)_ses-(?<time>\d)'` gives the columns `subject` and

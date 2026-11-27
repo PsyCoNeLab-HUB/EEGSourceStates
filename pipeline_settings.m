@@ -184,6 +184,11 @@ S.id_fields     = '';           % columns read from the file names, as named tok
                                 % lacks); with S.subs_info = '' they make the table: no subject table needed
                                 % (the groups from the start of the IDs, or from a token named
                                 % S.group_column; S.groups = {} puts every recording in one group)
+S.table_id_field = '';          % '' = one row per recording; a token of S.id_fields (e.g. 'subject'):
+                                % one row per subject, S.id_column holding the subjects, each recording
+                                % taking its subject's row (docs/subject_tables.md: examples)
+S.wide_by       = '';           % a token of S.id_fields (e.g. 'time'): columns "X T0", "X T1" give X,
+                                % each recording's own value (the columns are kept); '' = none
 S.exchangeability_blocks = '';  % column of the blocks (site, dataset) within which the recordings are
                                 % permuted, each group x block with its own variance (PALM's -eb, -vg);
                                 % '' = none

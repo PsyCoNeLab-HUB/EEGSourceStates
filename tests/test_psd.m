@@ -301,6 +301,42 @@ Cn = cluster_perm_test(Dn.t_obs, Dn.T, Dn.df, A, 0.05);
 verifyTrue(tc, all(Cn.cluster_p(Cn.cluster > 0) > 0.05));
 end
 
+function test_groups_from_one_row_per_subject(tc)
+% psd_groups from a subject table with one row per subject (S.table_id_field,
+% S.wide_by) equal those from the same table written one row per recording
+S = tc.TestData.S;
+d = fullfile(tempname, 'data');
+mkdir(d);
+cw = onCleanup(@() rmdir(fileparts(d), 's'));
+subj = compose("sub-%03d", (1:6)');
+ids = [subj + "_T0"; subj + "_T1"];
+for id = ids', writelines("x", fullfile(d, id + "_eo.set")); end
+S.data = d;  S.file_pattern = {'*_eo.set'};  S.id_regexp = '^(.+?)_eo$';  S.id_column = 'ID';
+S.results = fullfile(fileparts(d), 'results');
+S.spectral_profile = false;  S.iaf_used = false;
+S.group_column = 'group';  S.groups = {'control', 'patient'};
+grp = [repmat("patient", 3, 1); repmat("control", 3, 1)];
+S.comparisons = struct('name', {'T1 - T0', 'patient - control', 'patient - control at T0'}, ...
+    'A', {{'time', '==', 'T1'}, {'group', '==', 'patient'}, {'group', '==', 'patient'; 'time', '==', 'T0'}}, ...
+    'B', {{'time', '==', 'T0'}, {'group', '==', 'control'}, {'group', '==', 'control'; 'time', '==', 'T0'}}, ...
+    'pair_by', {'subject', 'subject', ''}, 'change', {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}, {}}, ...
+    'covariates', {{}, {}, {}});
+L = table(ids, [subj; subj], [repmat("T0", 6, 1); repmat("T1", 6, 1)], [grp; grp], 'VariableNames', ...
+    {'ID', 'subject', 'time', 'group'});
+S1 = S;  S1.subs_info = fullfile(fileparts(d), 'long.csv');
+writetable(L, S1.subs_info);
+S2 = S;  S2.subs_info = fullfile(fileparts(d), 'subjects.csv');
+writetable(table(subj, grp, 'VariableNames', {'ID', 'group'}), S2.subs_info);
+S2.id_fields = '(?<subject>sub-\d+)_(?<time>T\d)';  S2.table_id_field = 'subject';
+S1 = check_settings(S1);  S2 = check_settings(S2);
+Lk = struct('ids', {cellstr(ids([2:12, 1]))});
+G1 = psd_groups(S1, read_subject_table(S1), Lk);
+G2 = psd_groups(S2, read_subject_table(S2), Lk);
+verifyEqual(tc, {G2.kind}, {G1.kind});
+verifyEqual(tc, {G2.in}, {G1.in});
+verifyEqual(tc, {G2.names}, {G1.names});
+end
+
 function test_groups_of_paired_and_change_comparisons(tc)
 % psd_groups: a paired comparison's two sides over the complete pairs, a
 % group x change comparison's four groups (each group in each condition);

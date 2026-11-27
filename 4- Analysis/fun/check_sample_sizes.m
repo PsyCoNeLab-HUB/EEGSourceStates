@@ -87,7 +87,7 @@ catch err
     return                                       % no table and no recordings yet
 end
 if height(matched)
-    fprintf('Subject IDs matched to the recordings ignoring case or leading zeros: %s\n', ...
+    fprintf('Subject IDs matched to the recordings ignoring case, leading zeros or separators at the end: %s\n', ...
         strjoin(matched.table_id + " -> " + matched.recording_id, ', '));
 end
 T = T(ismember(T.(S.id_column), string(ids)), :);

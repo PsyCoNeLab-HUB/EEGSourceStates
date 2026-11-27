@@ -202,6 +202,39 @@ verifySubstring(tc, txt, 'none (S.subs_info is empty): built from the recordings
 verifyEqual(tc, r.sizes.n', ["16 pairs", "8 + 8"]);
 end
 
+function test_one_row_per_subject_gives_the_same_statistics(tc)
+% a subject table with one row per subject and the changing covariate per
+% time point ("vig T0", "vig T1"; S.table_id_field, S.wide_by) gives the
+% same statistics as the table with one row per recording: paired, group x
+% change and group comparisons, with the changing covariate
+[S, F, T] = paired_study(tc, 8, 9);
+S.comparisons(1).covariates = {'vig'};
+d = fullfile(tc.TestData.tmp, 'subject_rows_data');
+mkdir(d);
+for id = T.ID', writelines("x", fullfile(d, id + ".set")); end
+S.data = d;  S.file_pattern = {'*.set'};
+G1 = permu_ttest_permu_corr_BNS(S, F, 'sr', fullfile(tc.TestData.tmp, 'out_long'));
+t0 = T(T.time == "T0", :);  t1 = T(T.time == "T1", :);
+[~, k] = ismember(t0.subject, t1.subject);
+W = table(t0.subject, t0.group, t0.age, t0.vig, t1.vig(k), 'VariableNames', {'ID', 'group', 'age', 'vig T0', 'vig T1'});
+W = W([2:end, 1], :);                                       % another row order
+S2 = S;
+S2.subs_info = fullfile(tc.TestData.tmp, 'subject_rows.csv');
+writetable(W, S2.subs_info);
+S2.id_fields = '(?<subject>[PC]\d+)_(?<time>T\d)';
+S2.table_id_field = 'subject';  S2.wide_by = 'time';
+S2 = check_settings(S2);
+R = read_subject_table(S2);
+cols = {'ID', 'subject', 'time', 'group', 'age', 'vig'};
+A = sortrows(R(:, cols), 'ID');  A.Properties.UserData = [];
+verifyEqual(tc, A, sortrows(T(:, cols), 'ID'), 'AbsTol', 1e-12);
+G2 = permu_ttest_permu_corr_BNS(S2, F, 'sr', fullfile(tc.TestData.tmp, 'out_wide'));
+verifyEqual(tc, G2(:, {'Comparison', 'state', 'N_A', 'N_B', 'StatisticalTest'}), ...
+    G1(:, {'Comparison', 'state', 'N_A', 'N_B', 'StatisticalTest'}));
+verifyEqual(tc, [G2.t, G2.p_unc, G2.p_maxT, G2.g], [G1.t, G1.p_unc, G1.p_maxT, G1.g], 'AbsTol', 1e-12);
+verifyTrue(tc, any(contains(G2.StatisticalTest, "vig (change)")));
+end
+
 function test_exchangeability_blocks_in_the_family_test(tc)
 % S.exchangeability_blocks: permutations within the blocks and a variance
 % group per group x block, as perm_ancova_maxT with blocks (validated

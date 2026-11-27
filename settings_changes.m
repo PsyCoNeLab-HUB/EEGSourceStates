@@ -51,14 +51,15 @@ function [o, nested] = omitted_defaults()
 % not have, with the value that does what they did (S.group_test and
 % S.statistical_analysis, 1.4.0; S.id_fields, S.exchangeability_blocks,
 % the paired fields of S.comparisons, S.fit_windows, S.k_rule and
-% S.psd.channel_share, 1.5.0);
+% S.psd.channel_share, S.table_id_field and S.wide_by, 1.5.0);
 % nested: the same for fields of nested structs, by their full name
 nested = {'psd.min_r2', []; 'psd.channel_share', 1; 'comparisons.pair_by', ''; 'comparisons.covariates', {}; 'comparisons.change', {}};
 o = struct('scout_function', 'mean', 'bad_events', {{'bad*'}}, 'lcmv_kappa', [], ...
     'measure_windows', struct(), 'k_fixed', [], 'sequence_features', true, ...
     'sequence_windows', 'shortest', 'sequence_surrogates', 200, 'individual_bands', false, ...
     'group_test', 'permutation', 'aec_orth_regression', 'recording', 'state_matrix', 'windows', ...
-    'statistical_analysis', true, 'id_fields', '', 'exchangeability_blocks', '', 'fit_windows', 'all', 'k_rule', 'tolerance');
+    'statistical_analysis', true, 'id_fields', '', 'exchangeability_blocks', '', 'fit_windows', 'all', 'k_rule', 'tolerance', ...
+    'table_id_field', '', 'wide_by', '');
 end
 
 function c = file_names(c)

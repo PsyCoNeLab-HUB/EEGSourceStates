@@ -11,8 +11,9 @@ function tests = test_static_decisions
 %   last test runs stage 1 and the statistics of the window-mean static
 %   configuration (the four feature families) on simulated recordings
 %   (minutes). Also: the resolution of the permutations (resolution_note),
-%   the static families planned, and the subject IDs matched to the
-%   recordings ignoring case and leading zeros.
+%   the static families planned, the subject IDs matched to the
+%   recordings ignoring case and leading zeros, and the subject tables with
+%   one row per subject and columns per time point.
 tests = functiontests(localfunctions);
 end
 
@@ -983,4 +984,127 @@ S5 = S;  S5.id_fields = '(?<ID>P\d+)';                           % a token named
 verifyError(tc, @() check_settings(S5), 'check_settings:id_fields');
 S5.id_fields = 'P\d+';                                           % no named token
 verifyError(tc, @() check_settings(S5), 'check_settings:id_fields');
+end
+
+function S = subject_rows_settings(tc, name)
+% recordings sub-001..sub-004 at T0 and T1 (sub-004 at T0 only), one row per
+% subject (S.table_id_field) and columns per time point (S.wide_by)
+S = tc.TestData.S;
+d = fullfile(tc.TestData.out, name);
+mkdir(fullfile(d, 'data'));
+for rec = ["sub-001_T0", "sub-001_T1", "sub-002_T0", "sub-002_T1", "sub-003_T0", "sub-003_T1", "sub-004_T0"]
+    writelines("x", fullfile(d, 'data', rec + "_eo.set"));
+end
+S.data = fullfile(d, 'data');  S.file_pattern = {'*_eo.set'};  S.id_regexp = '^(.+?)_eo$';
+S.results = fullfile(d, 'results');
+S.spectral_profile = false;  S.iaf_used = false;
+S.correlations = S.correlations([]);  S.covariate_sets = S.covariate_sets([]);
+S.covariates = {'age'};
+S.id_column = 'ID';  S.group_column = 'group';  S.groups = {'control', 'patient'};
+S.id_fields = '(?<subject>sub-\d+)_(?<time>T\d)';
+S.table_id_field = 'subject';  S.wide_by = 'time';
+S.comparisons = struct('name', {'T1 - T0', 'patient - control at T0'}, ...
+    'A', {{'time', '==', 'T1'}, {'group', '==', 'patient'; 'time', '==', 'T0'}}, ...
+    'B', {{'time', '==', 'T0'}, {'group', '==', 'control'; 'time', '==', 'T0'}}, ...
+    'pair_by', {'subject', ''}, 'change', {{}, {}}, 'covariates', {{'MADRS'}, {}});
+S.subs_info = fullfile(d, 'subjects.csv');
+end
+
+function test_one_row_per_subject_and_columns_per_time(tc)
+% S.table_id_field: each recording takes its subject's row (matched exactly,
+% then ignoring case, then also leading zeros and separators at the end, one
+% to one); S.wide_by: "MADRS T0"/"MADRS_T1" give MADRS, each recording's own
+% value ("dose t0" ignoring case); the table equals the same table written
+% one row per recording; check_subject_table prints it and writes the table
+% used; the subject without a recording and the recording without a row are
+% named
+S = subject_rows_settings(tc, 'subject_rows');
+W = table(["sub-001"; "SUB-002"; "sub-3_"; "sub-009"], ["patient"; "control"; "patient"; "control"], ...
+    [34; 29; 41; 50], [28; NaN; 22; 10], [15; NaN; 20; 9], [10; 0; 5; 1], [5; 0; 5; 1], 'VariableNames', ...
+    {'ID', 'group', 'age', 'MADRS T0', 'MADRS_T1', 'dose t0', 'dose T1'});
+writetable(W, S.subs_info);
+S = check_settings(S);
+[R, matched] = read_subject_table(S);
+ids = ["sub-001_T0"; "sub-001_T1"; "sub-002_T0"; "sub-002_T1"; "sub-003_T0"; "sub-003_T1"];
+verifyEqual(tc, R.ID, ids);
+verifyEqual(tc, R.subject, extractBefore(ids, 8));            % as in the file names
+verifyEqual(tc, R.time, repmat(["T0"; "T1"], 3, 1));
+verifyEqual(tc, R.MADRS, [28; 15; NaN; NaN; 22; 20]);
+verifyEqual(tc, R.dose, [10; 5; 0; 0; 5; 5]);
+verifyEqual(tc, R.age, [34; 34; 29; 29; 41; 41]);
+verifyEqual(tc, R.("MADRS T0"), [28; 28; NaN; NaN; 22; 22]);  % the originals kept
+verifyEqual(tc, matched.table_id, ["SUB-002"; "sub-3_"]);
+verifyEqual(tc, matched.recording_id, ["sub-002"; "sub-003"]);
+verifyEqual(tc, R.Properties.UserData.subject_rows.no_recording, "sub-009");
+verifyEqual(tc, R.Properties.UserData.subject_rows.no_row, "sub-004_T0");
+% the same table written one row per recording gives the same columns
+L = R(:, {'ID', 'subject', 'group', 'age', 'MADRS T0', 'MADRS_T1', 'dose t0', 'dose T1', 'MADRS', 'dose', 'time'});
+L.Properties.UserData = [];
+S1 = S;  S1.table_id_field = '';  S1.wide_by = '';  S1.id_fields = '';
+S1.subs_info = fullfile(fileparts(S.subs_info), 'long.csv');
+writetable(L, S1.subs_info);
+R1 = read_subject_table(S1);
+cols = {'ID', 'subject', 'group', 'age', 'MADRS', 'dose', 'time'};
+A = R1(:, cols);  B = R(:, cols);
+A.Properties.UserData = [];  B.Properties.UserData = [];
+verifyEqual(tc, A, B);
+[txt, r] = evalc('check_subject_table(S)');
+verifySubstring(tc, txt, 'one row per subject (S.table_id_field = ''subject''): 3 subjects with recordings, 6 recordings');
+verifySubstring(tc, txt, 'SUB-002 -> sub-002');
+verifySubstring(tc, txt, 'column MADRS from "MADRS T0", "MADRS_T1"');
+verifySubstring(tc, txt, 'dose t0 matched ignoring case');
+verifyEqual(tc, r.no_row, "sub-004_T0");
+verifyEqual(tc, r.no_recording, "sub-009");
+verifyEqual(tc, r.sizes.n', ["2 pairs", "2 + 1"]);                % sub-002 has no MADRS (the paired covariate)
+U = readtable(r.table_used, 'VariableNamingRule', 'preserve', 'TextType', 'string', 'Delimiter', ',');
+verifyEqual(tc, U.ID, ids);
+verifyEqual(tc, U.MADRS, R.MADRS);
+verifyEqual(tc, U.Properties.VariableNames, R.Properties.VariableNames);
+% with one row per recording and S.wide_by alone, and a third loose pass
+% (separators at the end) in the default matching
+S2 = S;  S2.table_id_field = '';
+L2 = removevars(L, {'MADRS', 'dose', 'subject', 'time'});
+L2.ID(2) = "sub-001_T1_";
+S2.subs_info = fullfile(fileparts(S.subs_info), 'long2.csv');
+writetable(L2, S2.subs_info);
+S2 = check_settings(S2);
+[R2, m2] = read_subject_table(S2);
+verifyEqual(tc, m2.table_id, "sub-001_T1_");
+verifyEqual(tc, R2.ID(2), "sub-001_T1");
+verifyEqual(tc, R2.MADRS, R.MADRS);
+verifyEqual(tc, R2.subject, R.subject);                        % from S.id_fields
+end
+
+function test_subject_rows_that_stop_the_run(tc)
+% a subject matching two rows, two subjects matching one row, a column X
+% next to "X T0", one X and time given by two columns, a table column
+% named as S.table_id_field: errors; check_settings refuses tokens that S.id_fields
+% lacks, the options without a table and one token for both
+S = subject_rows_settings(tc, 'subject_rows_stop');
+S = check_settings(S);
+base = table(["sub-001"; "sub-002"; "sub-003"], ["patient"; "control"; "patient"], [34; 29; 41], [1; 2; 3], ...
+    [4; 5; 6], 'VariableNames', {'ID', 'group', 'age', 'MADRS T0', 'MADRS T1'});
+W = base;  W.ID(2) = "SUB-002";  W.ID(3) = "Sub-002";         % two rows for sub-002 (case)
+writetable(W, S.subs_info);
+verifyError(tc, @() read_subject_table(S), 'read_subject_table:two_rows');
+W = base;  W.ID(1) = "sub-2";                                  % sub-002 by its leading zeros, one to one
+writetable(W([1 3], :), S.subs_info);
+R = read_subject_table(S);
+verifyEqual(tc, R.ID, ["sub-002_T0"; "sub-002_T1"; "sub-003_T0"; "sub-003_T1"]);
+verifyEqual(tc, R.subject, ["sub-002"; "sub-002"; "sub-003"; "sub-003"]);
+W = base;  W.MADRS = [1; 1; 1];
+writetable(W, S.subs_info);
+verifyError(tc, @() read_subject_table(S), 'read_subject_table:wide_by');
+W = base;  W.("MADRS_T0") = [1; 2; 3];
+writetable(W, S.subs_info);
+verifyError(tc, @() read_subject_table(S), 'read_subject_table:wide_by');
+W = base;  W.subject = ["a"; "b"; "c"];
+writetable(W, S.subs_info);
+verifyError(tc, @() read_subject_table(S), 'read_subject_table:subject_rows');
+S2 = S;  S2.table_id_field = 'session';
+verifyError(tc, @() check_settings(S2), 'check_settings:subject_rows');
+S2 = S;  S2.subs_info = '';
+verifyError(tc, @() check_settings(S2), 'check_settings:subject_rows');
+S2 = S;  S2.wide_by = 'subject';
+verifyError(tc, @() check_settings(S2), 'check_settings:subject_rows');
 end

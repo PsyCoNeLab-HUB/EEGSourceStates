@@ -21,7 +21,7 @@ def = struct( ...
     'anatomy', '', 'anatomy_individual', false, 'anatomy_fallback', false, ...
     'save_scouts', true, 'orientation', 'normal', 'scout_function', 'mean', 'toolbox_check', 'warn', 'drop_flat_channels', true, 'parallel', true, 'max_workers', 8, ...
     'subs_info', '', 'id_column', 'ID', 'group_column', 'group', 'group_files', {{}}, 'id_fields', '', ...
-    'exchangeability_blocks', '', ...
+    'table_id_field', '', 'wide_by', '', 'exchangeability_blocks', '', ...
     'state_conn', 'wpli', 'NCs', 3:7, 'k_selection', 'stability', 'k_rule', 'tolerance', 'k_fixed', [], 'k_alternatives', 0.1, 'stability', struct('splits', 20, 'reps', 50), 'reps', 200, 'max_iterations', 1000, 'clustering', 'modkmeans', 'clustering_engine', 'fast', 'null_test', struct('n_surrogates', 19, 'reps', 20), 'continuum_test', struct('n_null', 19, 'nulls', {{'recording', 'pooled'}}, 'n_windows', 20000, 'reps', 20, 'splits', 10, 'stab_reps', 5), 'minTime', 5, 'minTime_s', [], 'minTime_dwpli', 0, ...
     'energy_entropy', false, 'network_table', '', 'language_file', '', 'seed', 20261015, ...
     'n_perm', 10000, 'alpha', 0.05, 'correlation_type', 'pearson', 'correlation_test', 'wild_bootstrap', 'group_test', 'permutation', 'label_sets', {{'raw', 'smoothed'}}, ...
@@ -779,6 +779,30 @@ if ~isempty(S.id_fields)
         error('check_settings:id_fields', 'S.id_fields: a token named %s (S.id_column) would replace the IDs', S.id_column);
     end
 end
+% one row per subject (S.table_id_field) and per-time columns (S.wide_by):
+% tokens of S.id_fields, with a subject table
+id_tokens = regexp(S.id_fields, '\(\?<([A-Za-z]\w*)>', 'tokens');
+id_tokens = cellfun(@(c) c{1}, id_tokens, 'UniformOutput', false);
+for fld = {'table_id_field', 'wide_by'}
+    fv = S.(fld{1});
+    if ~(ischar(fv) || (isstring(fv) && isscalar(fv)))
+        error('check_settings:subject_rows', 'S.%s is the name of a token of S.id_fields, or '''' for none', fld{1});
+    end
+    S.(fld{1}) = char(fv);
+    if isempty(S.(fld{1})), continue; end
+    if ~ismember(S.(fld{1}), id_tokens)
+        error('check_settings:subject_rows', ['S.%s = ''%s'' is not a named token of S.id_fields (%s): e.g. ' ...
+            'S.id_fields = ''(?<subject>sub-\\d+)_(?<time>T\\d)'' with S.table_id_field = ''subject'' and ' ...
+            'S.wide_by = ''time'''], fld{1}, S.(fld{1}), some_text(S.id_fields));
+    end
+    if isempty(S.subs_info)
+        error('check_settings:subject_rows', ['S.%s = ''%s'' reads the subject table (S.subs_info), which is '''': ' ...
+            'without a table the columns of S.id_fields are the table'], fld{1}, S.(fld{1}));
+    end
+end
+if ~isempty(S.table_id_field) && strcmp(S.table_id_field, S.wide_by)
+    error('check_settings:subject_rows', 'S.table_id_field and S.wide_by name the same token (%s)', S.wide_by);
+end
 if ~(ischar(S.exchangeability_blocks) || (isstring(S.exchangeability_blocks) && isscalar(S.exchangeability_blocks)))
     error('check_settings:exchangeability_blocks', ['S.exchangeability_blocks is the name of a column of the subject ' ...
         'table (e.g. ''site''), or '''' for none']);
@@ -1104,4 +1128,9 @@ for k = 1:numel(C)
         end
     end
 end
+end
+
+function s = some_text(x)
+s = char(x);
+if isempty(s), s = 'none'; end
 end

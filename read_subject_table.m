@@ -19,10 +19,29 @@ function [T, matched] = read_subject_table(S)
 %   S.data, subject_ids) exactly; an ID of the table without an exact match
 %   that matches one recording, and only one, ignoring case (sub_001 for
 %   SUB_001), or then also ignoring leading zeros of its numbers (sub-1 or
-%   1 for sub-01 or 001: Excel drops them), is replaced by the recording's
-%   ID, so that every stage finds it. A match that is not one to one (two
-%   rows for one recording, two recordings for one row) is not made. Without
-%   S.data (not found) IDs are matched exactly only.
+%   1 for sub-01 or 001: Excel drops them), or then also separators at the
+%   end (sub-001_ for sub-001), is replaced by the recording's ID, so that
+%   every stage finds it. A match that is not one to one (two rows for one
+%   recording, two recordings for one row) is not made. Without S.data (not
+%   found) IDs are matched exactly only.
+%   One row per subject (S.table_id_field, a named token of S.id_fields,
+%   e.g. 'subject'): the ID column holds the subjects, and each recording
+%   takes the row of the subject its file name gives (matched exactly, then
+%   loosely as above); T has one row per recording (ID column: the
+%   recording's ID) and the column S.table_id_field (the subject, as in the
+%   file names). A subject of the file names matching two rows, two
+%   subjects matching one row, or a column of the table named as
+%   S.table_id_field stops the run (read_subject_table:two_rows,
+%   :subject_rows). Columns per time point (S.wide_by, a named token, e.g.
+%   'time'; either kind of table): a column "X T0" (or "X_T0", "X-T0",
+%   "X.T0") whose end is a value of the token in the file names (exactly,
+%   else ignoring case and leading zeros) gives a column X, each recording's
+%   value from the column of its own value; the columns are kept. X already
+%   in the table, or one X and value given by two columns, stops the run
+%   (read_subject_table:wide_by). What was matched and made is in
+%   T.Properties.UserData (subject_rows, wide), which check_subject_table
+%   prints, writing the table used to <S.results>/subject_table_used.csv
+%   (docs/subject_tables.md: examples).
 %   [T, matched] = read_subject_table(S) also returns those replacements
 %   (table: table_id, recording_id), which check_subject_table and
 %   check_sample_sizes print.
@@ -99,7 +118,12 @@ d = unique(T.(S.id_column)(duplicated_ids(T.(S.id_column))));
 if ~isempty(d)
     error('read_subject_table:duplicates', 'Duplicate IDs in %s: %s', S.subs_info, strjoin(d, ', '));
 end
-[T, matched] = match_recording_ids(T, S);
+if isempty(setting(S, 'table_id_field'))
+    [T, matched] = match_recording_ids(T, S);
+else
+    [T, matched] = subject_rows(T, S);             % one row per subject: a row per recording
+end
+T = wide_columns(T, S);
 T = add_id_fields(T, S, false);
 % groups from the start of the IDs (S.group_column = ''): a column group
 % holding them, as get_subject_groups assigns them, so that S.comparisons
@@ -169,7 +193,7 @@ if built
     stems = string(T.Properties.UserData.stems(:));  ids = T.(S.id_column);
 else
     [stems, ids] = recording_stems(S);
-    have = intersect(names, T.Properties.VariableNames);
+    have = setdiff(intersect(names, T.Properties.VariableNames), cellstr(setting(S, 'table_id_field')));
     if ~isempty(have)
         warning('read_subject_table:id_fields', ['S.id_fields: the subject table already has column(s) %s; ' ...
             'the table''s are used'], strjoin(have, ', '));
@@ -296,16 +320,17 @@ end
 
 function [T, matched] = match_recording_ids(T, S)
 % IDs of the table without an exact recording, matched one to one ignoring
-% case (pass 1), then also leading zeros of numbers (pass 2), replaced by
-% the recording's ID
+% case (pass 1), then also leading zeros of numbers (pass 2), then also
+% separators at the end (pass 3: "X_005_" for X_005), replaced by the
+% recording's ID
 matched = table(strings(0, 1), strings(0, 1), 'VariableNames', {'table_id', 'recording_id'});
 rec = recording_ids(S);
 if isempty(rec), return; end
 tid = T.(S.id_column);
 free_r = rec(~ismember(rec, tid));                 % recordings without an exact row
 free_t = find(~ismember(tid, rec) & ~ismissing(tid) & tid ~= "");
-keys = {@(x) lower(strtrim(x)), @(x) regexprep(lower(strtrim(x)), '(?<![0-9])0+(?=[0-9])', '')};
-for pass = 1:2
+keys = loose_keys();
+for pass = 1:numel(keys)
     kr = keys{pass}(free_r);  kt = keys{pass}(tid(free_t));
     done_t = false(size(free_t));  done_r = false(size(free_r));
     for i = 1:numel(free_t)
@@ -319,6 +344,204 @@ for pass = 1:2
     free_t = free_t(~done_t);  free_r = free_r(~done_r);
 end
 T.(S.id_column) = tid;
+end
+
+function keys = loose_keys()
+% the keys of the loose ID matching, pass by pass: case ignored; then also
+% leading zeros of numbers (Excel drops them); then also separators at the
+% end (space, _, -, .)
+keys = {@(x) lower(strtrim(x)), @(x) regexprep(lower(strtrim(x)), '(?<![0-9])0+(?=[0-9])', ''), ...
+    @(x) regexprep(regexprep(lower(strtrim(x)), '(?<![0-9])0+(?=[0-9])', ''), '[\s_\-.]+$', '')};
+end
+
+function [L, matched] = subject_rows(T, S)
+% one row per subject (S.table_id_field, a token of S.id_fields): each
+% recording takes the row of its subject, matched on the token's value in
+% its file name exactly, then loosely (loose_keys) one to one; the long
+% table has a row per recording (S.id_column: the recording's ID) and the
+% column S.table_id_field (the subject, as in the file names). A
+% recording matching two rows, or two subjects of the recordings matching
+% one row, stops the run; so do recordings of one ID whose files give
+% different subjects. The subjects without a recording and the recordings
+% without a row are in L.Properties.UserData.subject_rows (printed by
+% check_subject_table)
+f = setting(S, 'table_id_field');
+if ismember(f, T.Properties.VariableNames)
+    error('read_subject_table:subject_rows', ['S.table_id_field = ''%s'': %s has a column %s besides its ID column ' ...
+        '%s; with one row per subject the column %s holds the IDs of the rows (rename the table''s)'], f, ...
+        S.subs_info, f, S.id_column, f);
+end
+[stems, ids] = recording_stems(S);
+if isempty(ids)
+    error('read_subject_table:subject_rows', ['S.table_id_field = ''%s'' (one row per subject) needs the ' ...
+        'recordings (S.data with S.file_pattern, or the stage 1 outputs in S.results) to give each its row'], f);
+end
+[subject, rid] = recording_tokens(S, stems, ids, f);
+tid = T.(S.id_column);
+vals = unique(subject(~ismissing(subject)), 'stable');
+[~, row] = ismember(vals, tid);                    % exact
+matched = table(strings(0, 1), strings(0, 1), 'VariableNames', {'table_id', 'recording_id'});
+keys = loose_keys();
+for pass = 1:numel(keys)
+    free_v = find(row == 0);
+    free_t = setdiff((1:height(T))', row(row > 0));
+    free_t = free_t(~ismissing(tid(free_t)) & tid(free_t) ~= "");
+    if isempty(free_v) || isempty(free_t), break; end
+    kv = keys{pass}(vals(free_v));  kt = keys{pass}(tid(free_t));
+    for i = 1:numel(free_v)
+        h = find(kt == kv(i));
+        if numel(h) > 1
+            error('read_subject_table:two_rows', ['Subject %s (S.table_id_field = ''%s'', in the recordings'' ' ...
+                'names) matches %d rows of %s: %s'], vals(free_v(i)), f, numel(h), S.subs_info, strjoin(tid(free_t(h)), ', '));
+        end
+        if isscalar(h)
+            if nnz(kv == kt(h)) > 1
+                error('read_subject_table:two_rows', ['Row %s of %s matches subjects %s of the recordings'' names ' ...
+                    '(S.table_id_field = ''%s''): name each the same way in the table and the file names'], ...
+                    tid(free_t(h)), S.subs_info, strjoin(vals(free_v(kv == kt(h))), ', '), f);
+            end
+            row(free_v(i)) = free_t(h);
+            matched(end + 1, :) = {tid(free_t(h)), vals(free_v(i))}; %#ok<AGROW>
+        end
+    end
+end
+[has, k] = ismember(subject, vals);
+r = zeros(size(subject));
+r(has) = row(k(has));
+keep = r > 0;
+L = T(r(keep), :);
+L.(S.id_column) = rid(keep);
+L.(f) = subject(keep);                             % as in the file names (one per row: two stop the run)
+L = movevars(L, f, 'After', S.id_column);
+u = L.Properties.UserData;
+if ~isstruct(u), u = struct(); end
+u.subject_rows = struct('field', f, 'n_subjects', numel(unique(r(keep))), ...
+    'no_recording', tid(setdiff((1:height(T))', r(keep))), 'no_row', rid(~keep));
+L.Properties.UserData = u;
+end
+
+function [v, ids] = recording_tokens(S, stems, ids, name)
+% the value of the token name of S.id_fields in each recording's file name,
+% as written, one per recording ID (missing when the name does not match);
+% files of one ID that give different values stop the run
+tok = regexp(cellstr(stems), S.id_fields, 'names', 'once');
+v = strings(numel(stems), 1);  v(:) = missing;
+for i = 1:numel(stems)
+    if ~isempty(tok{i}) && ~isempty(tok{i}.(name)), v(i) = strtrim(string(tok{i}.(name))); end
+end
+[u, ~, j] = unique(ids, 'stable');
+w = strings(numel(u), 1);  w(:) = missing;
+for k = 1:numel(u)
+    x = unique(v(j == k & ~ismissing(v)));
+    if numel(x) > 1
+        error('read_subject_table:id_fields_values', ['Recording %s: its files give the token %s of S.id_fields ' ...
+            'the values %s'], u(k), name, strjoin(x, ', '));
+    end
+    if isscalar(x), w(k) = x; end
+end
+v = w;  ids = u;
+end
+
+function T = wide_columns(T, S)
+% S.wide_by (a token of S.id_fields, e.g. time): a column "X T0", "X_T0",
+% "X-T0" or "X.T0" whose suffix is a value of the token in the recordings'
+% names (exactly, else ignoring case and leading zeros, one value) gives
+% the column X: each recording's value from the column of its own value of
+% the token (missing without one). The columns are kept; X already in the
+% table, or one X and value given by two columns, stops the run. What was
+% taken is in T.Properties.UserData.wide (printed by check_subject_table)
+w = setting(S, 'wide_by');
+if isempty(w), return; end
+[stems, ids] = recording_stems(S);
+if isempty(ids)
+    error('read_subject_table:wide_by', ['S.wide_by = ''%s'' needs the recordings (S.data with S.file_pattern, ' ...
+        'or the stage 1 outputs in S.results) to read each one''s %s'], w, w);
+end
+[val, rid] = recording_tokens(S, stems, ids, w);
+times = unique(val(~ismissing(val)), 'stable');
+[ok, k] = ismember(T.(S.id_column), rid);
+tv = strings(height(T), 1);  tv(:) = missing;
+tv(ok) = val(k(ok));
+skip = [{S.id_column, setting(S, 'table_id_field')}, joined_columns(T)];
+names = setdiff(T.Properties.VariableNames, skip, 'stable');
+keys = loose_keys();
+keys = keys(1:2);                                  % a suffix: case and leading zeros
+labels = ["exact", "case", "zeros"];
+src = strings(0, 1);  base = strings(0, 1);  tval = strings(0, 1);  how = strings(0, 1);
+for c = string(names)
+    p = regexp(c, '[ _\-.]');                      % the separators of the name
+    p = p(p > 1 & p < strlength(c));
+    hit = zeros(0, 2);  by = "";
+    for pass = 0:numel(keys)
+        for q = p
+            s = extractAfter(c, q);
+            if pass == 0
+                t = find(times == s);
+            else
+                t = find(keys{pass}(times) == keys{pass}(s));
+            end
+            hit = [hit; repmat(q, numel(t), 1), t(:)]; %#ok<AGROW>
+        end
+        if ~isempty(hit), by = labels(pass + 1); break; end
+    end
+    if isempty(hit), continue; end
+    if size(hit, 1) > 1
+        error('read_subject_table:wide_by', ['Column "%s" of %s: its end fits several values of %s (%s): rename ' ...
+            'it'], c, S.subs_info, w, strjoin(times(hit(:, 2)), ', '));
+    end
+    src(end + 1, 1) = c;  base(end + 1, 1) = extractBefore(c, hit(1));          %#ok<AGROW>
+    tval(end + 1, 1) = times(hit(2));  how(end + 1, 1) = by;                      %#ok<AGROW>
+end
+info = table(src, base, tval, how, 'VariableNames', {'column', 'name', 'value', 'matched'});
+missing_any = strings(0, 1);
+for b = unique(base, 'stable')'
+    m = base == b;
+    [~, first] = unique(tval(m), 'stable');
+    if nnz(m) ~= numel(first)
+        cs = src(m);  tv2 = tval(m);
+        d = tv2(setdiff(1:nnz(m), first));
+        error('read_subject_table:wide_by', 'Columns %s of %s all give %s at %s %s: keep one', ...
+            strjoin('"' + cs(ismember(tv2, d)) + '"', ', '), S.subs_info, b, w, strjoin(unique(d), ', '));
+    end
+    if ismember(b, T.Properties.VariableNames) || ismember(b, skip)
+        error('read_subject_table:wide_by', ['%s has a column "%s" and the per-%s columns %s (S.wide_by): ' ...
+            'rename one, so that "%s" is the value of each recording''s own %s'], S.subs_info, b, w, ...
+            strjoin('"' + src(m) + '"', ', '), b, w);
+    end
+    cs = src(m);  ts = tval(m);
+    numeric = all(arrayfun(@(x) isnumeric(T.(x)) || islogical(T.(x)), cs));
+    if numeric, v = nan(height(T), 1); else, v = strings(height(T), 1); v(:) = missing; end
+    for i = 1:numel(cs)
+        r = tv == ts(i);
+        x = T.(cs(i));
+        if numeric, v(r) = double(x(r)); else, v(r) = string(x(r)); end
+    end
+    T.(b) = v;
+    if any(~ismember(tv(ok), ts)), missing_any(end + 1) = b; end %#ok<AGROW>
+end
+if ~numel(base)
+    warning('read_subject_table:wide_by_none', ['S.wide_by = ''%s'': no column of %s ends with a value of %s ' ...
+        '(%s) after a space, _, - or .'], w, S.subs_info, w, strjoin(times, ', '));
+end
+T = numeric_text_columns(T, S.id_column);
+u = T.Properties.UserData;
+if ~isstruct(u), u = struct(); end
+u.wide = info;
+u.wide_missing = missing_any;
+u.wide_no_value = T.(S.id_column)(ok & ismissing(tv));
+T.Properties.UserData = u;
+end
+
+function c = joined_columns(T)
+c = {};
+u = T.Properties.UserData;
+if isstruct(u) && isfield(u, 'joined'), c = u.joined; end
+end
+
+function v = setting(S, name)
+% a setting of S that tables read before check_settings sets its default
+v = '';
+if isfield(S, name) && ~isempty(S.(name)), v = char(S.(name)); end
 end
 
 function c = all_covariates(S)
