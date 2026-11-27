@@ -146,7 +146,9 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
   covariates, Freedman & Lane 1983; sign flips (`S.group_test =
   'sign_flip'`, independent and symmetric errors): Winkler et al. 2014;
   the max-statistic over a family:
-  Westfall & Young 1993; maxima over tests of different degrees of
+  Westfall & Young 1993; its step-down form (`p_maxT`, `p_maxT_family`):
+  Westfall & Young 1993, Ge et al. 2003, the closed testing it equals:
+  Marcus et al. 1976; maxima over tests of different degrees of
   freedom: Alberton et al. 2020; exchangeability blocks and variance
   groups (`S.exchangeability_blocks`): Winkler et al. 2014, 2015.
 - Paired (within-subject) comparisons: sign flips of the differences,
@@ -226,6 +228,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Freedman D, Lane D (1983). A nonstochastic interpretation of reported significance levels. *J Bus Econ Stat* 1:292–298. <https://doi.org/10.1080/07350015.1983.10509354>
 - Frei E, Gamma A, Pascual-Marqui R, Lehmann D, Hell D, Vollenweider FX (2001). Localization of MDMA-induced brain activity in healthy volunteers using low resolution brain electromagnetic tomography (LORETA). *Hum Brain Mapp* 14:152–165. <https://doi.org/10.1002/hbm.1049>
 - Gaser C, Dahnke R, Thompson PM, Kurth F, Luders E, the Alzheimer's Disease Neuroimaging Initiative (2024). CAT: a computational anatomy toolbox for the analysis of structural MRI data. *GigaScience* 13:giae049. <https://doi.org/10.1093/gigascience/giae049>
+- Ge Y, Dudoit S, Speed TP (2003). Resampling-based multiple testing for microarray data analysis. *Test* 12:1–77. <https://doi.org/10.1007/BF02595811>
 - Goncharova II, McFarland DJ, Vaughan TM, Wolpaw JR (2003). EMG contamination of EEG: spectral and topographical characteristics. *Clin Neurophysiol* 114:1580–1593. <https://doi.org/10.1016/S1388-2457(03)00093-2>
 - Gramfort A, Luessi M, Larson E, Engemann DA, Strohmeier D, Brodbeck C, et al. (2013). MEG and EEG data analysis with MNE-Python. *Front Neurosci* 7:267. <https://doi.org/10.3389/fnins.2013.00267>
 - Gramfort A, Papadopoulo T, Olivi E, Clerc M (2010). OpenMEEG: opensource software for quasistatic bioelectromagnetics. *Biomed Eng Online* 9:45. <https://doi.org/10.1186/1475-925X-9-45>
@@ -250,6 +253,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Long JS, Ervin LH (2000). Using heteroscedasticity consistent standard errors in the linear regression model. *Am Stat* 54:217–224. <https://doi.org/10.1080/00031305.2000.10474549>
 - MacKinnon JG (2013). Thirty years of heteroskedasticity-robust inference. In: *Recent Advances and Future Directions in Causality, Prediction, and Specification Analysis*, Springer, 437–461. <https://doi.org/10.1007/978-1-4614-1653-1_17>
 - MacKinnon JG, White H (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *J Econom* 29:305–325. <https://doi.org/10.1016/0304-4076(85)90158-7>
+- Marcus R, Peritz E, Gabriel KR (1976). On closed testing procedures with special reference to ordered analysis of variance. *Biometrika* 63:655–660. <https://doi.org/10.1093/biomet/63.3.655>
 - Maris E, Oostenveld R (2007). Nonparametric statistical testing of EEG- and MEG-data. *J Neurosci Methods* 164:177–190. <https://doi.org/10.1016/j.jneumeth.2007.03.024>
 - Moddemeijer R (1989). On estimation of entropy and mutual information of continuous distributions. *Signal Processing* 16:233–248. <https://doi.org/10.1016/0165-1684(89)90132-1>
 - Murray MM, Brunet D, Michel CM (2008). Topographic ERP analyses: a step-by-step tutorial review. *Brain Topogr* 20:249–264. <https://doi.org/10.1007/s10548-008-0054-5>

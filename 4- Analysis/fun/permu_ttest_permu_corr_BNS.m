@@ -104,8 +104,8 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %     tail probability on its degrees of freedom: t_to_z, PALM's palm_gtoz),
 %     and the largest over the family compared with the largest of each
 %     permutation (max-statistic, Westfall-Young): p_maxT_family (each
-%     test, family-wise over the family) and family_p (the smallest, the
-%     family as a whole); Benjamini-Hochberg q within the family
+%     test, family-wise over the family, step-down: stepdown_maxT) and
+%     family_p (the smallest, the family as a whole); Benjamini-Hochberg q within the family
 %     (q_fdr, a description); run_statistics then selects families and
 %     decides (family_adjust: p_bb, significant); seeds fixed;
 %     figures closed after saving, old figures and tables of the
@@ -222,7 +222,7 @@ for k = 1:numel(S.comparisons)
     end
     [Zu, un] = unit_covariates(U, Zr, rn);
     [Z, names] = usable_covariates(Zu, un, cmp.name, grp);
-    first = numel(G) + 1;  fmax = [];             % the family's largest |z| in each permutation
+    first = numel(G) + 1;  fnull = [];            % the family's |z| in each permutation
     for f = feats'
         Y = Y_all(char(f));
         own = own_covariates(f, names, S, opts);     % not adjusted for itself
@@ -244,7 +244,7 @@ for k = 1:numel(S.comparisons)
             otherwise
                 [R, D] = perm_ancova_maxT(Y(U.rows, :), U.isA, Zf, po);
         end
-        [fmax, z_obs] = add_to_family_max(fmax, D);
+        [fnull, z_obs] = add_to_family_null(fnull, D);
         cols = {'state', 'diff', 't', 'df', 'p_unc', 'p_maxT', 'g', 'g_ci_low', 'g_ci_high', 'g_unadjusted', ...
             'g_unadjusted_ci_low', 'g_unadjusted_ci_high', 'nB', 'nA', 'meanB', 'sdB', 'meanA', 'sdA'};
         if paired_any                               % d_z: paired comparisons only (NaN for the others)
@@ -261,7 +261,7 @@ for k = 1:numel(S.comparisons)
         R.state(:) = state_numbers(F, f, height(R));
         G{end + 1} = R; %#ok<AGROW>
     end
-    G(first:end) = family_wise(G(first:end), fmax);
+    G(first:end) = family_wise(G(first:end), fnull);
 end
 if ~isempty(G)
     G = vertcat(G{:});
@@ -318,7 +318,7 @@ for k = 1:numel(sets)
     end
     [Zc, zc_names] = covariate_matrix(T(insub, :), cs.covariates, categorical_list(S));
     [Zc, zc_names] = usable_covariates(Zc, zc_names, cs.name, []);
-    Ck = {};  fmax = -inf(S.n_perm, 1);         % the family's largest |z| in each permutation
+    Ck = {};  fnull = [];                        % the family's |z| in each permutation
     skipped = strings(0, 1);                       % scales with too few subjects (said, not silent)
     for f = feats'
         Y = Y_all(char(f));
@@ -340,7 +340,7 @@ for k = 1:numel(sets)
             po = struct('n_perm', S.n_perm, 'seed', S.seed, 'type', S.correlation_type, 'method', S.correlation_test, ...
                 'blocks', cblocks);
             [R, D] = perm_partial_corr_maxT(Y, x, Zf, po);
-            [fmax, z_obs] = add_to_family_max(fmax, D);
+            [fnull, z_obs] = add_to_family_null(fnull, D);
             R.z_family = z_obs(:);
             if clusters, R = [R, cluster_columns(D, F, f, opts)]; end %#ok<AGROW>
             R = addvars(R, repmat(string(list_or_none(names_f)), height(R), 1), repmat(f, height(R), 1), ...
@@ -356,7 +356,7 @@ for k = 1:numel(sets)
             cs.name, family, size(Zc, 2), strjoin(skipped, ', '));
     end
     if isempty(Ck), continue; end
-    Ck = family_wise(Ck, fmax);
+    Ck = family_wise(Ck, fnull);
     Ck = vertcat(Ck{:});
     Ck.q_fdr = fdr_bh(Ck.p_unc);
     Ck = addvars(Ck, repmat(string(cs.name), height(Ck), 1), 'Before', 1, 'NewVariableNames', 'CorrelationSet');
@@ -476,37 +476,36 @@ catch err
 end
 end
 
-function [fmax, z_obs] = add_to_family_max(fmax, D)
+function [fnull, z_obs] = add_to_family_null(fnull, D)
 % the tests of one feature (D of perm_ancova_maxT, perm_paired_maxT or
 % perm_partial_corr_maxT, on the permutations every test of the family
-% shares) added to the family's largest |z| in each permutation (fmax
+% shares) added as columns to the family's |z| in each permutation (fnull
 % empty: the first feature, as many permutations as D has: n_perm, or the
-% 2^n - 1 sign patterns of an exhaustive paired test); z_obs: their |z| in
-% the data (t_to_z; perm_ancova_maxT gives z already, with df Inf)
-if isempty(fmax), fmax = -inf(size(D.T, 1), 1); end
+% 2^n - 1 sign patterns of an exhaustive paired test; NaN: a test not
+% done); z_obs: their |z| in the data (t_to_z; perm_ancova_maxT gives z
+% already, with df Inf), in the order of the rows of the feature's table
 z_obs = abs(t_to_z(D.t_obs, D.df));
-fmax = max(fmax, max(abs(t_to_z(D.T, repmat(D.df, size(D.T, 1), 1))), [], 2));   % max omits NaN (tests not done)
+fnull = [fnull, abs(t_to_z(D.T, repmat(D.df, size(D.T, 1), 1)))];
 end
 
-function Rs = family_wise(Rs, fmax)
+function Rs = family_wise(Rs, fnull)
 % p_maxT_family of every test of a family (the result tables Rs of its
-% features, each with z_family), from the family's largest |z| in each
-% permutation: the share of permutations whose largest |z| is at least the
-% test's |z| (one plus, over n_perm + 1); family_p, the same for every row:
-% the smallest of them, the p of the family as a whole (its largest |z|
-% against the permutations' largest). The single-step max-statistic
-% (Westfall & Young 1993) as PERMUTOOLS' permuttest2 computes it with
-% 'correct' true (Crosse et al. 2024; permuttest2.m lines 208-221: the
-% largest |t| over the variables in each permutation, p = (1 + #{max >=
-% |t|}) / (n_perm + 1)), and FieldTrip's ft_statistics_montecarlo with
-% correctm 'max' (lines 347-352); validated against permuttest2 in
-% docs/validation.md ("Multiple testing: the max-statistic family test")
+% features, each with z_family, in the order of the columns of fnull), from
+% the family's |z| in each permutation: step-down max-T (stepdown_maxT;
+% Westfall & Young 1993): the most significant test against
+% the family's largest |z| in each permutation (one plus the permutations
+% at least as large, over n_perm + 1), each next one against the largest
+% over the tests not more significant, the p kept in the order of the |z|.
+% family_p, the same for every row: the smallest of them, the p of the
+% family as a whole (its largest |z| against the permutations' largest),
+% the single-step max-statistic's: as PERMUTOOLS' permuttest2 computes it
+% with 'correct' true (Crosse et al. 2024; permuttest2.m lines 208-221) and
+% FieldTrip's ft_statistics_montecarlo with correctm 'max' (lines
+% 347-352), validated against permuttest2 in docs/validation.md
+% ("Multiple testing: the max-statistic family test")
 z = cell2mat(cellfun(@(R) R.z_family, Rs(:), 'UniformOutput', false));
-n_perm = numel(fmax);
 p = nan(size(z));
-for i = find(~isnan(z))'
-    p(i) = (1 + sum(fmax >= z(i) * (1 - 1e-10))) / (n_perm + 1);   % a permutation equal to the data counts despite rounding
-end
+if ~isempty(z), p = reshape(stepdown_maxT(z, fnull), size(z)); end
 fp = min(p, [], 'omitnan');
 if isempty(fp), fp = NaN; end
 i0 = 0;

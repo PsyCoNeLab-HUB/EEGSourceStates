@@ -74,7 +74,10 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 %   raw values of the column's subjects), diff (B - A, or
 %   the adjusted difference b1), t (Welch t, or G with covariates), df (its
 %   Welch-Satterthwaite or Aspin-Welch degrees of freedom), p_unc, p_maxT
-%   (FWER across the K columns: the largest |z| of each permutation),
+%   (FWER across the K columns: step-down max-T on |z|, stepdown_maxT;
+%   the most significant column against the largest |z| of each
+%   permutation, each next one against the largest over the columns not
+%   more significant),
 %   g, g_ci_low, g_ci_high: the effect size of the difference tested, on
 %   the subjects of the test, with a bias-corrected and accelerated (BCa)
 %   bootstrap CI (n_boot resamples within each group; bca_interval, as
@@ -183,13 +186,12 @@ t_obs(~isfinite(t_obs)) = NaN;
 dfw(isnan(t_obs)) = NaN;
 z_obs = t_to_z(t_obs, dfw);
 valid = ~isnan(z_obs);
-p_unc = nan(1, K);  p_max = nan(1, K);
-maxZ = max(abs(Zp(:, valid)), [], 2);
+p_unc = nan(1, K);
 for j = find(valid)
     thr = abs(z_obs(j)) * (1 - 1e-10);        % a permutation equal to the data counts despite rounding
     p_unc(j) = (1 + sum(abs(Zp(:, j)) >= thr)) / (opts.n_perm + 1);
-    p_max(j) = (1 + sum(maxZ >= thr)) / (opts.n_perm + 1);
 end
+p_max = stepdown_maxT(abs(z_obs), abs(Zp));   % step-down max-T over the K columns
 R = table((1:K)', nA', nB', mA', mB', dif', t_obs', dfw', p_unc', p_max', g', glo', ghi', gu', gulo', guhi', sA', sB', ...
     'VariableNames', {'state', 'nA', 'nB', 'meanA', 'meanB', 'diff', 't', 'df', 'p_unc', 'p_maxT', 'g', ...
                       'g_ci_low', 'g_ci_high', 'g_unadjusted', 'g_unadjusted_ci_low', 'g_unadjusted_ci_high', 'sdA', 'sdB'});

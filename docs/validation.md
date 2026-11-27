@@ -869,8 +869,18 @@ t of a partial r into the |z| of the same tail probability on its
 degrees of freedom, so that tests of different N weigh the same. The
 family's largest |z| is compared with the
 largest of each permutation (Westfall & Young 1993): `family_p`, the family
-as a whole, and `p_maxT_family`, each test against the family's maximum.
-The families are selected by Benjamini–Hochberg over `family_p`, and a test
+as a whole. `p_maxT_family` is each test's step-down max-T p
+(`stepdown_maxT.m`; Westfall & Young 1993; Ge et al. 2003): the strongest
+test against the family's maximum in each permutation (its p is
+`family_p`), each next one against the maximum over the tests not
+stronger than it, the p-values kept in the order of the |z|. It controls
+the family-wise error as the single-step test does (each test against the
+family's maximum: the pipeline's `p_maxT_family` before 1.5.0, and
+PERMUTOOLS' and PALM's correction), with p-values equal or smaller: it is
+the closed testing (Marcus et al. 1976) of the max-T tests of every subset
+of the family, which `test_reference_statistics` checks by enumerating the
+subsets. `p_maxT`, over the states, channels or regions of one feature, is
+the step-down over that feature's tests. The families are selected by Benjamini–Hochberg over `family_p`, and a test
 of a selected family is significant when `p_bb` = `p_maxT_family` × F / R
 ≤ alpha (Benjamini & Bogomolov 2014, with family-wise error within the
 families). Family and test agree: a selected family has at least one
@@ -901,8 +911,10 @@ its second argument for the first check):
   thing on different random permutations): 5 datasets of 2 features × 10
   states, 19,999 permutations: family p 0.2051 / 0.2019, 0.0044 / 0.0045,
   0.1881 / 0.1909, 0.0391 / 0.0397, 0.0001 / 0.0001 (ours / PERMUTOOLS);
-  the 20 tests' p-values correlate r ≥ 0.9999, largest difference 0.009
-  (Monte Carlo SD of a p of 0.05: 0.0015 per estimate).
+  the 20 tests' single-step p-values (PERMUTOOLS' correction) correlate
+  r ≥ 0.9999, largest difference 0.008 (Monte Carlo SD of a p of 0.05:
+  0.0015 per estimate). The step-down `p_maxT_family` is never above the
+  single-step p, and below it for 93 of the 100 tests.
 - **Calibration, no effect anywhere** (1000 simulated studies each, 499
   permutations): group comparison of 20 against 30 subjects, the smaller
   group twice as variable, age as covariate, 10% missing values in one
@@ -914,20 +926,26 @@ its second argument for the first check):
   whole adjustment (`family_adjust`) over 10 null families of 5 tests, 400
   runs, 199 permutations: a significant test in 6.0% of runs (the
   Simes–FDR rule: 0%, its floor 5 / 200 being above alpha / F = 0.005).
+  The family p, and so these shares, are the same with the step-down
+  `p_maxT_family` (a null run has a significant test only when a family is
+  selected, and the strongest test of a selected family is significant
+  with either).
 - **Simes–FDR rule against max-statistic**: 15 families of 10 features × 10 states
   (correlated 0.3), 40 + 40 subjects, 9,999 permutations, 20 datasets per
   scenario; share of the planted tests found significant, and datasets
-  with at least one false positive anywhere in the run:
+  with at least one false positive anywhere in the run, with the
+  single-step `p_maxT_family` (before 1.5.0) and the step-down:
 
-  | Signal (all in one family) | Found, Simes–FDR | Found, max-statistic | Runs with a false positive, Simes–FDR | max-statistic |
-  |---|---|---|---|---|
-  | one strong test, d = 1.5 | 0.00 | 1.00 | 0 / 20 | 1 / 20 |
-  | 30 tests, d = 0.6 | 0.07 | 0.04 | 0 / 20 | 3 / 20 |
-  | 30 tests, d = 0.8 | 0.51 | 0.26 | 4 / 20 | 2 / 20 |
+  | Signal (all in one family) | Found, Simes–FDR | Found, single-step | Found, step-down | Runs with a false positive, Simes–FDR | single-step | step-down |
+  |---|---|---|---|---|---|---|
+  | one strong test, d = 1.5 | 0.00 | 1.00 | 1.00 | 0 / 20 | 1 / 20 | 1 / 20 |
+  | 30 tests, d = 0.6 | 0.07 | 0.04 | 0.04 | 0 / 20 | 3 / 20 | 3 / 20 |
+  | 30 tests, d = 0.8 | 0.51 | 0.26 | 0.27 | 4 / 20 | 2 / 20 | 2 / 20 |
 
   The Simes–FDR rule can never find a lone strong test; the max-statistic
   test finds about half as many tests of an effect spread over a third of
-  a family. Neither controls the chance of any false positive in a run:
+  a family, the step-down slightly more than the single-step (0.27 against
+  0.26 at d = 0.8), with no more false positives. Neither controls the chance of any false positive in a run:
   Benjamini–Bogomolov controls the error averaged over the selected
   families (a null family selected with the true one brings its
   strongest test along).
@@ -972,6 +990,7 @@ them:
 | Region neighbours | Brainstorm's vertex adjacency of the cortex (`VertConn`, `tess_vertconn`) | read (`psd_adjacency.m`) | the same pairs as the cortex triangles (`test_psd`) |
 | Cluster test | FieldTrip `clusterstat` (commit 0beabe6) as `ft_statistics_montecarlo` calls it: `maxsum`, parametric threshold per column, `correcttail = 'prob'` (Maris & Oostenveld 2007) | adapted to take every permutation at once (`cluster_perm_test.m`); FieldTrip's own loop is 3.5 times slower | the same clusters, masses and p as FieldTrip's `clusterstat` on 3 maps × 3,000 permutations (`test_psd`); null below |
 | Family max-statistic | PERMUTOOLS `permuttest2` max correction (Crosse et al. 2024; lines 208–221), FieldTrip `correctm = 'max'` (Westfall & Young 1993) | adapted to tests of different N, covariates and missing values on shared permutations (`permu_ttest_permu_corr_BNS.m`) | against `permuttest2` (above) |
+| Step-down max-T (`p_maxT`, `p_maxT_family`) | Westfall & Young 1993; Ge et al. 2003 (the step-down maxT procedure) | `stepdown_maxT.m`, on the same permutations | equal to the closed testing of the max-T tests of every subset (Marcus et al. 1976), enumerated; its smallest p equal to the single-step p, which equals PERMUTOOLS' and PALM's (`test_reference_statistics`) |
 | t to z before the maximum | PALM `palm_gtoz` (Winkler et al. 2014), as for maxima over contrasts (Alberton et al. 2020) | its formula (`t_to_z.m`) | equal to `palm_gtoz` (`test_reference_statistics`) |
 | Group test statistic and its df, z per permutation | PALM's v statistic with variance groups (`fastv`, `-vg`, `-twotail`; Winkler et al. 2014) | adapted (`welch_G.m`, `perm_ancova_maxT.m`): the same statistic, df and z, on the pipeline's shared permutations | against PALM itself (below) |
 | Benjamini–Hochberg | Benjamini & Hochberg 1995; MATLAB `mafdr(p, 'BHFDR', true)` | `fdr_bh.m` | equal to `mafdr` (`test_static_decisions`) |

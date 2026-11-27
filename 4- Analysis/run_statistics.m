@@ -86,8 +86,10 @@ function failures = run_statistics(S)
 % correlation set, for one band and inverse method. Every test of a family
 % runs on the same permutations, so the family's largest statistic can be
 % compared with the largest of each permutation (max-statistic, Westfall-
-% Young): family_p, the family as a whole, and p_maxT_family, each test
-% against it. The families of the whole run are selected by Benjamini-
+% Young): family_p, the family as a whole, and p_maxT_family, each test's
+% step-down max-T p (the strongest test against the largest of each
+% permutation, each next one against the largest over the tests not
+% stronger; stepdown_maxT). The families of the whole run are selected by Benjamini-
 % Hochberg over their family_p, and a test of a selected family is
 % significant when p_bb = p_maxT_family x F / R <= alpha (Benjamini-
 % Bogomolov: family_q, family_selected, p_bb, significant; family_adjust).

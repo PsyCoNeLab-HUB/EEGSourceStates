@@ -1028,10 +1028,7 @@ o = struct('n_perm', 999, 'seed', 2, 'type', 'Pearson');
 [R, D] = perm_partial_corr_maxT(Y, x, [], o);
 verifyEqual(tc, D.df, inf(1, 3));                               % z
 verifyEqual(tc, D.t_obs, t_to_z(R.t_hc3', R.n' - 2), 'AbsTol', 1e-12);
-mx = max(abs(D.T), [], 2);
-for j = 1:3
-    verifyEqual(tc, R.p_maxT(j), (1 + sum(mx >= abs(D.t_obs(j)) * (1 - 1e-10))) / (o.n_perm + 1), 'AbsTol', 1e-12);
-end
+verifyEqual(tc, R.p_maxT', stepdown_maxT(abs(D.t_obs), abs(D.T)), 'AbsTol', 1e-12);   % step-down max-T on |z|
 [~, top] = max(abs(D.T), [], 2);
 verifyLessThan(tc, mean(top == 3), 0.45);                       % about a third
 R2 = perm_partial_corr_maxT(Y(:, 1:2), x, [], o);

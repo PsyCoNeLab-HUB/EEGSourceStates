@@ -60,7 +60,8 @@ function [R, D] = perm_paired_maxT(Y1, Y0, Z, opts)
 %   perm_ancova_maxT (its 'B' is the side whose effect is reported, here
 %   Y1): state, nA, nB (both the number of pairs), meanA, meanB (of Y0 and
 %   Y1 on the column's pairs), diff (mean of Y1 - Y0, or b0), t, df, p_unc,
-%   p_maxT (FWER over the K columns: the largest |z| of each draw), g,
+%   p_maxT (FWER over the K columns: step-down max-T on |z|,
+%   stepdown_maxT), g,
 %   g_ci_low, g_ci_high, g_unadjusted, g_unadjusted_ci_low,
 %   g_unadjusted_ci_high, sdA, sdB, d_z.
 [n, K] = size(Y1);
@@ -110,13 +111,12 @@ dfw(isnan(t_obs)) = NaN;
 z_obs = t_to_z(t_obs, dfw);
 valid = ~isnan(z_obs);
 N = size(F, 2);
-p_unc = nan(1, K);  p_max = nan(1, K);
-maxZ = max(abs(Zp(:, valid)), [], 2);
+p_unc = nan(1, K);
 for j = find(valid)
     thr = abs(z_obs(j)) * (1 - 1e-10);            % a draw equal to the data counts despite rounding
     p_unc(j) = (1 + sum(abs(Zp(:, j)) >= thr)) / (N + 1);
-    p_max(j) = (1 + sum(maxZ >= thr)) / (N + 1);
 end
+p_max = stepdown_maxT(abs(z_obs), abs(Zp));       % step-down max-T over the K columns
 R = table((1:K)', nn', nn', m0', m1', dif', t_obs', dfw', p_unc', p_max', g', glo', ghi', gu', gulo', guhi', ...
     s0', s1', dz', 'VariableNames', {'state', 'nA', 'nB', 'meanA', 'meanB', 'diff', 't', 'df', 'p_unc', 'p_maxT', ...
     'g', 'g_ci_low', 'g_ci_high', 'g_unadjusted', 'g_unadjusted_ci_low', 'g_unadjusted_ci_high', 'sdA', 'sdB', 'd_z'});

@@ -15,8 +15,9 @@ function [tabs, fams] = family_adjust(tabs, fam, alpha, n_perm)
 %   largest. The F families with a family_p are selected by Benjamini-
 %   Hochberg at alpha over their family_p (family_q, family_selected; R
 %   selected). In a selected family a test is significant when its
-%   family-wise p (p_maxT_family: its |z| against the family's largest in
-%   each permutation) is at most alpha * R / F:
+%   family-wise p (p_maxT_family, step-down max-T: its |z| against the
+%   largest over the family's tests not more significant, in each
+%   permutation; stepdown_maxT) is at most alpha * R / F:
 %   p_bb = min(1, p_maxT_family * F / R), NaN in the families not selected,
 %   significant = p_bb <= alpha. This keeps the family-wise error averaged
 %   over the selected families at alpha (Benjamini & Bogomolov 2014, JRSS-B

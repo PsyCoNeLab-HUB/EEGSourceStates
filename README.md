@@ -88,6 +88,11 @@ its own: the same code, with a template set up for static analyses.
     recordings of 300 s at 1000 Hz in alpha), in the surrogate test,
     which holds about 14 GB of windows and 10.5 GB of region signals;
     9.4 GB without the test (`S.null_test.n_surrogates = 0`).
+  - The statistics keep every test's statistic in each permutation for
+    the step-down max-T of its family: 8 bytes × permutations × the
+    family's tests, e.g. about 0.3 GB for 50,000 permutations × 68
+    regions × 12 scores (a correlation set of the PSD analysis), about
+    2 GB at 400 regions.
 - Toolboxes (tested versions and details in `docs/toolboxes.md`):
 
 | Toolbox | Used for | Needed for |
@@ -448,8 +453,10 @@ reading any state result:
    another seed: more permutations settle it).
 3. The tables in `<tag>/`. A family is one feature family and one
    comparison or correlation set. In each table:
-   - `p_maxT_family` is the test's family-wise p over its family (its
-     statistic against the family's largest in each permutation);
+   - `p_maxT_family` is the test's family-wise p over its family
+     (step-down max-T: the strongest test against the family's largest
+     statistic in each permutation, each next one against the largest of
+     the tests not stronger than it);
    - `family_p` tests the family as a whole; the families of the run are
      selected on it (Benjamini–Hochberg: `family_selected`);
    - `p_bb` = `p_maxT_family` × families / families selected

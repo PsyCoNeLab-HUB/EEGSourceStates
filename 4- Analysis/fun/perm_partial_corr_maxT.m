@@ -69,7 +69,8 @@ function [R, D] = perm_partial_corr_maxT(Y, x, Z, opts)
 %   its HC1 statistic).
 %   Every column uses the same random permutation of the n subjects,
 %   restricted to its own subjects by following the permutation's cycles,
-%   so p_maxT controls the FWER across the K columns. The t of the data and
+%   so p_maxT (step-down max-T, stepdown_maxT) controls the FWER across the
+%   K columns. The t of the data and
 %   of every permutation is converted to z on the column's N - 2 - q
 %   degrees of freedom (t_to_z, PALM's palm_gtoz; Winkler et al. 2014;
 %   Alberton et al. 2020, NeuroImage 216:116760) and p_unc and p_maxT are
@@ -138,13 +139,12 @@ df = N - 2 - q;  df(~valid) = NaN;
 z_obs = t_to_z(t_obs, df);
 Zp = t_to_z(Tp, repmat(df, opts.n_perm, 1));
 Zp(:, ~valid) = NaN;
-p_unc = nan(1, K);  p_max = nan(1, K);
-mx = max(abs(Zp(:, valid)), [], 2);
+p_unc = nan(1, K);
 for j = find(valid)
     thr = abs(z_obs(j)) * (1 - 1e-10);           % a permutation equal to the data counts despite rounding
     p_unc(j) = (1 + sum(abs(Zp(:, j)) >= thr)) / (opts.n_perm + 1);
-    p_max(j) = (1 + sum(mx >= thr)) / (opts.n_perm + 1);
 end
+p_max = stepdown_maxT(abs(z_obs), abs(Zp));      % step-down max-T over the K columns
 R = table((1:K)', N', r_obs', t_obs', p_unc', p_max', ...
     'VariableNames', {'state', 'n', 'r', 't_hc3', 'p_unc', 'p_maxT'});
 if nargout > 1

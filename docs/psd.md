@@ -154,9 +154,10 @@ false`, features only: the spectra and measures, `values_*.csv`, and steps
   slope over its HC3 standard error and a restricted wild bootstrap
   (`S.correlation_test`, the default) or permutations;
 - `S.psd.n_perm` permutations (`S.n_perm` when empty); `p_unc`, `p_maxT`
-  (max-T over the channels or regions of the measure), `p_maxT_family`
-  and `family_p` (max-statistic over the family: the comparison, or the
-  correlation set with all its scores), `q_fdr` (Benjamini-Hochberg within
+  (step-down max-T over the channels or regions of the measure),
+  `p_maxT_family` (step-down max-T over the family: the comparison, or the
+  correlation set with all its scores) and `family_p` (the family's
+  largest statistic against the largest of each permutation), `q_fdr` (Benjamini-Hochberg within
   the family, a description), and `p_bb`, `significant`: the families of
   the PSD selected by Benjamini-Hochberg over their `family_p`, and
   `p_bb` = `p_maxT_family` × F / R ≤ `S.alpha` inside them, over the PSD

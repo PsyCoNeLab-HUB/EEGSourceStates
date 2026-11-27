@@ -2,7 +2,9 @@ function tests = test_reference_statistics
 %TEST_REFERENCE_STATISTICS The statistics of the states and the statistics stage against verified implementations.
 %   From the pipeline folder:  results = runtests('tests/test_reference_statistics.m')
 %   - perm_ancova_maxT without covariates: the Welch t equals MATLAB's
-%     ttest2 (Vartype unequal); p_unc and p_maxT agree with PERMUTOOLS'
+%     ttest2 (Vartype unequal); p_unc and the single-step max-T p of its
+%     null (p_maxT is that null's step-down, stepdown_maxT, checked
+%     against the closed testing of every subset) agree with PERMUTOOLS'
 %     permuttest2 (Crosse et al. 2024; Welch t, max correction) within
 %     Monte Carlo error;
 %   - perm_ancova_maxT against PALM (Winkler et al. 2014): without and
@@ -54,7 +56,14 @@ function tests = test_reference_statistics
 %     cohen, correct: g_av) and its CI is bca_interval of the pairs;
 %   - the adjusted Rand index of k_stability (the choice of the number of
 %     states) equals rand_index(..., 'adjusted') (C. McComb's function, in
-%     ClusteringPD; Hubert & Arabie 1985).
+%     ClusteringPD; Hubert & Arabie 1985);
+%   - p_maxT (every function above) is the step-down max-T p of the test's
+%     null (stepdown_maxT): where a reference gives a max correction (PALM's
+%     fwep, PERMUTOOLS' 'correct'), the single-step max-T p of the same
+%     null is compared with it, and p_maxT is checked to be that null's
+%     step-down, never above the single-step p and equal to it at the
+%     strongest test; stepdown_maxT equals the closed testing of the max-T
+%     tests of every subset (Marcus et al. 1976), enumerated.
 %   PERMUTOOLS, PALM (github.com/andersonwinkler/PALM, commit 7c00e18)
 %   and ClusteringPD are looked for in <toolboxes>/GitHub resources (or on
 %   the path), statsmodels and wildboottest in
@@ -92,7 +101,7 @@ isB = [false(18, 1); true(24, 1)];
 Y = randn(rs, 42, 8);
 Y(isB, 1:2) = Y(isB, 1:2) + [0.9 0.5];
 N = 20000;
-R = perm_ancova_maxT(Y, isB, [], struct('n_perm', N, 'seed', 3, 'n_boot', 0));
+[R, D] = perm_ancova_maxT(Y, isB, [], struct('n_perm', N, 'seed', 3, 'n_boot', 0));
 [t1, p1] = permuttest2(Y(isB, :), Y(~isB, :), 'vartype', 'unequal', 'nperm', N, 'correct', 0, 'seed', 4);
 [~, pm] = permuttest2(Y(isB, :), Y(~isB, :), 'vartype', 'unequal', 'nperm', N, 'correct', 1, 'seed', 4);
 verifyEqual(tc, R.t, t1', 'RelTol', 1e-10);
@@ -100,7 +109,8 @@ verifyEqual(tc, R.t, t1', 'RelTol', 1e-10);
 % (permuttest2 takes the maximum over the raw Welch t, perm_ancova_maxT over
 % their z, as PALM: the same here, every column having the same subjects)
 verifyEqual(tc, R.p_unc, p1', 'AbsTol', 0.02);
-verifyEqual(tc, R.p_maxT, pm', 'AbsTol', 0.02);
+verifyEqual(tc, single_step(D), pm', 'AbsTol', 0.02);   % the null's max-T; p_maxT: its step-down
+verify_stepdown(tc, R, D);
 end
 
 function test_welch_G_against_palm(tc)
@@ -122,12 +132,13 @@ N = 10000;
 for cov = [false, true]
     X = [ones(n, 1), double(isB)];  Z = [];
     if cov, X = [X, age]; Z = age; end %#ok<AGROW>
-    R = perm_ancova_maxT(Y, isB, Z, struct('n_perm', N, 'seed', 5, 'n_boot', 0));
+    [R, D] = perm_ancova_maxT(Y, isB, Z, struct('n_perm', N, 'seed', 5, 'n_boot', 0));
     P = run_palm(tc, Y, X, isB, N);
     verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4);
     verifyEqual(tc, R.df, P.df, 'AbsTol', 1e-4);
     verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
-    verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    verifyEqual(tc, single_step(D), P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    verify_stepdown(tc, R, D);
 end
 % a column with missing values: its permutations restricted to its subjects
 % (cycle walking) against PALM on those subjects
@@ -161,12 +172,13 @@ o = struct('n_perm', N, 'seed', 5, 'n_boot', 0, 'null', 'sign_flip');
 for cov = [false, true]
     X = [ones(n, 1), double(isB)];  Z = [];
     if cov, X = [X, age]; Z = age; end %#ok<AGROW>
-    R = perm_ancova_maxT(Y, isB, Z, o);
+    [R, D] = perm_ancova_maxT(Y, isB, Z, o);
     P = run_palm(tc, Y, X, isB, N, '-ise');
     verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4);
     verifyEqual(tc, R.df, P.df, 'AbsTol', 1e-4);
     verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
-    verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    verifyEqual(tc, single_step(D), P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    verify_stepdown(tc, R, D);
 end
 Rp = perm_ancova_maxT(Y, isB, age, rmfield(o, 'null'));  % the permutations: other draws, other p
 verifyEqual(tc, Rp.t, R.t);
@@ -201,12 +213,13 @@ for flip = [false, true]
     for cov = [false, true]
         X = [ones(n, 1), double(isB)];  Z = [];
         if cov, X = [X, age]; Z = age; end %#ok<AGROW>
-        R = perm_ancova_maxT(Y, isB, Z, o);
+        [R, D] = perm_ancova_maxT(Y, isB, Z, o);
         P = run_palm_files(tc, Y, X, [0, 1, zeros(1, size(X, 2) - 2)], N, vg, site, extra{:});
         verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4, sprintf('flip %d, covariate %d', flip, cov));
         verifyEqual(tc, R.df, P.df, 'AbsTol', 1e-4);
         verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
-        verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+        verifyEqual(tc, single_step(D), P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+        verify_stepdown(tc, R, D);
     end
 end
 % without blocks the results are those of 1.4.0 (the same draws)
@@ -238,7 +251,7 @@ n = 20;  K = 6;
 Y0 = randn(rs, n, K);  Y1 = Y0 + 0.5 * randn(rs, n, K);
 Y1(:, 1) = Y1(:, 1) + 0.8;  Y1(:, 2) = 3 * Y1(:, 2);
 N = 10000;
-R = perm_paired_maxT(Y1, Y0, [], struct('n_perm', N, 'seed', 5, 'n_boot', 0));
+[R, D] = perm_paired_maxT(Y1, Y0, [], struct('n_perm', N, 'seed', 5, 'n_boot', 0));
 [~, ~, ~, st] = ttest(Y1, Y0);
 verifyEqual(tc, R.t, st.tstat', 'RelTol', 1e-12);
 verifyEqual(tc, R.df, st.df', 'RelTol', 1e-12);
@@ -246,7 +259,8 @@ verifyEqual(tc, R.df, st.df', 'RelTol', 1e-12);
 [~, ~, pm] = evalc('permuttest(Y1, Y0, ''nperm'', N, ''correct'', 1)');
 verifyEqual(tc, R.t, t1', 'RelTol', 1e-12);
 verifyEqual(tc, R.p_unc, p1', 'AbsTol', mc_tol(p1', N));
-verifyEqual(tc, R.p_maxT, pm', 'AbsTol', mc_tol(pm', N));
+verifyEqual(tc, single_step(D), pm', 'AbsTol', mc_tol(pm', N));
+verify_stepdown(tc, R, D);
 g = booteffectsize(Y1, Y0, 'paired', 1, 'effect', 'cohen', 'correct', 1);
 verifyEqual(tc, R.g, g', 'RelTol', 1e-12);
 verifyEqual(tc, R.g_unadjusted, g', 'RelTol', 1e-12);
@@ -271,7 +285,12 @@ for j = 1:3
 end
 thr = abs(t(1, :)) * (1 - 1e-10);
 verifyEqual(tc, R.p_unc, mean(abs(t) >= thr)', 'AbsTol', 1e-12);
-verifyEqual(tc, R.p_maxT, mean(max(abs(t), [], 2) >= thr)', 'AbsTol', 1e-12);
+pc = zeros(1, 3);                                  % step-down = closed testing of the max-T tests
+for I = {1, 2, 3, [1 2], [1 3], [2 3], [1 2 3]}    % of every subset, on all 2^n patterns
+    pI = mean(max(abs(t(:, I{1})), [], 2) >= max(abs(t(1, I{1}))) * (1 - 1e-10));
+    pc(I{1}) = max(pc(I{1}), pI);
+end
+verifyEqual(tc, R.p_maxT, pc', 'AbsTol', 1e-12);
 % a missing value: that column's pairs, the same patterns restricted to them
 y1(3, 2) = NaN;
 R = perm_paired_maxT(y1, y0, [], struct('n_perm', 5000, 'seed', 1, 'n_boot', 0));
@@ -299,7 +318,7 @@ d = y1 - y0;
 for cov = [false, true]
     Z = [];  X = ones(n, 1);
     if cov, Z = [age, vig]; X = [X, age - mean(age), vig]; end %#ok<AGROW>   % the change not centred
-    R = perm_paired_maxT(y1, y0, Z, struct('n_perm', N, 'seed', 5, 'n_boot', 0, 'centre', [true, false]));
+    [R, D] = perm_paired_maxT(y1, y0, Z, struct('n_perm', N, 'seed', 5, 'n_boot', 0, 'centre', [true, false]));
     if cov                                         % b0 = the intercept of that model (fitlm)
         for j = 1:4
             m = fitlm(X(:, 2:end), d(:, j));
@@ -310,13 +329,15 @@ for cov = [false, true]
     verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4, sprintf('covariates %d', cov));
     verifyEqual(tc, R.df, repmat(n - 1 - size(Z, 2), 4, 1));
     verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
-    verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    verifyEqual(tc, single_step(D), P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    verify_stepdown(tc, R, D);
 end
 m = 10;                                            % exhaustive: 2^10 patterns in both
-R = perm_paired_maxT(y1(1:m, :), y0(1:m, :), [], struct('n_perm', 5000, 'seed', 5, 'n_boot', 0));
+[R, D] = perm_paired_maxT(y1(1:m, :), y0(1:m, :), [], struct('n_perm', 5000, 'seed', 5, 'n_boot', 0));
 P = run_palm_files(tc, d(1:m, :), ones(m, 1), 1, 5000, [], [], '-ise');
 verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', 1e-4);
-verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', 1e-4);
+verifyEqual(tc, single_step(D), P.p_fwe, 'AbsTol', 1e-4);
+verify_stepdown(tc, R, D);
 end
 
 function test_paired_t_equals_depsamplesT(tc)
@@ -473,11 +494,10 @@ for j = 1:3
 end
 verifyEqual(tc, D.t_obs, z0, 'AbsTol', 1e-9);
 verifyEqual(tc, D.T, Zb, 'AbsTol', 1e-8);
-mx = max(abs(Zb), [], 2);
 for j = 1:3
     verifyEqual(tc, R.p_unc(j), (1 + sum(abs(Zb(:, j)) >= abs(z0(j)) * (1 - 1e-10))) / (o.n_perm + 1), 'AbsTol', 1e-12);
-    verifyEqual(tc, R.p_maxT(j), (1 + sum(mx >= abs(z0(j)) * (1 - 1e-10))) / (o.n_perm + 1), 'AbsTol', 1e-12);
 end
+verifyEqual(tc, R.p_maxT, closed_testing(z0, Zb)', 'AbsTol', 1e-12);
 end
 
 function test_wild_bootstrap_brute_force(tc)
@@ -506,11 +526,10 @@ for j = 1:3
 end
 verifyEqual(tc, D.t_obs, z0, 'AbsTol', 1e-9);
 verifyEqual(tc, D.T, Zb, 'AbsTol', 1e-8);
-mx = max(abs(Zb), [], 2);
 for j = 1:3
     verifyEqual(tc, R.p_unc(j), (1 + sum(abs(Zb(:, j)) >= abs(z0(j)) * (1 - 1e-10))) / (o.n_perm + 1), 'AbsTol', 1e-12);
-    verifyEqual(tc, R.p_maxT(j), (1 + sum(mx >= abs(z0(j)) * (1 - 1e-10))) / (o.n_perm + 1), 'AbsTol', 1e-12);
 end
+verifyEqual(tc, R.p_maxT, closed_testing(z0, Zb)', 'AbsTol', 1e-12);
 end
 
 function test_wild_bootstrap_against_wildboottest(tc)
@@ -738,6 +757,70 @@ for k = 1:20
     verifyEqual(tc, adjusted_rand(x, y), rand_index(x, y, 'adjusted'), 'AbsTol', 1e-12, sprintf('case %d', k));
 end
 verifyEqual(tc, adjusted_rand([1 1 2 2 3 3], [5 5 7 7 9 9]), 1, 'AbsTol', 1e-12);   % relabelled: identical
+end
+
+function test_stepdown_maxT_equals_closed_testing(tc)
+% stepdown_maxT (Westfall & Young 1993) equals the closed
+% testing (Marcus, Peritz & Gabriel 1976) of the max-T tests of every
+% subset of the tests, on the same draws: p_j = the largest over the subsets
+% holding j of (1 + #{draws: max over the subset >= its largest |z|}) /
+% (B + 1); correlated columns, a tie, a test not done and a draw with a
+% missing value. Its smallest p is the single-step max-T p, and no p is
+% above the single-step p of its test
+rs = RandStream('mrg32k3a', 'Seed', 61);
+K = 7;  B = 499;
+L = chol(0.5 * ones(K) + 0.5 * eye(K))';
+for rep = 1:3
+    Z = (L * randn(rs, K, B))';
+    z = randn(rs, 1, K) + [3 2 0 0 1 0 1.5] * rep / 2;
+    z(4) = z(3);                                     % a tie
+    if rep == 3, z(5) = NaN;  Z(10, 2) = NaN; end    % a test not done, a draw without a value
+    p = stepdown_maxT(z, Z);
+    verifyEqual(tc, p, closed_testing(z, Z), 'AbsTol', 1e-12);
+    ss = single_step(struct('t_obs', z, 'T', Z))';
+    v = ~isnan(z);
+    verifyEqual(tc, isnan(p), ~v);
+    verifyLessThanOrEqual(tc, p(v), ss(v) + 1e-12);
+    verifyEqual(tc, min(p), min(ss), 'AbsTol', 1e-12);
+    verifyEqual(tc, p(3), p(4));                     % tied |z|, tied p
+end
+verifyEqual(tc, stepdown_maxT(nan(1, 3), randn(rs, 9, 3)), nan(1, 3));
+end
+
+function p = closed_testing(z, Z)
+% the closed testing of the max-T tests of every subset of the tests (z: 1
+% x K |statistic|, NaN = not done; Z: draws x K), each subset's p counted
+% as stepdown_maxT counts (the data as one draw, relative tolerance 1e-10)
+v = find(~isnan(z));
+m = numel(v);  B = size(Z, 1);
+p = nan(1, numel(z));  p(v) = 0;
+for mask = 1:2 ^ m - 1
+    I = v(logical(bitget(mask, 1:m)));
+    pI = (1 + sum(max(abs(Z(:, I)), [], 2) >= max(abs(z(I))) * (1 - 1e-10))) / (B + 1);
+    p(I) = max(p(I), pI);
+end
+end
+
+function p = single_step(D)
+% the single-step max-T p of every test from the null of D (t_obs, T: z
+% values, as perm_ancova_maxT, perm_paired_maxT and perm_partial_corr_maxT
+% give them): the references' family-wise p (PALM's fwep, PERMUTOOLS' max
+% correction), one per column
+z = abs(D.t_obs(:))';
+mx = max(abs(D.T(:, ~isnan(z))), [], 2);
+p = (1 + sum(mx >= z * (1 - 1e-10), 1)) / (size(D.T, 1) + 1);
+p(isnan(z)) = NaN;
+p = p(:);
+end
+
+function verify_stepdown(tc, R, D)
+% p_maxT is the step-down max-T of the null of D, never above its
+% single-step p, the smallest equal to it
+verifyEqual(tc, R.p_maxT', stepdown_maxT(abs(D.t_obs), abs(D.T)), 'AbsTol', 1e-12);
+ss = single_step(D);
+v = ~isnan(ss);
+verifyLessThanOrEqual(tc, R.p_maxT(v), ss(v) + 1e-12);
+verifyEqual(tc, min(R.p_maxT), min(ss), 'AbsTol', 1e-12);
 end
 
 function py = reference_python(tc, module)
