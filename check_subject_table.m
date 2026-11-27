@@ -27,8 +27,19 @@ function report = check_subject_table(S, sizes)
 %   S.correlations, S.covariate_sets) not in the table; a correlation set
 %   whose regular expression matches no numeric column. Otherwise a short summary, with
 %   the columns of every correlation set.
-%   Without a subject table (S.subs_info empty) only a note: the groups then
-%   come from the start of the IDs (S.group_column = ''). Without recordings
+%   - checks the column of S.exchangeability_blocks and that every
+%     recording of a comparison has a block;
+%   - for a paired or group x change comparison (pair_by): its pair_by,
+%     change and covariate columns, and its pairs (comparison_units: a
+%     subject with two recordings on one side, or in both groups of a
+%     change comparison, stops the run; subjects on one side only are
+%     named); a warning (check_subject_table:same_subject) when a group
+%     comparison has recordings of the same subject (by a pair_by column of
+%     another comparison) in both groups, or two or more in one group.
+%   Without a subject table (S.subs_info empty) the same checks on the
+%   table built from the recordings (read_subject_table: their IDs, the
+%   columns of S.id_fields, the groups from the start of the IDs unless
+%   S.id_fields names S.group_column). Without recordings
 %   in S.data, the recordings of stage1_summary.csv are checked; without
 %   either, nothing (stage 1 reports the missing recordings).
 %   report: struct with the recordings (ids), those without a row
@@ -43,14 +54,18 @@ if nargin < 2, sizes = true; end
 report = struct('ids', strings(0, 1), 'no_row', strings(0, 1), 'no_recording', strings(0, 1), ...
     'matched', table(), 'n_group', [], 'sizes', table());
 fprintf('Subject table: ');
-if isempty(S.subs_info)
-    fprintf('none (S.subs_info is empty): groups from the start of the IDs; the statistics need a table\n');
-    return
-end
-if ~isfile(S.subs_info)
+built = isempty(S.subs_info);
+if built
+    fields = '';
+    if isfield(S, 'id_fields') && ~isempty(S.id_fields)
+        fields = sprintf(' and the columns of S.id_fields (%s)', S.id_fields);
+    end
+    fprintf('none (S.subs_info is empty): built from the recordings'' IDs%s\n', fields);
+elseif ~isfile(S.subs_info)
     error('check_subject_table:file', 'Subject table not found: %s (S.subs_info)', S.subs_info);
+else
+    fprintf('%s\n', S.subs_info);
 end
-fprintf('%s\n', S.subs_info);
 try
     subs = get_subs(S.data, S.file_pattern);
 catch err                                         % no recordings there: those of stage 1, if any
@@ -90,7 +105,7 @@ Tr = T(ismember(tid, ids), :);
 if ~isempty(S.group_column)
     if ~ismember(S.group_column, T.Properties.VariableNames)
         error('check_subject_table:group_column', 'S.group_column: %s is not a column of %s; columns: %s', ...
-            S.group_column, S.subs_info, strjoin(T.Properties.VariableNames, ', '));
+            S.group_column, table_name(S), strjoin(T.Properties.VariableNames, ', '));
     end
     g = lower(strtrim(string(Tr.(S.group_column))));
     [~, gi] = ismember(g, lower(strtrim(string(S.groups))));
@@ -112,23 +127,69 @@ made = {};                                      % the covariates these settings 
 if S.spectral_profile, made = spectral_profile_measures(); end
 if isfield(S, 'iaf_used') && S.iaf_used, made = [made, {'IAF', 'IAF_PAF', 'IAF_CoG', 'IAF_IRASA', 'IAF_specparam'}]; end
 cols = T.Properties.VariableNames;
+blocks = '';
+if isfield(S, 'exchangeability_blocks'), blocks = S.exchangeability_blocks; end
+if ~isempty(blocks) && ~ismember(blocks, cols)
+    error('check_subject_table:column', 'S.exchangeability_blocks: column %s not in the subject table (columns: %s)', ...
+        blocks, strjoin(cols, ', '));
+end
+pair_cols = {};                                 % the columns naming each recording's subject
+for k = 1:numel(S.comparisons)
+    if isfield(S.comparisons(k), 'pair_by') && ~isempty(S.comparisons(k).pair_by)
+        pair_cols{end + 1} = S.comparisons(k).pair_by; %#ok<AGROW>
+    end
+end
+pair_cols = intersect(unique(pair_cols), cols);
 for k = 1:numel(S.comparisons)
     c = S.comparisons(k);
     spec = [c.A; c.B];
-    if isempty(spec), continue; end
-    bad = setdiff(spec(:, 1), cols);
+    paired = isfield(c, 'pair_by') && ~isempty(c.pair_by);
+    if paired && isfield(c, 'change') && ~isempty(c.change), spec = [spec; c.change{1}; c.change{2}]; end %#ok<AGROW>
+    if isempty(spec) && ~paired, continue; end
+    bad = setdiff(spec(:, 1), cols);  bad = bad(:);
+    if paired && ~ismember(c.pair_by, cols), bad = [bad; {c.pair_by}]; end %#ok<AGROW>
+    if paired && isfield(c, 'covariates'), bad = [bad; reshape(setdiff(setdiff(cellstr(c.covariates), cols), made), [], 1)]; end %#ok<AGROW>
     if ~isempty(bad)
         error('check_subject_table:column', 'Comparison %s: column(s) %s not in the subject table', ...
             c.name, strjoin(bad, ', '));
+    end
+    if paired                                    % pairs of recordings of the same subject
+        U = comparison_units(Tr, c, blocks, S.id_column);   % its errors stop the run here (a subject twice on one side, ...)
+        if strcmp(U.kind, 'paired')
+            fprintf('  comparison %s: %d pairs (paired by %s)\n', c.name, U.n_units, c.pair_by);
+        else
+            fprintf('  comparison %s: %d and %d subjects with both recordings (change, paired by %s)\n', c.name, ...
+                nnz(U.isA), nnz(~U.isA), c.pair_by);
+        end
+        continue
     end
     % a recording in both groups of a comparison: every analysis of it
     % stops (the feature families refuse it; the NBS, the network
     % enrichment, the edge tables and the group matrices too), so before
     % anything is computed
-    both = select_subjects(Tr, c.A) & select_subjects(Tr, c.B);
+    inA = select_subjects(Tr, c.A);  inB = select_subjects(Tr, c.B);
+    both = inA & inB;
     if any(both)
         error('check_subject_table:comparison', 'Comparison %s: %d recording(s) in both of its groups (A and B): %s', ...
             c.name, nnz(both), some(Tr.(S.id_column)(both)));
+    end
+    comparison_units(Tr, c, blocks, S.id_column);   % blocks: every recording of the comparison has one
+    % the same subject in both groups, or twice in one (by a column that
+    % pairs the recordings elsewhere): a group comparison treats its
+    % recordings as independent
+    for pc = pair_cols(:)'
+        v = strtrim(string(Tr.(pc{1})));
+        known = ~ismissing(v) & v ~= "";
+        same = intersect(v(inA & known), v(inB & known));
+        [u, ~, j] = unique(v((inA | inB) & known));
+        twice = setdiff(u(accumarray(j, 1) > 1), same);
+        if ~isempty(same) || ~isempty(twice)
+            warning('check_subject_table:same_subject', ['Comparison %s: subjects (column %s) with recordings in ' ...
+                'both groups: %s; with two or more recordings in one group: %s. A group comparison treats every ' ...
+                'recording as independent: to compare the recordings of each subject, set its pair_by; to compare ' ...
+                'groups, select one recording per subject (or their change: pair_by and change)'], c.name, pc{1}, ...
+                some_or_none(same), some_or_none(twice));
+        end
     end
 end
 need = S.covariates;
@@ -172,6 +233,16 @@ for k = 1:numel(sets)
     fprintf('  correlation set %s: %d column(s): %s\n', sets(k).name, numel(sc), some(sc));
 end
 if sizes, report.sizes = check_sample_sizes(S, ids(has)); end
+end
+
+function s = table_name(S)
+s = S.subs_info;
+if isempty(s), s = 'the table built from the recordings'; end
+end
+
+function s = some_or_none(x)
+s = 'none';
+if ~isempty(x), s = some(x); end
 end
 
 function s = some(x)

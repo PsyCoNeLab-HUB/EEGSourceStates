@@ -3,7 +3,9 @@ function group_matrices(S, D, k, T, nodes, file)
 %   group_matrices(S, D, k, T, nodes, file) for measure k of D (load_static),
 %   the groups of S.groups (D.group), one panel each on a common colour
 %   scale, and for each comparison of S.comparisons the difference of its
-%   group means (A - B). Networks (network_assignment) are outlined.
+%   group means (A - B; a paired comparison: the mean within-subject
+%   difference over the pairs; a change comparison: the difference of the
+%   groups' mean changes). Networks (network_assignment) are outlined.
 %   Recordings whose matrix of this measure is NaN (stage 1 could not
 %   compute it, e.g. the symmetric orthogonalisation with fewer
 %   independent signals than regions, or no window of the measure's
@@ -31,13 +33,31 @@ for g = 1:numel(S.groups)
     kinds(end + 1) = 1; %#ok<AGROW>
 end
 for c = 1:numel(S.comparisons)
-    a = select_subjects(T, S.comparisons(c).A);
-    b = select_subjects(T, S.comparisons(c).B);
-    if any(a & b), error('group_matrices:comparison', '%s: subjects in both groups', S.comparisons(c).name); end
+    cmp = S.comparisons(c);
+    if isfield(cmp, 'pair_by') && ~isempty(cmp.pair_by)   % paired or change: the units' differences
+        [~, U] = evalc('comparison_units(T, cmp, '''', S.id_column)');
+        ok = has(U.row1) & has(U.row0);
+        Wd = W(:, :, U.row1(ok)) - W(:, :, U.row0(ok));
+        if strcmp(U.kind, 'paired')                % the mean within-subject difference A - B
+            if nnz(ok) < 2, continue; end
+            panels{end + 1} = mean(Wd, 3, 'omitnan'); %#ok<AGROW>
+            titles{end + 1} = sprintf('%s (%d pairs)', cmp.name, nnz(ok)); %#ok<AGROW>
+        else                                       % the groups' mean changes, A - B
+            a = U.isA(ok);
+            if nnz(a) < 2 || nnz(~a) < 2, continue; end
+            panels{end + 1} = mean(Wd(:, :, a), 3, 'omitnan') - mean(Wd(:, :, ~a), 3, 'omitnan'); %#ok<AGROW>
+            titles{end + 1} = sprintf('%s (change)', cmp.name); %#ok<AGROW>
+        end
+        kinds(end + 1) = 2; %#ok<AGROW>
+        continue
+    end
+    a = select_subjects(T, cmp.A);
+    b = select_subjects(T, cmp.B);
+    if any(a & b), error('group_matrices:comparison', '%s: subjects in both groups', cmp.name); end
     a = a(:) & has;  b = b(:) & has;
     if nnz(a) < 2 || nnz(b) < 2, continue; end
     panels{end + 1} = mean(W(:, :, a), 3, 'omitnan') - mean(W(:, :, b), 3, 'omitnan'); %#ok<AGROW>
-    titles{end + 1} = S.comparisons(c).name; %#ok<AGROW>
+    titles{end + 1} = cmp.name; %#ok<AGROW>
     kinds(end + 1) = 2; %#ok<AGROW>
 end
 v = cellfun(@(P) P(low), panels(kinds == 1), 'UniformOutput', false);

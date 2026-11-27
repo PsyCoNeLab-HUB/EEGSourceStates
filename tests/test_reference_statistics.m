@@ -38,6 +38,20 @@ function tests = test_reference_statistics
 %   - the duration checks (duration_rank_summary) with one stratum: the
 %     rank test's p agrees with MATLAB's ranksum (exact) within Monte Carlo
 %     error, Cliff's delta equals PERMUTOOLS' booteffectsize 'cliff';
+%   - exchangeability blocks (perm_ancova_maxT, opts.blocks): G with the
+%     compared groups crossed with the blocks as variance groups, its df,
+%     p_unc and p_maxT against PALM with -eb (permutations within blocks)
+%     and that -vg file, without and with a covariate, and with sign flips
+%     (-ise); welch_G with two variance groups as labels equals its
+%     logical form;
+%   - paired comparisons (perm_paired_maxT): the t equals MATLAB's ttest
+%     (paired) and FieldTrip's ft_statfun_depsamplesT; p_unc and p_maxT
+%     agree with PERMUTOOLS' permuttest (paired, max correction) within
+%     Monte Carlo error, and with PALM's one-sample test with -ise, without
+%     and with covariates (Freedman-Lane); with 2^n - 1 <= n_perm the p
+%     values equal a brute-force enumeration of the 2^n sign patterns and
+%     PALM's exhaustive ones; g equals PERMUTOOLS' booteffectsize (paired,
+%     cohen, correct: g_av) and its CI is bca_interval of the pairs;
 %   - the adjusted Rand index of k_stability (the choice of the number of
 %     states) equals rand_index(..., 'adjusted') (C. McComb's function, in
 %     ClusteringPD; Hubert & Arabie 1985).
@@ -163,6 +177,161 @@ ok = ~isnan(Y(:, 3));
 P = run_palm(tc, Y(ok, 3), [ones(nnz(ok), 1), double(isB(ok)), age(ok)], isB(ok), N, '-ise');
 verifyEqual(tc, R.t(3), P.G, 'AbsTol', 1e-4);
 verifyEqual(tc, R.p_unc(3), P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
+end
+
+function test_blocks_against_palm(tc)
+% opts.blocks: permutations within blocks, variance groups = group x block;
+% G, df, p_unc and p_maxT against PALM -eb (within) with the same -vg file,
+% without and with a covariate; sign flips (-ise) with blocks as well
+pf = reference_folder(tc, 'palm.m', 'PALM-master');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture(pf));
+rs = RandStream('mrg32k3a', 'Seed', 31);
+n = 40;
+site = [ones(16, 1); 2 * ones(24, 1)];
+isB = false(n, 1);  isB([1:6, 17:34]) = true;          % groups unevenly spread over the sites
+age = 20 + 40 * rand(rs, n, 1);
+Y = randn(rs, n, 5) .* (1 + 2 * (site == 2)) + 0.5 * (site == 2) + 0.03 * age;   % site 2: 3 x the SD
+Y(:, 1) = Y(:, 1) + 1.2 * isB;
+N = 10000;
+vg = 2 * site - 1 + double(isB);
+for flip = [false, true]
+    o = struct('n_perm', N, 'seed', 5, 'n_boot', 0, 'blocks', site);
+    extra = {};
+    if flip, o.null = 'sign_flip'; extra = {'-ise'}; end
+    for cov = [false, true]
+        X = [ones(n, 1), double(isB)];  Z = [];
+        if cov, X = [X, age]; Z = age; end %#ok<AGROW>
+        R = perm_ancova_maxT(Y, isB, Z, o);
+        P = run_palm_files(tc, Y, X, [0, 1, zeros(1, size(X, 2) - 2)], N, vg, site, extra{:});
+        verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4, sprintf('flip %d, covariate %d', flip, cov));
+        verifyEqual(tc, R.df, P.df, 'AbsTol', 1e-4);
+        verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
+        verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+    end
+end
+% without blocks the results are those of 1.4.0 (the same draws)
+R0 = perm_ancova_maxT(Y, isB, age, struct('n_perm', 199, 'seed', 5, 'n_boot', 0));
+R1 = perm_ancova_maxT(Y, isB, age, struct('n_perm', 199, 'seed', 5, 'n_boot', 0, 'blocks', []));
+verifyEqual(tc, R1, R0);
+end
+
+function test_welch_G_labels_equal_logical(tc)
+rs = RandStream('mrg32k3a', 'Seed', 32);
+X = [ones(30, 1), [zeros(12, 1); ones(18, 1)], randn(rs, 30, 1)];
+grp = X(:, 2) == 1;
+Y = randn(rs, 30, 50) .* (1 + grp);
+[G1, c1, d1] = welch_G(Y, X, [0; 1; 0], grp);
+[G2, c2, d2] = welch_G(Y, X, [0; 1; 0], 1 + double(grp));
+verifyEqual(tc, G2, G1, 'RelTol', 1e-10);
+verifyEqual(tc, c2, c1, 'RelTol', 1e-10);
+verifyEqual(tc, d2, d1, 'RelTol', 1e-10);
+end
+
+function test_paired_against_permutools(tc)
+% perm_paired_maxT: t = ttest (paired), = permuttest's; p_unc and p_maxT
+% within Monte Carlo error of permuttest (sign flips, max correction); g =
+% booteffectsize paired cohen correct (g_av)
+pt = reference_folder(tc, 'permuttest.m', 'PERMUTOOLS-master');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture(pt, 'IncludingSubfolders', true));
+rs = RandStream('mrg32k3a', 'Seed', 33);
+n = 20;  K = 6;
+Y0 = randn(rs, n, K);  Y1 = Y0 + 0.5 * randn(rs, n, K);
+Y1(:, 1) = Y1(:, 1) + 0.8;  Y1(:, 2) = 3 * Y1(:, 2);
+N = 10000;
+R = perm_paired_maxT(Y1, Y0, [], struct('n_perm', N, 'seed', 5, 'n_boot', 0));
+[~, ~, ~, st] = ttest(Y1, Y0);
+verifyEqual(tc, R.t, st.tstat', 'RelTol', 1e-12);
+verifyEqual(tc, R.df, st.df', 'RelTol', 1e-12);
+[~, t1, p1] = evalc('permuttest(Y1, Y0, ''nperm'', N, ''correct'', 0)');
+[~, ~, pm] = evalc('permuttest(Y1, Y0, ''nperm'', N, ''correct'', 1)');
+verifyEqual(tc, R.t, t1', 'RelTol', 1e-12);
+verifyEqual(tc, R.p_unc, p1', 'AbsTol', mc_tol(p1', N));
+verifyEqual(tc, R.p_maxT, pm', 'AbsTol', mc_tol(pm', N));
+g = booteffectsize(Y1, Y0, 'paired', 1, 'effect', 'cohen', 'correct', 1);
+verifyEqual(tc, R.g, g', 'RelTol', 1e-12);
+verifyEqual(tc, R.g_unadjusted, g', 'RelTol', 1e-12);
+verifyEqual(tc, R.d_z, (mean(Y1 - Y0) ./ std(Y1 - Y0))', 'RelTol', 1e-12);
+verifyEqual(tc, [R.meanB, R.meanA, R.nA, R.nB], [mean(Y1)', mean(Y0)', repmat(n, K, 2)]);
+end
+
+function test_paired_exhaustive_brute_force(tc)
+% 2^n - 1 <= n_perm: every sign pattern but the data's, p exact: equal to
+% the share of all 2^n patterns (brute force), the data's included
+rs = RandStream('mrg32k3a', 'Seed', 34);
+n = 10;
+y1 = randn(rs, n, 3);  y0 = randn(rs, n, 3);  y1(:, 1) = y1(:, 1) + 1;
+[R, D] = perm_paired_maxT(y1, y0, [], struct('n_perm', 5000, 'seed', 1, 'n_boot', 0));
+verifySize(tc, D.T, [2 ^ n - 1, 3]);
+d = y1 - y0;
+S = 1 - 2 * (dec2bin(0:2 ^ n - 1) == '1')';
+t = zeros(2 ^ n, 3);
+for j = 1:3
+    x = d(:, j) .* S;
+    t(:, j) = mean(x) ./ (std(x) / sqrt(n));
+end
+thr = abs(t(1, :)) * (1 - 1e-10);
+verifyEqual(tc, R.p_unc, mean(abs(t) >= thr)', 'AbsTol', 1e-12);
+verifyEqual(tc, R.p_maxT, mean(max(abs(t), [], 2) >= thr)', 'AbsTol', 1e-12);
+% a missing value: that column's pairs, the same patterns restricted to them
+y1(3, 2) = NaN;
+R = perm_paired_maxT(y1, y0, [], struct('n_perm', 5000, 'seed', 1, 'n_boot', 0));
+x = d([1:2, 4:n], 2) .* S([1:2, 4:n], :);
+t2 = mean(x) ./ (std(x) / sqrt(n - 1));
+verifyEqual(tc, R.p_unc(2), mean(abs(t2) >= abs(t2(1)) * (1 - 1e-10)), 'AbsTol', 1e-12);
+verifyEqual(tc, R.nA(2), n - 1);
+end
+
+function test_paired_against_palm(tc)
+% the one-sample test of the differences with -ise (PALM): random draws
+% (within Monte Carlo error), exhaustive (n = 10: equal), and with two
+% covariates, one constant within pairs (centred) and one changing (its
+% difference, not centred: b0 is the change at no change of it; equals
+% fitlm's intercept), Freedman-Lane (PALM's default), intercept contrast
+pf = reference_folder(tc, 'palm.m', 'PALM-master');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture(pf));
+rs = RandStream('mrg32k3a', 'Seed', 35);
+n = 24;  N = 10000;
+y0 = randn(rs, n, 4);
+age = 20 + 40 * rand(rs, n, 1);  vig = 0.5 + randn(rs, n, 1);   % vig: a change between the recordings, mean 0.5
+y1 = y0 + 0.6 * randn(rs, n, 4) + 0.4 * vig;
+y1(:, 1) = y1(:, 1) + 0.7;
+d = y1 - y0;
+for cov = [false, true]
+    Z = [];  X = ones(n, 1);
+    if cov, Z = [age, vig]; X = [X, age - mean(age), vig]; end %#ok<AGROW>   % the change not centred
+    R = perm_paired_maxT(y1, y0, Z, struct('n_perm', N, 'seed', 5, 'n_boot', 0, 'centre', [true, false]));
+    if cov                                         % b0 = the intercept of that model (fitlm)
+        for j = 1:4
+            m = fitlm(X(:, 2:end), d(:, j));
+            verifyEqual(tc, R.diff(j), m.Coefficients.Estimate(1), 'RelTol', 1e-10);
+        end
+    end
+    P = run_palm_files(tc, d, X, [1, zeros(1, size(X, 2) - 1)], N, [], [], '-ise');
+    verifyEqual(tc, R.t, P.G, 'AbsTol', 1e-4, sprintf('covariates %d', cov));
+    verifyEqual(tc, R.df, repmat(n - 1 - size(Z, 2), 4, 1));
+    verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', mc_tol(P.p_unc, N));
+    verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', mc_tol(P.p_fwe, N));
+end
+m = 10;                                            % exhaustive: 2^10 patterns in both
+R = perm_paired_maxT(y1(1:m, :), y0(1:m, :), [], struct('n_perm', 5000, 'seed', 5, 'n_boot', 0));
+P = run_palm_files(tc, d(1:m, :), ones(m, 1), 1, 5000, [], [], '-ise');
+verifyEqual(tc, R.p_unc, P.p_unc, 'AbsTol', 1e-4);
+verifyEqual(tc, R.p_maxT, P.p_fwe, 'AbsTol', 1e-4);
+end
+
+function test_paired_t_equals_depsamplesT(tc)
+% the paired t equals FieldTrip's ft_statfun_depsamplesT (units = subjects)
+ft = fullfile(tc.TestData.S.toolboxes, 'fieldtrip-toolbox', 'statfun');
+assumeTrue(tc, isfile(fullfile(ft, 'ft_statfun_depsamplesT.m')), 'FieldTrip statfun not found: skipped');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture(ft));
+rs = RandStream('mrg32k3a', 'Seed', 36);
+n = 15;
+y0 = randn(rs, n, 7);  y1 = y0 + 0.3 + randn(rs, n, 7);
+R = perm_paired_maxT(y1, y0, [], struct('n_perm', 99, 'seed', 1, 'n_boot', 0));
+cfg = struct('uvar', 1, 'ivar', 2);
+design = [1:n, 1:n; ones(1, n), 2 * ones(1, n)];
+[~, s] = evalc('ft_statfun_depsamplesT(cfg, [y1'', y0''], design)');
+verifyEqual(tc, R.t, s.stat, 'RelTol', 1e-10);
 end
 
 function test_t_to_z_equals_palm_gtoz(tc)
@@ -617,6 +786,36 @@ if isfile(fullfile(d, 'r_dat_vstat_dof.csv'))           % one df per column
     P.df = reshape(rd('_dof.csv'), [], 1);
 else                                                    % one column: df1 and df2 in a text file
     v = readmatrix(fullfile(d, 'r_dat_vstat_dof.txt'), 'FileType', 'text');
+    P.df = v(end);
+end
+end
+
+function P = run_palm_files(tc, Y, X, c, N, vg, eb, varargin)
+% PALM on CSV files with a given contrast c, optional variance groups vg
+% and exchangeability blocks eb (one column: permutations within blocks),
+% -twotail, -savedof; the statistic read is PALM's v (with variance groups)
+% or t (one variance group)
+d = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+writematrix(Y, fullfile(d, 'y.csv'));
+writematrix(X, fullfile(d, 'x.csv'));
+writematrix(c, fullfile(d, 'c.csv'));
+args = {'-i', fullfile(d, 'y.csv'), '-d', fullfile(d, 'x.csv'), '-t', fullfile(d, 'c.csv'), '-n', N, ...
+    '-twotail', '-savedof', '-o', fullfile(d, 'r'), '-seed', 11, '-quiet'};
+if ~isempty(vg), writematrix(vg(:), fullfile(d, 'vg.csv')); args = [args, {'-vg', fullfile(d, 'vg.csv')}]; end
+if ~isempty(eb), writematrix(eb(:), fullfile(d, 'eb.csv')); args = [args, {'-eb', fullfile(d, 'eb.csv')}]; end
+args = [args, varargin];
+p0 = path;  restore = onCleanup(@() path(p0)); %#ok<NASGU>   % palm adds its own folders
+evalc('palm(args{:})');
+stat = 'vstat';
+if ~isfile(fullfile(d, 'r_dat_vstat.csv')), stat = 'tstat'; end
+rd = @(suffix) readmatrix(fullfile(d, ['r_dat_' stat suffix]));
+P.G = reshape(rd('.csv'), [], 1);
+P.p_unc = reshape(rd('_uncp.csv'), [], 1);
+P.p_fwe = reshape(rd('_fwep.csv'), [], 1);
+if isfile(fullfile(d, ['r_dat_' stat '_dof.csv']))
+    P.df = reshape(rd('_dof.csv'), [], 1);
+else
+    v = readmatrix(fullfile(d, ['r_dat_' stat '_dof.txt']), 'FileType', 'text');
     P.df = v(end);
 end
 end

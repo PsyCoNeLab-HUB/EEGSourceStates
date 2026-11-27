@@ -12,7 +12,9 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 %   Z     n x q covariates ([] for none)
 %   opts  .n_perm, .seed, .n_boot (bootstrap of the effect sizes; 0 = no CI),
 %         .null: 'permutation' (default) or 'sign_flip' (the pipeline
-%         passes S.group_test), below
+%         passes S.group_test), below; .blocks (optional, n x 1 labels,
+%         [] = none): exchangeability blocks (S.exchangeability_blocks,
+%         e.g. the site or dataset of each subject), below
 %
 %   Without covariates: Welch t; group labels are permuted.
 %   With covariates: ANCOVA y = b0 + b1*group + Z*c (both groups in one
@@ -51,6 +53,18 @@ function [R, D] = perm_ancova_maxT(Y, isB, Z, opts)
 %   random permutation of the n subjects, restricted to its own subjects by
 %   following the permutation's cycles (identical for columns without
 %   missing values), so the max-statistic distribution is the joint one.
+%   Exchangeability blocks (opts.blocks; Winkler et al. 2014, sections
+%   "Exchangeability blocks" and "Variance groups"; PALM's -eb, within
+%   blocks, with -vg): subjects are permuted only within their block (each
+%   draw permutes every block on its own; sign flips are per subject
+%   anyway), and the statistic is the Welch-type G (welch_G) with one
+%   variance group per compared group and block (variance groups crossed
+%   with the blocks, as PALM's -vg file), also without covariates: a site
+%   whose values spread more does not lend its spread to the others, and
+%   no permutation moves a subject to another site. A group and block
+%   cell with fewer than 2 subjects of a column leaves that column
+%   untested (its variance undefined). tests/test_reference_statistics
+%   compares G, df, p_unc and p_maxT with PALM -eb -vg.
 %   An undefined statistic (fewer than 2 subjects per group, no variance, a
 %   rank-deficient design, or a model that fits the outcome perfectly:
 %   residual sum of squares <= 1e-12 times the total, as when the outcome
@@ -86,11 +100,20 @@ if nargin < 3, Z = []; end
 isB = logical(isB(:));
 rs = RandStream('mrg32k3a', 'Seed', opts.seed);
 flip = isfield(opts, 'null') && strcmpi(opts.null, 'sign_flip');
+blocks = [];
+if isfield(opts, 'blocks') && ~isempty(opts.blocks)
+    [~, ~, blocks] = unique(opts.blocks(:));      % block labels -> 1..number of blocks
+    if numel(blocks) ~= n, error('perm_ancova_maxT:blocks', 'opts.blocks needs one label per subject'); end
+end
 if flip
     F = 2 * (rand(rs, n, opts.n_perm) > 0.5) - 1;   % one sign per subject and draw, the same in every column
-else
+elseif isempty(blocks)
     [~, P] = sort(rand(rs, n, opts.n_perm), 1);   % one permutation of all subjects per column of P
+else
+    P = block_permutations(rand(rs, n, opts.n_perm), blocks);   % within each block
 end
+vg = [];
+if ~isempty(blocks), vg = 2 * blocks - 1 + double(isB); end   % variance groups: compared group x block
 
 t_obs = nan(1, K);  dfw = nan(1, K);  Zp = nan(opts.n_perm, K);
 nA = zeros(1, K); nB = nA; mA = nan(1, K); mB = mA; sA = mA; sB = mA; dif = mA; g = mA; glo = mA; ghi = mA;
@@ -104,8 +127,20 @@ for j = 1:K
     mA(j) = mean(y(~b));  mB(j) = mean(y(b));
     sA(j) = std(y(~b));  sB(j) = std(y(b));
     if var(y) == 0, continue; end                 % constant: nothing to test
+    if ~isempty(vg) && any(accumarray(vg(ok), 1) == 1), continue; end   % a variance group of one subject
     if ~flip, ord = restrict_permutations(P, ok); end
-    if isempty(Z)
+    if isempty(Z) && ~isempty(vg)                 % blocks: G with the variance groups, as PALM -vg
+        X1 = [ones(numel(y), 1), double(b)];
+        c = [0; 1];
+        [t_obs(j), dif(j), dfw(j)] = welch_G(y, X1, c, vg(ok));
+        if flip
+            m = mean(y);
+            Ystar = m + (y - m) .* F(ok, :);
+        else
+            Ystar = y(ord);
+        end
+        [Tj, ~, dfj] = welch_G(Ystar, X1, c, vg(ok));
+    elseif isempty(Z)
         dif(j) = mB(j) - mA(j);
         [t_obs(j), dfw(j)] = welch_t(y, b);
         if flip                                   % the residuals of the mean, times the signs (PALM -ise)
@@ -124,7 +159,9 @@ for j = 1:K
         if sum(res .^ 2) <= 1e-12 * sum((y - mean(y)) .^ 2)   % a perfect fit (e.g. y among its own covariates):
             continue;                             % residuals of rounding size, G meaningless
         end
-        [t_obs(j), dif(j), dfw(j)] = welch_G(y, X1, c, b);
+        v = b;
+        if ~isempty(vg), v = vg(ok); end          % blocks: the variance groups
+        [t_obs(j), dif(j), dfw(j)] = welch_G(y, X1, c, v);
         fit0 = X0 * (X0 \ y);
         r0 = y - fit0;
         if flip
@@ -132,7 +169,7 @@ for j = 1:K
         else
             Ystar = fit0 + r0(ord);              % Freedman-Lane
         end
-        [Tj, ~, dfj] = welch_G(Ystar, X1, c, b);
+        [Tj, ~, dfj] = welch_G(Ystar, X1, c, v);
     end
     Zp(:, j) = t_to_z(Tj(:), dfj(:));            % each permutation on its own degrees of freedom (PALM)
     [gu(j), gulo(j), guhi(j)] = hedges_g_boot(y(~b), y(b), opts.n_boot, opts.seed + j);

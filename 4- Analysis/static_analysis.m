@@ -240,8 +240,22 @@ function duration_check(S, D, T)
 % spread of every estimate): a warning when the groups of a comparison
 % differ in the seconds analysed
 for c = 1:numel(S.comparisons)
-    a = D.analysed_s(select_subjects(T, S.comparisons(c).A));
-    b = D.analysed_s(select_subjects(T, S.comparisons(c).B));
+    cmp = S.comparisons(c);
+    if isfield(cmp, 'pair_by') && ~isempty(cmp.pair_by)   % paired: the two recordings of each subject
+        [~, U] = evalc('comparison_units(T, cmp, '''', S.id_column)');
+        if strcmp(U.kind, 'change') || U.n_units < 2, continue; end   % change: each subject's own durations
+        a = D.analysed_s(U.row1);  b = D.analysed_s(U.row0);
+        p = signrank(a, b);
+        if p < 0.05 || abs(median(a - b)) > 0.1 * median([a(:); b(:)])
+            warning('static_analysis:duration', ['%s: the two recordings of the subjects differ in the duration ' ...
+                'analysed (median %.0f vs %.0f s, signed-rank p = %.3f). Connectivity estimates depend on it: set ' ...
+                'S.core_duration to the shortest recording, or add the duration as a covariate of the comparison'], ...
+                cmp.name, median(a), median(b), p);
+        end
+        continue
+    end
+    a = D.analysed_s(select_subjects(T, cmp.A));
+    b = D.analysed_s(select_subjects(T, cmp.B));
     if numel(a) < 2 || numel(b) < 2, continue; end
     p = ranksum(a, b);
     if p < 0.05 || abs(median(a) - median(b)) > 0.1 * median([a; b])

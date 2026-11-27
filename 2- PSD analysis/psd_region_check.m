@@ -26,8 +26,9 @@ function C = psd_region_check(S, L, out)
 %       between the two (log10 absolute power, relative power, power above
 %       the 1/f fit: psd_measures)
 %     g_<measure>_signal, g_<measure>_vertex_mean   Hedges' g of the
-%       comparison (hedges_g, without covariates) with each of the two:
-%       descriptive, not tested
+%       comparison (hedges_g, without covariates; a paired comparison:
+%       g_av, a group x change comparison: the g of the changes,
+%       psd_group_g) with each of the two: descriptive, not tested
 %   Written to <out>/region_power_check.csv; with S.figures, the median
 %   ratio on the cortex, figures/region_power_check_<inverse>.png. The log
 %   gives each inverse's median ratio per band and its five lowest regions.
@@ -102,10 +103,14 @@ for k = k_src
                 for kind = ["signal", "vertex_mean"]
                     V = Lk.check.(kind).(meas{j})(:, :, b);
                     g = nan(K, 1);
-                    for u = 1:K
-                        a = V(Gr(c).in(:, 1), u);  z = V(Gr(c).in(:, 2), u);
-                        a = a(~isnan(a));  z = z(~isnan(z));
-                        if numel(a) >= 2 && numel(z) >= 2, g(u) = hedges_g(a, z); end
+                    if ~strcmp(Gr(c).kind, 'groups')     % paired: g_av; change: g of the changes
+                        g = psd_group_g(Gr(c), V)';
+                    else
+                        for u = 1:K
+                            a = V(Gr(c).in(:, 1), u);  z = V(Gr(c).in(:, 2), u);
+                            a = a(~isnan(a));  z = z(~isnan(z));
+                            if numel(a) >= 2 && numel(z) >= 2, g(u) = hedges_g(a, z); end
+                        end
                     end
                     X.("g_" + meas{j} + "_" + kind) = g;
                 end

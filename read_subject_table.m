@@ -45,7 +45,24 @@ function [T, matched] = read_subject_table(S)
 %   With the groups taken from the start of the IDs (S.group_column = ''),
 %   a column group holds each subject's group (S.groups), for the
 %   conditions of S.comparisons and S.correlations.
-if isempty(S.subs_info) || ~isfile(S.subs_info)
+%   Without a subject table (S.subs_info empty) the table is built from the
+%   recordings (those of S.data, or else the stage 1 outputs in
+%   S.results): one row per recording ID (S.id_column), a column per named
+%   token of S.id_fields read from each recording's file name (e.g.
+%   '(?<subject>sub-\d+)_ses-(?<time>T\d)' gives the columns subject and
+%   time; tokens that are all numbers become numeric columns), and the
+%   group column S.group_column (or group) from the start of the IDs
+%   (prefix_groups), unless S.id_fields has a token of that name. With a
+%   table, the tokens of S.id_fields are added as columns the table does
+%   not have. Comparisons, pairs (S.comparisons .pair_by) and blocks
+%   (S.exchangeability_blocks) can then name them.
+if isempty(S.subs_info)
+    T = recordings_table(S);
+    T = add_measures(T, S);
+    matched = table(strings(0, 1), strings(0, 1), 'VariableNames', {'table_id', 'recording_id'});
+    return
+end
+if ~isfile(S.subs_info)
     error('read_subject_table:file', 'Subject table not found: %s (S.subs_info)', S.subs_info);
 end
 [~, ~, ext] = fileparts(S.subs_info);
@@ -83,6 +100,7 @@ if ~isempty(d)
     error('read_subject_table:duplicates', 'Duplicate IDs in %s: %s', S.subs_info, strjoin(d, ', '));
 end
 [T, matched] = match_recording_ids(T, S);
+T = add_id_fields(T, S, false);
 % groups from the start of the IDs (S.group_column = ''): a column group
 % holding them, as get_subject_groups assigns them, so that S.comparisons
 % and the correlation sets can name the groups ({'group', '==', 'P'})
@@ -97,6 +115,10 @@ if isfield(S, 'group_column') && isempty(S.group_column) && isfield(S, 'groups')
         T.group = g;
     end
 end
+T = add_measures(T, S);
+end
+
+function T = add_measures(T, S)
 % individual alpha frequencies of stage 1 (only with bands anchored on
 % them: IAF, IAF_PAF, IAF_CoG, ...) and the spectral profile of the
 % statistics (alpha_pw_post, exponent_all, ...): joined by ID, so that the statistics can
@@ -113,6 +135,92 @@ if isfield(S, 'results')
             'the statistics, or the PSD statistics when a covariate needs it');
     end
 end
+end
+
+function T = recordings_table(S)
+% the table of the recordings when there is no subject table: their IDs,
+% the tokens of S.id_fields and the group column from the IDs' start
+[stems, ids] = recording_stems(S);
+if isempty(ids)
+    error('read_subject_table:none', ['No subject table (S.subs_info is empty) and no recordings found to build ' ...
+        'one from (S.data with S.file_pattern, or the stage 1 outputs in S.results)']);
+end
+[ids, first] = unique(ids, 'stable');
+T = table(ids, 'VariableNames', {S.id_column});
+T.Properties.UserData = struct('stems', {cellstr(stems(first))});
+T = add_id_fields(T, S, true);
+gcol = 'group';
+if isfield(S, 'group_column') && ~isempty(S.group_column), gcol = S.group_column; end
+if ~ismember(gcol, T.Properties.VariableNames) && isfield(S, 'groups') && ~isempty(S.groups)
+    g = strings(height(T), 1);  g(:) = missing;
+    k = prefix_groups(T.(S.id_column), S.groups);  % the longest group name the ID starts with
+    g(k > 0) = string(S.groups(k(k > 0)));
+    T.(gcol) = g;
+end
+end
+
+function T = add_id_fields(T, S, built)
+% the named tokens of S.id_fields on each recording's file name, as
+% columns (joined by ID; a recording whose name does not match: missing,
+% with a warning); with a table, only the columns it does not have
+if ~isfield(S, 'id_fields') || isempty(S.id_fields), return; end
+names = id_field_names(S.id_fields);
+if built
+    stems = string(T.Properties.UserData.stems(:));  ids = T.(S.id_column);
+else
+    [stems, ids] = recording_stems(S);
+    have = intersect(names, T.Properties.VariableNames);
+    if ~isempty(have)
+        warning('read_subject_table:id_fields', ['S.id_fields: the subject table already has column(s) %s; ' ...
+            'the table''s are used'], strjoin(have, ', '));
+    end
+    names = setdiff(names, T.Properties.VariableNames, 'stable');
+    if isempty(names) || isempty(ids), return; end
+end
+tok = regexp(cellstr(stems), S.id_fields, 'names', 'once');
+bad = cellfun(@isempty, tok);
+if any(bad)
+    warning('read_subject_table:id_fields_match', ['S.id_fields (%s) does not match %d recording name(s), whose ' ...
+        'columns %s are missing: %s'], S.id_fields, nnz(bad), strjoin(names, ', '), strjoin(stems(bad), ', '));
+end
+[ok, row] = ismember(T.(S.id_column), ids);
+for c = names
+    v = strings(numel(stems), 1);  v(:) = missing;
+    for i = find(~bad(:))'
+        v(i) = string(tok{i}.(c{1}));
+    end
+    col = strings(height(T), 1);  col(:) = missing;
+    col(ok) = v(row(ok));
+    T.(c{1}) = col;
+end
+T = numeric_text_columns(T, S.id_column);          % e.g. a session number
+end
+
+function names = id_field_names(expr)
+% the names of the named tokens (?<name>...) of a regular expression
+t = regexp(expr, '\(\?<([A-Za-z]\w*)>', 'tokens');
+names = cellfun(@(c) c{1}, t, 'UniformOutput', false);
+end
+
+function [stems, ids] = recording_stems(S)
+% the recordings' file names without extension and their IDs
+% (subject_ids): those of S.data, or else the folders of the stage 1
+% outputs (results/Connectivity/cmats/<recording>)
+stems = strings(0, 1);
+if isfield(S, 'data') && ~isempty(S.data) && isfolder(S.data) && isfield(S, 'file_pattern') && ~isempty(which('get_subs'))
+    try
+        subs = get_subs(S.data, S.file_pattern);
+        [~, st] = cellfun(@fileparts, subs, 'UniformOutput', false);
+        stems = unique(string(st(:)), 'stable');
+    catch
+    end
+end
+if isempty(stems) && isfield(S, 'results') && isfolder(fullfile(S.results, 'Connectivity', 'cmats'))
+    d = dir(fullfile(S.results, 'Connectivity', 'cmats'));
+    d = d([d.isdir] & ~startsWith({d.name}, '.'));
+    stems = string({d.name}');
+end
+ids = subject_ids(S, stems);
 end
 
 function T = join_measures(T, S, f, measures, maker)

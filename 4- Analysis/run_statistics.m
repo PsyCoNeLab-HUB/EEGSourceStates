@@ -141,9 +141,9 @@ tests = S.statistical_analysis;                 % false: features only, no test
 if tests && ~S.spectral_profile, prepare_spectral_covariates(S); end   % a covariate of the spectral profile, which is off: stops
 if S.dynamic, check_states(S); end              % the states tested are those of the current settings
 guard_statistics(S, adir);                      % statistics of other settings are kept: the run stops
-if ~isempty(S.subs_info)                         % a table that stops the run: before anything is deleted
-    evalc('check_subject_table(S, false);');     % (its report goes to the log below)
-end
+if ~isempty(S.subs_info) || tests                % a table that stops the run: before anything is deleted
+    evalc('check_subject_table(S, false);');     % (its report goes to the log below; no S.subs_info: the table
+end                                              % built from the recordings)
 clear_outputs(adir);
 mkdir(out);
 [~, stage_n] = stage_folder(S.root, 'Analysis');   % the number of this stage (4, or 3 without the states)
@@ -156,16 +156,18 @@ diary(fullfile(out, 'analysis_log.txt'));
 log_off = onCleanup(@() diary('off'));          % also when the run stops on an error %#ok<NASGU>
 stage_name = sprintf('Stage %d', stage_n);
 if ~S.dynamic, stage_name = 'Statistics (static only)'; end
+table_name = S.subs_info;
+if isempty(table_name), table_name = 'none, built from the recordings'' names (S.id_fields)'; end
 if tests
     fprintf('%s, %s, %d permutations, seed %d\nSubject table: %s\nCovariates of the group comparisons: %s\n', ...
-        stage_name, char(datetime('now')), S.n_perm, S.seed, S.subs_info, strjoin([{''}, S.covariates], ' '));
+        stage_name, char(datetime('now')), S.n_perm, S.seed, table_name, strjoin([{''}, S.covariates], ' '));
 else
     stage_name = [stage_name ' (features only)'];
     fprintf(['%s, %s, seed %d\nSubject table: %s\nFeatures only (S.statistical_analysis = false): the features ' ...
-        'of every family, no tests\n'], stage_name, char(datetime('now')), S.seed, S.subs_info);
+        'of every family, no tests\n'], stage_name, char(datetime('now')), S.seed, table_name);
 end
 t_start = tic;
-if ~isempty(S.subs_info)                         % the table against the recordings (also when run alone)
+if ~isempty(S.subs_info) || tests                % the table against the recordings (also when run alone)
     check_subject_table(S, false);
 end
 [~, code] = code_fingerprint(S, 'statistics');      % provenance: the code and the subject table
@@ -474,7 +476,11 @@ for b = 1:numel(S.bands)
     end
 end
 T = [];
-if ~isempty(S.subs_info) && isfile(S.subs_info), T = read_subject_table(rmfield(S, 'results')); end
+if ~isempty(S.subs_info) && isfile(S.subs_info)
+    T = read_subject_table(rmfield(S, 'results'));
+elseif isempty(S.subs_info)                     % the table built from the recordings (none yet: the comparisons only)
+    try, T = read_subject_table(S); catch, end
+end
 nF = kinds * family_units(S, T);
 end
 
@@ -720,7 +726,9 @@ function F = in_groups(S, F, what)
 % S.group_column (a recording without a row is in none), or by the start
 % of the ID without one (prefix_groups); the others are left out with a
 % warning
-if ~isempty(S.subs_info) && ~isempty(S.group_column)
+from_fields = isfield(S, 'id_fields') && ~isempty(S.id_fields) && ~isempty(S.group_column) && ...
+    contains(S.id_fields, ['(?<' S.group_column '>']);   % the group from the file names (get_subject_groups)
+if ~isempty(S.group_column) && (~isempty(S.subs_info) || from_fields)
     T = read_subject_table(S);
     [ok, row] = ismember(string(F.id), string(T.(S.id_column)));
     g = strings(height(F), 1);

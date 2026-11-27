@@ -24,6 +24,9 @@ end                                                                   % depend o
 if isfield(S, 'k_fixed') && ~isempty(S.k_fixed)      % only when set (unset: the folder name does not change)
     V.k_fixed = S.k_fixed;
 end
+if isfield(S, 'id_fields') && ~isempty(S.id_fields)  % the columns read from the file names (a group among
+    V.id_fields = char(S.id_fields);                 % them): only when set, as k_fixed
+end
 seq = {'sequence_features', true; 'sequence_windows', 'shortest'; 'sequence_surrogates', 200; 'state_matrix', 'windows'};
 for i = 1:size(seq, 1)                               % the settings of the sequence features and the state
                                                      % matrices: only when

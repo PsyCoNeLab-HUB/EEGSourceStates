@@ -7,8 +7,11 @@ function [ids, group, T] = get_subject_groups(S, names)
 %   group  index into S.groups (0 = in no group: left out of the group analyses)
 %   T      the subject table rows of ids (empty when there is no table)
 %   The group comes from the subject table (column S.group_column) when one
-%   is given, otherwise from the start of the ID (prefix_groups: the
-%   longest group name it starts with, so groups C and CHR can be told apart).
+%   is given, or from the token of S.id_fields named S.group_column (the
+%   table built from the file names, read_subject_table), otherwise from
+%   the start of the ID (prefix_groups: the longest group name it starts
+%   with, so groups C and CHR can be told apart; a single group that no ID
+%   starts with holds them all).
 names = string(names(:));
 ids = subject_ids(S, names);
 if numel(unique(ids)) < numel(ids)
@@ -17,7 +20,9 @@ if numel(unique(ids)) < numel(ids)
         'per session), or one session per run'], S.id_regexp, strjoin(unique(ids(duplicated(ids))), ', '));
 end
 T = table();
-if ~isempty(S.group_column) && ~isempty(S.subs_info)
+from_fields = isfield(S, 'id_fields') && ~isempty(S.id_fields) && ~isempty(S.group_column) && ...
+    contains(S.id_fields, ['(?<' S.group_column '>']);
+if ~isempty(S.group_column) && (~isempty(S.subs_info) || from_fields)
     T = read_subject_table(S);
     [ok, row] = ismember(ids, T.(S.id_column));
     if ~all(ok)

@@ -16,7 +16,7 @@ c = cellstr(S.covariates);
 for k = 1:numel(S.correlations), c = [c, cellstr(S.correlations(k).covariates)]; end %#ok<AGROW>
 for k = 1:numel(S.covariate_sets), c = [c, cellstr(S.covariate_sets(k).covariates)]; end %#ok<AGROW>
 need = intersect(unique(c), spectral_profile_measures());
-if isempty(need) || isempty(S.subs_info) || ~isfile(S.subs_info), return; end
+if isempty(need) || (~isempty(S.subs_info) && ~isfile(S.subs_info)), return; end   % no table: the one built from the recordings
 Sx = S;
 Sx.spectral_profile = false;
 T0 = read_subject_table(Sx);                       % the table (and iaf.csv with individual bands)

@@ -926,3 +926,61 @@ S.data = fullfile(d, 'absent');                                  % no recordings
 verifyEqual(tc, R.ID, T.ID);
 verifyEqual(tc, height(matched), 0);
 end
+
+function test_subject_table_built_from_the_file_names(tc)
+% S.subs_info = '': the table built from the recordings' names (S.id_fields
+% columns, groups from the start of the IDs or from a token, one group
+% 'all' with S.groups = {}); with a table, S.id_fields adds the columns it
+% lacks; the table check and the groups (get_subject_groups) use it
+S = tc.TestData.S;
+d = fullfile(tc.TestData.out, 'no_table');
+mkdir(fullfile(d, 'data'));
+names = ["C01_T0", "C01_T1", "C02_T0", "C02_T1", "P01_T0", "P01_T1", "P02_T0", "P02_T1"];   % as get_subs sorts them
+for name = names, writelines("x", fullfile(d, 'data', name + "_eo.set")); end
+S.data = fullfile(d, 'data');  S.file_pattern = {'*_eo.set'};  S.id_regexp = '^(.+?)_eo$';
+S.results = fullfile(d, 'results');
+S.spectral_profile = false;  S.iaf_used = false;
+S.correlations = S.correlations([]);  S.covariate_sets = S.covariate_sets([]);
+S.covariates = {};
+S.subs_info = '';  S.id_column = 'ID';
+S.id_fields = '(?<subject>[PC]\d+)_T(?<session>\d)';
+S.groups = {'C', 'P'};  S.group_column = 'group';
+S.comparisons = struct('name', 'T1 - T0', 'A', {{'session', '==', 1}}, 'B', {{'session', '==', 0}}, ...
+    'pair_by', 'subject', 'change', {{}}, 'covariates', {{}});
+S = check_settings(S);
+T = read_subject_table(S);
+verifyEqual(tc, T.ID, names');
+verifyEqual(tc, T.subject, extractBefore(names', 4));
+verifyEqual(tc, T.session, repmat([0; 1], 4, 1));               % all numbers: numeric
+verifyEqual(tc, T.group, extractBefore(names', 2));             % the start of the IDs
+[txt, r] = evalc('check_subject_table(S)');
+verifySubstring(tc, txt, 'built from the recordings');
+verifyEqual(tc, r.n_group, [4, 4]);
+verifyEqual(tc, r.sizes.n, "4 pairs");
+[~, g] = get_subject_groups(S, names + "_eo");
+verifyEqual(tc, g, [1; 1; 1; 1; 2; 2; 2; 2]);
+S2 = S;  S2.groups = {};                                         % one group of every recording
+S2 = check_settings(S2);
+[~, g] = get_subject_groups(S2, names + "_eo");
+verifyEqual(tc, g, ones(8, 1));
+S3 = S;                                                          % the group from a token
+S3.id_fields = '(?<group>[PC])(?<subject>\d+)_T(?<session>\d)';
+S3.groups = {'C', 'P'};
+S3 = check_settings(S3);
+[~, g] = get_subject_groups(S3, names + "_eo");
+verifyEqual(tc, g, [1; 1; 1; 1; 2; 2; 2; 2]);
+S4 = S;                                                          % with a table: only the columns it lacks
+writetable(table(names', ["a"; "a"; "a"; "a"; "b"; "b"; "b"; "b"], 'VariableNames', {'ID', 'subject'}), ...
+    fullfile(d, 'subjects.csv'));
+S4.subs_info = fullfile(d, 'subjects.csv');
+S4.group_column = '';
+verifyWarning(tc, @() read_subject_table(S4), 'read_subject_table:id_fields');
+w = warning('off', 'read_subject_table:id_fields');  cw = onCleanup(@() warning(w));
+T4 = read_subject_table(S4);
+verifyEqual(tc, T4.subject, ["a"; "a"; "a"; "a"; "b"; "b"; "b"; "b"]);   % the table's
+verifyEqual(tc, T4.session, repmat([0; 1], 4, 1));
+S5 = S;  S5.id_fields = '(?<ID>P\d+)';                           % a token named as the ID column
+verifyError(tc, @() check_settings(S5), 'check_settings:id_fields');
+S5.id_fields = 'P\d+';                                           % no named token
+verifyError(tc, @() check_settings(S5), 'check_settings:id_fields');
+end

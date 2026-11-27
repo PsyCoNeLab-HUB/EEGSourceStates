@@ -147,8 +147,13 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
   'sign_flip'`, independent and symmetric errors): Winkler et al. 2014;
   the max-statistic over a family:
   Westfall & Young 1993; maxima over tests of different degrees of
-  freedom: Alberton et al. 2020.
-- Network-based statistic: Zalesky et al. 2010.
+  freedom: Alberton et al. 2020; exchangeability blocks and variance
+  groups (`S.exchangeability_blocks`): Winkler et al. 2014, 2015.
+- Paired (within-subject) comparisons: sign flips of the differences,
+  Winkler et al. 2014 (PALM's one-sample test, `-ise`), Winkler et al.
+  2015; their effect size g_av, Lakens 2013 (as PERMUTOOLS'
+  `booteffectsize`, Crosse et al. 2024), and d_z.
+- Network-based statistic: Zalesky et al. 2010 (paired: its `GLM.exchange`).
 - False discovery rate: Benjamini & Hochberg 1995; over families of
   tests: Benjamini & Bogomolov 2014.
 - Hedges' g: Hedges 1981; its bias-corrected and accelerated (BCa)
@@ -237,6 +242,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Khambhati AN, Mattar MG, Wymbs NF, Grafton ST, Bassett DS (2018). Beyond modularity: fine-scale mechanisms and rules for brain network reconfiguration. *NeuroImage* 166:385–399. <https://doi.org/10.1016/j.neuroimage.2017.11.015>
 - Kullback S, Kupperman M, Ku HH (1962). Tests for contingency tables and Markov chains. *Technometrics* 4:573–608. <https://doi.org/10.1080/00401706.1962.10490041>
 - Kybic J, Clerc M, Abboud T, Faugeras O, Keriven R, Papadopoulo T (2005). A common formalism for the integral formulations of the forward EEG problem. *IEEE Trans Med Imaging* 24:12–28. <https://doi.org/10.1109/TMI.2004.837363>
+- Lakens D (2013). Calculating and reporting effect sizes to facilitate cumulative science: a practical primer for t-tests and ANOVAs. *Front Psychol* 4:863. <https://doi.org/10.3389/fpsyg.2013.00863>
 - Lachaux JP, Rodriguez E, Martinerie J, Varela FJ (1999). Measuring phase synchrony in brain signals. *Hum Brain Mapp* 8:194–208. <https://doi.org/10.1002/(SICI)1097-0193(1999)8:4%3C194::AID-HBM4%3E3.0.CO;2-C>
 - Liu AK, Dale AM, Belliveau JW (2002). Monte Carlo simulation studies of EEG and MEG localization accuracy. *Hum Brain Mapp* 16:47–62. <https://doi.org/10.1002/hbm.10024>
 - Liu Y, Hayes DN, Nobel A, Marron JS (2008). Statistical significance of clustering for high-dimension, low-sample size data. *J Am Stat Assoc* 103:1281–1293. <https://doi.org/10.1198/016214508000000454>
@@ -279,5 +285,6 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Widrow B, Kollár I (2008). *Quantization Noise: Roundoff Error in Digital Computation, Signal Processing, Control, and Communications*. Cambridge University Press, Cambridge. <https://doi.org/10.1017/CBO9780511754661>
 - Williams NJ, Daly I, Nasuto SJ (2018). Markov model-based method to analyse time-varying networks in EEG task-related data. *Front Comput Neurosci* 12:76. <https://doi.org/10.3389/fncom.2018.00076>
 - Winkler AM, Ridgway GR, Webster MA, Smith SM, Nichols TE (2014). Permutation inference for the general linear model. *NeuroImage* 92:381–397. <https://doi.org/10.1016/j.neuroimage.2014.01.060>
+- Winkler AM, Webster MA, Vidaurre D, Nichols TE, Smith SM (2015). Multi-level block permutation. *NeuroImage* 123:253–268. <https://doi.org/10.1016/j.neuroimage.2015.05.092>
 - Yeo BT, Krienen FM, Sepulcre J, Sabuncu MR, Lashkari D, Hollinshead M, et al. (2011). The organization of the human cerebral cortex estimated by intrinsic functional connectivity. *J Neurophysiol* 106:1125–1165. <https://doi.org/10.1152/jn.00338.2011>
 - Zalesky A, Fornito A, Bullmore ET (2010). Network-based statistic: identifying differences in brain networks. *NeuroImage* 53:1197–1207. <https://doi.org/10.1016/j.neuroimage.2010.06.041>

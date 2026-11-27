@@ -34,6 +34,26 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %     as PALM does (t_to_z), and the max-statistic across the states of a
 %     feature. The covariates are in the model, not regressed out within
 %     each group, which would remove the group difference itself.
+%     With exchangeability blocks (S.exchangeability_blocks, a column of
+%     the table such as the site): permutations within blocks and the
+%     compared groups crossed with the blocks as variance groups of G
+%     (perm_ancova_maxT; PALM's -eb and -vg); the correlations' permutations
+%     within blocks too (perm_partial_corr_maxT);
+%   - paired comparisons (a comparison with pair_by, the column naming each
+%     recording's subject; comparison_units): the A and B recordings of
+%     each subject, the one-sample t of their differences A - B with
+%     random sign flips, one per subject and draw (exhaustive when
+%     2^n - 1 <= S.n_perm), the comparison's own covariates (none by
+%     default: the exact test; unit_covariates: one equal in both
+%     recordings as its centred value, one that changes as its difference,
+%     not centred, so the change is the one at no change of the covariate)
+%     by Freedman-Lane sign flips, labelled approximate (perm_paired_maxT);
+%     g = g_av and d_z;
+%     N_A = N_B = the number of pairs, mean_A and mean_B over the pairs;
+%   - group x change comparisons (pair_by and change = {C1, C0}): each
+%     subject's change from its C0 to its C1 recording, compared between
+%     groups A and B as above (perm_ancova_maxT on the changes, S.covariates
+%     as values or changes, unit_covariates);
 %     PERMUTOOLS (permuttest2, permucorr, booteffectsize) is not used: with
 %     missing values ('rows','all') its permuted statistics keep the counts
 %     and means of the unpermuted data (in a null simulation half of the
@@ -169,18 +189,40 @@ if S.figures && ~isfolder(fig_dir), mkdir(fig_dir); end
 G = {};
 [Zg, zg_names] = covariate_matrix(T, S.covariates, categorical_list(S));
 own_notes = strings(0);
+blocks = '';
+if isfield(S, 'exchangeability_blocks'), blocks = S.exchangeability_blocks; end
+paired_any = any(arrayfun(@(c) strcmp(comparison_kind(c), 'paired'), S.comparisons));
 for k = 1:numel(S.comparisons)
     cmp = S.comparisons(k);
-    inA = select_subjects(T, cmp.A);
-    inB = select_subjects(T, cmp.B);
-    if any(inA & inB), error('permu:comparison', '%s: subjects in both groups', cmp.name); end
-    if nnz(inA) < 2 || nnz(inB) < 2
-        warning('permu:comparison', '%s: %d and %d subjects, skipped', cmp.name, nnz(inA), nnz(inB));
+    kind = comparison_kind(cmp);
+    if strcmp(kind, 'groups')
+        inA = select_subjects(T, cmp.A);
+        inB = select_subjects(T, cmp.B);
+        if any(inA & inB), error('permu:comparison', '%s: subjects in both groups', cmp.name); end
+        if nnz(inA) < 2 || nnz(inB) < 2
+            warning('permu:comparison', '%s: %d and %d subjects, skipped', cmp.name, nnz(inA), nnz(inB));
+            continue
+        end
+    end
+    U = comparison_units(T, cmp, blocks, S.id_column);
+    if strcmp(kind, 'paired') && U.n_units < 3
+        warning('permu:comparison', '%s: %d pairs, skipped', cmp.name, U.n_units);
+        continue
+    elseif strcmp(kind, 'change') && (nnz(U.isA) < 2 || nnz(~U.isA) < 2)
+        warning('permu:comparison', '%s: %d and %d subjects with both recordings, skipped', cmp.name, ...
+            nnz(U.isA), nnz(~U.isA));
         continue
     end
-    sel = inA | inB;
-    [Z, names] = usable_covariates(Zg(sel, :), zg_names, cmp.name, double(inA(sel)));
-    first = numel(G) + 1;  fmax = -inf(S.n_perm, 1);   % the family's largest |z| in each permutation
+    if strcmp(kind, 'paired')                     % its own covariates (none by default: the exact test)
+        [Zr, rn] = covariate_matrix(T, comparison_covariates(cmp), categorical_list(S));
+        grp = [];
+    else
+        Zr = Zg;  rn = zg_names;
+        grp = double(U.isA);
+    end
+    [Zu, un] = unit_covariates(U, Zr, rn);
+    [Z, names] = usable_covariates(Zu, un, cmp.name, grp);
+    first = numel(G) + 1;  fmax = [];             % the family's largest |z| in each permutation
     for f = feats'
         Y = Y_all(char(f));
         own = own_covariates(f, names, S, opts);     % not adjusted for itself
@@ -188,21 +230,28 @@ for k = 1:numel(S.comparisons)
         own_notes = [own_notes, f + " (" + string(names(own)) + ")"]; %#ok<AGROW>
         if isKey(Zf_all, char(f))                   % the feature's own covariate
             zf = Zf_all(char(f));
-            [Zf, names_f] = usable_covariates([Zf, zf.z(sel)], [names_f, {zf.name}], cmp.name + ": " + f, double(inA(sel)));
+            [zu, zn] = unit_covariates(U, zf.z, {zf.name});
+            [Zf, names_f] = usable_covariates([Zf, zu], [names_f, zn], cmp.name + ": " + f, grp);
         end
-        null = "sign flips";
-        if strcmp(S.group_test, 'permutation'), null = "permutations"; end
-        if isempty(Zf)
-            test = "Welch t, " + null;
-        else
-            test = "ANCOVA (" + strjoin(string(names_f), ", ") + "), Welch-type G, Freedman-Lane " + null;
+        po = struct('n_perm', S.n_perm, 'seed', S.seed, 'n_boot', 2000, 'null', S.group_test, 'blocks', U.blocks, ...
+            'centre', ~endsWith(string(names_f), " (change)"));   % paired: changes not centred
+        test = test_name(S, U, cmp, names_f, blocks);
+        switch kind
+            case 'paired'
+                [R, D] = perm_paired_maxT(Y(U.row1, :), Y(U.row0, :), Zf, po);
+            case 'change'
+                [R, D] = perm_ancova_maxT(Y(U.row1, :) - Y(U.row0, :), U.isA, Zf, po);
+            otherwise
+                [R, D] = perm_ancova_maxT(Y(U.rows, :), U.isA, Zf, po);
         end
-        po = struct('n_perm', S.n_perm, 'seed', S.seed, 'n_boot', 2000, 'null', S.group_test);
-        [R, D] = perm_ancova_maxT(Y(sel, :), inA(sel), Zf, po);
         [fmax, z_obs] = add_to_family_max(fmax, D);
-        R = R(:, {'state', 'diff', 't', 'df', 'p_unc', 'p_maxT', 'g', 'g_ci_low', 'g_ci_high', 'g_unadjusted', ...
-            'g_unadjusted_ci_low', 'g_unadjusted_ci_high', 'nB', 'nA', ...
-            'meanB', 'sdB', 'meanA', 'sdA'});
+        cols = {'state', 'diff', 't', 'df', 'p_unc', 'p_maxT', 'g', 'g_ci_low', 'g_ci_high', 'g_unadjusted', ...
+            'g_unadjusted_ci_low', 'g_unadjusted_ci_high', 'nB', 'nA', 'meanB', 'sdB', 'meanA', 'sdA'};
+        if paired_any                               % d_z: paired comparisons only (NaN for the others)
+            if ~ismember('d_z', R.Properties.VariableNames), R.d_z = nan(height(R), 1); end
+            cols{end + 1} = 'd_z'; %#ok<AGROW>
+        end
+        R = R(:, cols);
         R.z_family = z_obs(:);
         R = renamevars(R, {'nB', 'nA', 'meanB', 'sdB', 'meanA', 'sdA'}, ...
             {'N_A', 'N_B', 'mean_A', 'sd_A', 'mean_B', 'sd_B'});   % perm_ancova_maxT's B is comparison A
@@ -257,6 +306,16 @@ for k = 1:numel(sets)
     scales = setdiff(scales, text, 'stable');
     if isempty(scales), continue; end
     insub = select_subjects(T, cs.subjects);
+    repeated_subjects(S, T, insub, cs.name);
+    cblocks = [];
+    if ~isempty(blocks)                           % permutations within blocks (perm_partial_corr_maxT)
+        v = strtrim(string(T.(blocks)(insub)));
+        if any(ismissing(v) | v == "")
+            error('permu:blocks', 'Correlation set %s: recordings without an exchangeability block (column %s)', ...
+                cs.name, blocks);
+        end
+        [~, ~, cblocks] = unique(v);
+    end
     [Zc, zc_names] = covariate_matrix(T(insub, :), cs.covariates, categorical_list(S));
     [Zc, zc_names] = usable_covariates(Zc, zc_names, cs.name, []);
     Ck = {};  fmax = -inf(S.n_perm, 1);         % the family's largest |z| in each permutation
@@ -278,7 +337,8 @@ for k = 1:numel(sets)
                 skipped(end + 1) = sc + " (" + nnz(~isnan(x)) + " subjects)"; %#ok<AGROW>
                 continue
             end
-            po = struct('n_perm', S.n_perm, 'seed', S.seed, 'type', S.correlation_type, 'method', S.correlation_test);
+            po = struct('n_perm', S.n_perm, 'seed', S.seed, 'type', S.correlation_type, 'method', S.correlation_test, ...
+                'blocks', cblocks);
             [R, D] = perm_partial_corr_maxT(Y, x, Zf, po);
             [fmax, z_obs] = add_to_family_max(fmax, D);
             R.z_family = z_obs(:);
@@ -320,23 +380,32 @@ try                                     % a failing figure keeps the family's ta
     P = figure_groups(S, T);
     if ~isempty(G)
         for i = find(G.p_maxT_family <= S.alpha)'
-            gk = P([P.comparison] == find(strcmp({S.comparisons.name}, G.Comparison(i)), 1));
+            kc = find(strcmp({S.comparisons.name}, G.Comparison(i)), 1);
+            gk = P([P.comparison] == kc);
             Y = Y_all(char(G.Parameter(i)));
             col = find(state_numbers(F, G.Parameter(i), size(Y, 2)) == G.state(i));
+            [vals, ylab] = figure_values(S, T, kc, Y(:, col), gk, G.Parameter(i));
             fig = figure('Visible', 'off', 'Color', 'w');
             ax = axes(fig);  hold(ax, 'on');
             xt = strings(1, 2);
+            if numel(vals) == 3                       % paired: a line per subject between its two recordings
+                plot(ax, [1 2], vals{3}', '-', 'Color', [0.75 0.75 0.75], 'LineWidth', 0.5);
+            end
             for j = 1:2
-                y = Y(gk(j).in, col);  y = y(~isnan(y));  n = numel(y);
+                y = vals{j};  y = y(~isnan(y));  n = numel(y);
                 xt(j) = sprintf('%s (n = %d)', gk(j).name, n);
                 boxchart(ax, repmat(j, n, 1), y, 'BoxFaceColor', gk(j).colour, 'WhiskerLineColor', gk(j).colour, ...
                     'MarkerStyle', 'none', 'BoxWidth', 0.5);
-                swarmchart(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', ...
-                    'MarkerFaceAlpha', 0.75, 'XJitterWidth', 0.35);
+                if numel(vals) == 3                   % paired: the points on their lines
+                    scatter(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', 'MarkerFaceAlpha', 0.75);
+                else
+                    swarmchart(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', ...
+                        'MarkerFaceAlpha', 0.75, 'XJitterWidth', 0.35);
+                end
             end
             set(ax, 'XTick', 1:2, 'XTickLabel', xt, 'TickLabelInterpreter', 'none');
             xlim(ax, [0.4 2.6]);
-            ylabel(ax, G.Parameter(i), 'Interpreter', 'none');
+            ylabel(ax, ylab, 'Interpreter', 'none');
             title(ax, sprintf('%s%s: %s, g = %.2f, family-wise p = %.4f', G.Parameter(i), state_text(G.state(i)), ...
                 G.Comparison(i), G.g(i), G.p_maxT_family(i)), 'Interpreter', 'none');
             exportgraphics(fig, fullfile(fig_dir, family_figure_name(G, i)));
@@ -408,10 +477,13 @@ end
 end
 
 function [fmax, z_obs] = add_to_family_max(fmax, D)
-% the tests of one feature (D of perm_ancova_maxT or perm_partial_corr_maxT,
-% on the permutations every test of the family shares) added to the
-% family's largest |z| in each permutation; z_obs: their |z| in the data
-% (t_to_z; perm_ancova_maxT gives z already, with df Inf)
+% the tests of one feature (D of perm_ancova_maxT, perm_paired_maxT or
+% perm_partial_corr_maxT, on the permutations every test of the family
+% shares) added to the family's largest |z| in each permutation (fmax
+% empty: the first feature, as many permutations as D has: n_perm, or the
+% 2^n - 1 sign patterns of an exhaustive paired test); z_obs: their |z| in
+% the data (t_to_z; perm_ancova_maxT gives z already, with df Inf)
+if isempty(fmax), fmax = -inf(size(D.T, 1), 1); end
 z_obs = abs(t_to_z(D.t_obs, D.df));
 fmax = max(fmax, max(abs(t_to_z(D.T, repmat(D.df, size(D.T, 1), 1))), [], 2));   % max omits NaN (tests not done)
 end
@@ -559,8 +631,8 @@ function own = own_covariates(f, names, S, opts)
 % (same_quantity; opts.band: the band of the family's features):
 % adjusting alpha power for alpha power, or the alpha peak frequency for
 % the IAF, leaves nothing to interpret
-base = regexprep(string(names), '=.*$', '');
-own = base == string(f);
+base = regexprep(regexprep(string(names), ' \(change\)$', ''), '=.*$', '');   % a changing covariate's
+own = base == string(f);                          % difference (unit_covariates) is the covariate too
 iaf = ["IAF", "IAF_cov"];
 if isfield(S, 'iaf') && isfield(S.iaf, 'measure')
     if strcmpi(S.iaf.measure, 'paf'), iaf(end + 1) = "IAF_PAF"; else, iaf(end + 1) = "IAF_CoG"; end
@@ -649,5 +721,110 @@ writetable(T, [stem '.csv']);
 try
     writetable(T, [stem '.xlsx']);
 catch
+end
+end
+
+function k = comparison_kind(cmp)
+% 'groups', 'paired' (pair_by) or 'change' (pair_by and change): comparison_units
+k = 'groups';
+if isfield(cmp, 'pair_by') && ~isempty(cmp.pair_by)
+    k = 'paired';
+    if isfield(cmp, 'change') && ~isempty(cmp.change), k = 'change'; end
+end
+end
+
+function c = comparison_covariates(cmp)
+% the covariates of a paired comparison (its own field; none by default)
+c = {};
+if isfield(cmp, 'covariates') && ~isempty(cmp.covariates), c = cellstr(cmp.covariates); end
+end
+
+function test = test_name(S, U, cmp, names, blocks)
+% the StatisticalTest column: the statistic, the covariates and the null
+if strcmp(U.kind, 'paired')
+    n = U.n_units;
+    null = "sign flips";
+    if n < 31 && 2 ^ n - 1 <= S.n_perm, null = "sign flips (all 2^" + n + " patterns)"; end
+    if isempty(names)
+        test = "paired t, " + null;
+    else
+        test = "paired t, covariates (" + strjoin(string(names), ", ") + "), Freedman-Lane " + null + " (approximate)";
+    end
+    return
+end
+null = "sign flips";
+if strcmp(S.group_test, 'permutation')
+    null = "permutations";
+    if ~isempty(U.blocks), null = null + " within " + blocks; end
+end
+if isempty(names) && isempty(U.blocks)
+    test = "Welch t, " + null;
+elseif isempty(names)
+    test = "Welch-type G (variance groups: group x " + blocks + "), " + null;
+else
+    vg = "";
+    if ~isempty(U.blocks), vg = " (variance groups: group x " + blocks + ")"; end
+    test = "ANCOVA (" + strjoin(string(names), ", ") + "), Welch-type G" + vg + ", Freedman-Lane " + null;
+end
+if strcmp(U.kind, 'change')
+    test = "change (" + spec_text(cmp.change{1}) + ") - (" + spec_text(cmp.change{2}) + "), " + test;
+end
+end
+
+function s = spec_text(spec)
+% conditions {column, operator, value; ...} as text: 'time == T1 & condition == EC'
+p = strings(size(spec, 1), 1);
+for i = 1:size(spec, 1)
+    v = spec{i, 3};
+    if iscell(v), v = "{" + strjoin(string(v), ", ") + "}"; end
+    p(i) = string(spec{i, 1}) + " " + string(spec{i, 2}) + " " + string(v);
+end
+s = strjoin(p, " & ");
+end
+
+function repeated_subjects(S, T, in, name)
+% a warning when a correlation set holds two recordings of one subject (the
+% subject columns named by pair_by in S.comparisons): its tests take the
+% recordings as independent subjects
+cols = {};
+for c = S.comparisons(:)'
+    if isfield(c, 'pair_by') && ~isempty(c.pair_by) && ismember(c.pair_by, T.Properties.VariableNames)
+        cols{end + 1} = c.pair_by; %#ok<AGROW>
+    end
+end
+cols = unique(cols);                              % (unique of none is 0 x 1: a loop by index)
+for i = 1:numel(cols)
+    c = cols(i);
+    v = strtrim(string(T.(c{1})(in)));
+    v = v(~ismissing(v) & v ~= "");
+    if numel(unique(v)) < numel(v)
+        warning('permu:repeated_subjects', ['Correlation set %s: some subjects (column %s) have several ' ...
+            'recordings in the set, which its tests take as independent subjects: select one recording per ' ...
+            'subject (e.g. one time and condition) in its subjects'], name, c{1});
+    end
+end
+end
+
+function [vals, ylab] = figure_values(S, T, k, y, gk, param)
+% the values drawn for comparison k of one feature and state (y: every
+% recording): each group's recordings; for a paired comparison each side's
+% recordings of the complete pairs and, third, the pairs [A B] for their
+% lines; for a change comparison each group's changes
+ylab = param;
+cmp = S.comparisons(k);
+kind = comparison_kind(cmp);
+if strcmp(kind, 'groups')
+    vals = {y(gk(1).in), y(gk(2).in)};
+    return
+end
+[~, U] = evalc('comparison_units(T, cmp, '''', S.id_column)');   % its note on unpaired subjects was given
+if strcmp(kind, 'paired')
+    pr = [y(U.row1), y(U.row0)];
+    pr = pr(all(~isnan(pr), 2), :);
+    vals = {pr(:, 1), pr(:, 2), pr};
+else
+    d = y(U.row1) - y(U.row0);
+    vals = {d(U.isA), d(~U.isA)};
+    ylab = "change in " + param + " (" + spec_text(cmp.change{1}) + " - " + spec_text(cmp.change{2}) + ")";
 end
 end

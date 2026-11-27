@@ -13,7 +13,13 @@ function [R, D] = perm_partial_corr_maxT(Y, x, Z, opts)
 %         ('Pearson' or 'Spearman', case ignored), .method ('permutation'
 %         when not given, or 'wild_bootstrap'; the pipeline passes
 %         S.correlation_test, 'wild_bootstrap' by default), .se ('HC3',
-%         the default; 'HC0' only to compare with references)
+%         the default; 'HC0' only to compare with references), .blocks
+%         (optional, n x 1 labels: exchangeability blocks,
+%         S.exchangeability_blocks): the permutations move subjects only
+%         within their block (block_permutations; PALM's -eb); the wild
+%         bootstrap's signs, one per subject, need no change, and the HC3
+%         standard error already lets every subject's error have its own
+%         variance
 %
 %   The statistic is the slope b of the feature on the score, in the model
 %   y = b0 + b x + Z c, over its heteroscedasticity-consistent standard
@@ -93,7 +99,12 @@ rs = RandStream('mrg32k3a', 'Seed', opts.seed);
 if wild
     P = 2 * (rand(rs, n, opts.n_perm) > 0.5) - 1;   % Rademacher signs, one per subject and draw
 else
-    [~, P] = sort(rand(rs, n, opts.n_perm), 1);     % permutations of the subjects
+    if isfield(opts, 'blocks') && ~isempty(opts.blocks)
+        [~, ~, b] = unique(opts.blocks(:));
+        P = block_permutations(rand(rs, n, opts.n_perm), b);   % within each block
+    else
+        [~, P] = sort(rand(rs, n, opts.n_perm), 1);     % permutations of the subjects
+    end
 end
 r_obs = nan(1, K);  t_obs = nan(1, K);  Tp = nan(opts.n_perm, K);  N = zeros(1, K);
 M = struct('ok', {});                            % what the columns of the same subjects share

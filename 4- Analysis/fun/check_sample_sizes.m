@@ -44,6 +44,14 @@ function report = check_sample_sizes(S, ids)
 %     (run_statistics:wild_bootstrap_draws) when a correlation set has so
 %     few recordings n that its 2^(n - 1) distinct draws are fewer than
 %     S.n_perm (p values no finer than about 1 / 2^(n - 1));
+%   - a paired comparison (pair_by): its pairs (the subjects with a
+%     recording on both sides; those on one side only are named), the
+%     covariates its test can use (its own, .covariates) and, when every
+%     sign pattern is drawn (2^n - 1 <= S.n_perm), the smallest p possible,
+%     2 / 2^n; a warning (run_statistics:paired_draws) with fewer than 6
+%     pairs, whose p cannot be below 0.05. A group x change comparison
+%     (pair_by and change): the subjects of each group with both
+%     recordings, with S.covariates as the group comparisons;
 %   - with S.group_test 'sign_flip', a warning
 %     (run_statistics:sign_flip_draws) when a comparison has so few
 %     recordings that its 2^(n - 1) distinct sign patterns are fewer than
@@ -59,7 +67,7 @@ function report = check_sample_sizes(S, ids)
 %   needed, testable); empty without recordings or a subject table.
 report = table('Size', [0 5], 'VariableTypes', {'string', 'string', 'string', 'double', 'logical'}, ...
     'VariableNames', {'kind', 'name', 'n', 'needed', 'testable'});
-if isempty(S.subs_info) || ~isfile(S.subs_info), return; end
+if ~isempty(S.subs_info) && ~isfile(S.subs_info), return; end   % without a table: the one built from the recordings
 if nargin < 2
     f = fullfile(S.results, 'Connectivity', 'stage1_summary.csv');
     if ~isfile(f), return; end
@@ -72,7 +80,12 @@ if nargin < 2
     ids = subject_ids(S, stems);
     if ismember('bands_skipped', R.Properties.VariableNames), skipped = R.bands_skipped(done); end
 end
-[T, matched] = read_subject_table(S);
+try
+    [T, matched] = read_subject_table(S);
+catch err
+    if ~isempty(S.subs_info) || ~strcmp(err.identifier, 'read_subject_table:none'), rethrow(err); end
+    return                                       % no table and no recordings yet
+end
 if height(matched)
     fprintf('Subject IDs matched to the recordings ignoring case or leading zeros: %s\n', ...
         strjoin(matched.table_id + " -> " + matched.recording_id, ', '));
@@ -88,6 +101,10 @@ if ~isempty(T), [Zg, zg_names] = covariate_matrix(T, covs, catg); end
 if exist('skipped', 'var'), skipped_bands(S, T, string(ids), skipped); end
 for k = 1:numel(S.comparisons)
     c = S.comparisons(k);
+    if isfield(c, 'pair_by') && ~isempty(c.pair_by)   % paired or group x change: pairs of recordings
+        report = paired_sizes(report, S, T, c, Zg, zg_names, catg);
+        continue
+    end
     try
         inA = select_subjects(T, c.A);
         inB = select_subjects(T, c.B);
@@ -198,6 +215,70 @@ for k = 1:numel(sets)
     elseif min(n) < needc
         fprintf('    %d of its %d scores have fewer than %d recordings: not tested\n', nnz(n < needc), numel(n), needc);
     end
+end
+end
+
+function report = paired_sizes(report, S, T, c, Zg, zg_names, catg)
+% a paired comparison (pair_by): its pairs, the covariates its test can
+% use (its own, c.covariates) and the resolution of its sign flips; a
+% group x change comparison (pair_by and change): the subjects of each
+% group with both recordings, and S.covariates, as permu_ttest_permu_corr_BNS
+try
+    [~, U] = evalc('comparison_units(T, c, S.exchangeability_blocks, S.id_column)');
+catch err
+    warning('run_statistics:sample_size', 'Comparison %s: %s', c.name, err.message);
+    return
+end
+if strcmp(U.kind, 'paired')
+    cv = {};
+    if isfield(c, 'covariates') && ~isempty(c.covariates), cv = available(T, c.covariates, c.name, S); end
+    Zr = zeros(height(T), 0);  rn = {};
+    if ~isempty(cv), [Zr, rn] = covariate_matrix(T, cv, catg); end
+    grp = [];
+else
+    Zr = Zg;  rn = zg_names;  grp = double(U.isA);
+end
+[Zu, un] = unit_covariates(U, Zr, rn);
+note = '';
+if U.n_units >= 2, [Zu, un, note] = usable_covariates(Zu, un, c.name, grp); end
+okr = all(~isnan(Zu), 2);
+if ~isempty(U.unpaired)
+    fprintf('  comparison %s: %d subject(s) with a recording on one side only, left out: %s\n', c.name, ...
+        numel(U.unpaired), strjoin(U.unpaired(1:min(10, end)), ', '));
+end
+if strcmp(U.kind, 'paired')
+    n = nnz(okr);
+    need = max(3, size(Zu, 2) + 3);
+    ok = n >= need;
+    fprintf('  comparison %s (paired by %s): %d pairs, %d covariate column(s) (%s)%s\n', c.name, c.pair_by, n, ...
+        size(Zu, 2), list_or_none(un), verdict(ok));
+    if ~isempty(note), fprintf('    %s\n', note); end
+    if ok && 2 ^ n - 1 <= S.n_perm
+        fprintf(['    all 2^%d = %d sign patterns are drawn (exact test); the smallest p possible is 2 / 2^%d = ' ...
+            '%.4g\n'], n, 2 ^ n, n, 2 / 2 ^ n);
+    end
+    if ok && 2 / 2 ^ n > 0.05
+        warning('run_statistics:paired_draws', ['Comparison %s: %d pairs, so no sign-flip p can be below 2 / 2^%d ' ...
+            '= %.3f: nothing can be significant at 0.05 (6 pairs at least)'], c.name, n, n, 2 / 2 ^ n);
+    end
+    report(end + 1, :) = {"comparison", string(c.name), sprintf('%d pairs', n), need, ok};
+    if ~ok
+        warning('run_statistics:sample_size', ['Comparison %s: %d pairs with %d covariate column(s): not ' ...
+            'testable (needs the covariates + 3, and 3 at least); its rows will be NaN'], c.name, n, size(Zu, 2), need);
+    end
+    return
+end
+nA = nnz(U.isA & okr);  nB = nnz(~U.isA & okr);
+need = size(Zu, 2) + 4;
+ok = nA >= 2 && nB >= 2 && nA + nB >= need;
+fprintf('  comparison %s (change of each subject, paired by %s): %d and %d subjects, %d covariate column(s) (%s)%s\n', ...
+    c.name, c.pair_by, nA, nB, size(Zu, 2), list_or_none(un), verdict(ok));
+if ~isempty(note), fprintf('    %s\n', note); end
+report(end + 1, :) = {"comparison", string(c.name), sprintf('%d + %d', nA, nB), need, ok};
+if ~ok
+    warning('run_statistics:sample_size', ['Comparison %s: %d and %d subjects with both recordings and %d ' ...
+        'covariate column(s): not testable (needs at least 2 per group and %d in all, the covariates + 4); ' ...
+        'its rows will be NaN'], c.name, nA, nB, size(Zu, 2), need);
 end
 end
 

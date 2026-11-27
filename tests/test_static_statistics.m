@@ -391,6 +391,110 @@ R0 = compute_NBS_analysis(S, D0, 1, T, tc.TestData.nodes, tc.TestData.Gatlas, fu
 verifyTrue(tc, isempty(R0) || all(R0.p_both > 0.05));
 end
 
+function test_nbs_paired_equals_nbsglm_exchange(tc)
+% a paired comparison in the NBS (pair_by): the edges' t equal NBSglm's t of
+% the condition in a model with one dummy per subject and GLM.exchange = the
+% subject (NBS 1.2's repeated-measures design: the conditions swapped
+% within each subject), and the p of the largest component agrees within
+% Monte Carlo error (ours: all 2^10 sign patterns of the differences;
+% NBSglm: 2000 random swaps), with the z of both on n - 1 df and the same
+% threshold. With a covariate that changes between the two recordings
+% (uncentred difference), the edges' t equal perm_paired_maxT's (validated
+% against PALM -ise); a group x change comparison gives the Welch t of the
+% changes (perm_ancova_maxT)
+nbs = fileparts(which('NBSglm'));                    % the full NBS 1.2 (only NBSstats is shipped)
+if isempty(nbs) && isfolder(fullfile(tc.TestData.S.toolboxes, 'NBS1.2')), nbs = fullfile(tc.TestData.S.toolboxes, 'NBS1.2'); end
+assumeNotEmpty(tc, nbs, 'NBSglm (NBS 1.2) not found in <toolboxes>/NBS1.2: reference check skipped');
+tc.applyFixture(matlab.unittest.fixtures.PathFixture(nbs, 'Position', 'end'));
+[D, T] = paired_synthetic(tc, 0.06);
+S = tc.TestData.S;  S.figures = false;  S.covariates = {};
+S.nbs.perms = 2000;
+S.comparisons = struct('name', 'T1 - T0', 'A', {{'time', '==', 'T1'}}, 'B', {{'time', '==', 'T0'}}, ...
+    'pair_by', 'subject', 'change', {{}}, 'covariates', {{}});
+out = fullfile(tc.TestData.out, 'paired_nbs');
+R = compute_NBS_analysis(S, D, 1, T, tc.TestData.nodes, tc.TestData.Gatlas, out, 'full');
+Te = readtable(fullfile(out, 'edges_T1_T0_full.csv'), 'TextType', 'string');
+n = 68;  m = 10;
+lbl = string(D.roi_labels(:));
+[~, a] = ismember(Te.region_a, lbl);  [~, b] = ismember(Te.region_b, lbl);
+iu = find(triu(true(n), 1));
+[~, col] = ismember(sub2ind([n n], min(a, b), max(a, b)), iu);
+W = reshape(D.conn(1, :, :, :), n * n, []);
+Y = W(iu, :)';                                       % recordings x edges, NBSglm's order
+time1 = T.time == "T1";
+[~, ~, subj] = unique(T.subject);
+GLM = struct('perms', 2000, 'X', [dummyvar(subj), double(time1)], 'y', Y, ...
+    'contrast', [zeros(1, m), 1], 'test', 'ttest', 'exchange', subj);
+rng(11);
+tg = NBSglm(GLM);
+verifyEqual(tc, Te.G, tg(1, col)', 'AbsTol', 1e-9);
+Zg = t_to_z(tg, m - 1);
+STATS = struct('thresh', S.nbs.thresh, 'alpha', 1, 'N', n, 'test_stat', Zg, 'size', 'Extent');
+[~, ncnt, con, pv] = evalc('NBSstats(STATS)');
+up = R(R.contrast == "T1 > T0", :);
+verifyNotEmpty(tc, up);
+sz = cellfun(@nnz, con);
+[~, i] = max(sz);  [~, j] = max(up.n_edges);
+verifyEqual(tc, up.n_edges(j), sz(i));               % the same component (same observed z)
+pg = (round(pv(i) * 2000) + 1) / 2001;
+verifyLessThan(tc, abs(up.p(j) - pg), 4 * sqrt(pg * (1 - pg) / 1000) + 0.005);
+verifyGreaterThan(tc, ncnt, 0);
+% no change (p of the largest chance component near 0.9 in both)
+[D0, T0] = paired_synthetic(tc, 0);
+R0 = compute_NBS_analysis(S, D0, 1, T0, tc.TestData.nodes, tc.TestData.Gatlas, fullfile(out, 'null'), 'full');
+W0 = reshape(D0.conn(1, :, :, :), n * n, []);
+GLM.y = W0(iu, :)';
+rng(11);
+STATS.test_stat = t_to_z(NBSglm(GLM), m - 1);
+[~, ~, con, pv] = evalc('NBSstats(STATS)');
+up = R0(R0.contrast == "T1 > T0", :);
+if ~isempty(up) && ~isempty(con)
+    [~, i] = max(cellfun(@nnz, con));  [~, j] = max(up.n_edges);
+    pg = (round(pv(i) * 2000) + 1) / 2001;
+    verifyLessThan(tc, abs(up.p(j) - pg), 4 * sqrt(pg * (1 - pg) / 1000) + 0.005);
+end
+% with a covariate that changes between the recordings: perm_paired_maxT's t
+S.comparisons.covariates = {'vig'};
+compute_NBS_analysis(S, D, 1, T, tc.TestData.nodes, tc.TestData.Gatlas, fullfile(out, 'cov'), 'full');
+Tc = readtable(fullfile(out, 'cov', 'edges_T1_T0_full.csv'), 'TextType', 'string');
+[~, a] = ismember(Tc.region_a, lbl);  [~, b] = ismember(Tc.region_b, lbl);
+[~, col] = ismember(sub2ind([n n], min(a, b), max(a, b)), iu);
+r1 = find(time1);  r0 = find(~time1);
+[~, o1] = sort(T.subject(r1));  [~, o0] = sort(T.subject(r0));
+r1 = r1(o1);  r0 = r0(o0);
+k = col(1:50);                                       % the 50 largest |z|
+Rp = perm_paired_maxT(Y(r1, k), Y(r0, k), T.vig(r1) - T.vig(r0), struct('n_perm', 99, 'seed', 1, 'n_boot', 0, ...
+    'centre', false));
+verifyEqual(tc, Tc.G(1:50), Rp.t, 'AbsTol', 1e-9);
+% group x change: the Welch t of each subject's change, groups A and B
+S.comparisons = struct('name', 'patient - control', 'A', {{'group', '==', 'patient'}}, ...
+    'B', {{'group', '==', 'control'}}, 'pair_by', 'subject', 'change', {{{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, ...
+    'covariates', {{}});
+compute_NBS_analysis(S, D, 1, T, tc.TestData.nodes, tc.TestData.Gatlas, fullfile(out, 'change'), 'full');
+Tg = readtable(fullfile(out, 'change', 'edges_patient_control_full.csv'), 'TextType', 'string');
+[~, a] = ismember(Tg.region_a, lbl);  [~, b] = ismember(Tg.region_b, lbl);
+[~, col] = ismember(sub2ind([n n], min(a, b), max(a, b)), iu);
+k = col(1:50);
+dY = Y(r1, k) - Y(r0, k);
+isA = T.group(r1) == "patient";
+Rc = perm_ancova_maxT(dY, isA, [], struct('n_perm', 99, 'seed', 1, 'n_boot', 0));
+verifyEqual(tc, abs(Tg.G(1:50)), abs(Rc.t), 'AbsTol', 1e-9);
+verifyEqual(tc, sign(Tg.G(1:50)), sign(mean(dY(isA, :), 1) - mean(dY(~isA, :), 1))');
+verifyEqual(tc, Tg.mean_A(1:50), mean(dY(isA, :), 1)', 'AbsTol', 1e-12);   % the groups' mean changes
+end
+
+function test_group_matrices_paired_panels(tc)
+% the group-matrix figure of paired and change comparisons: no error, a file
+[D, T] = paired_synthetic(tc, 0.06);
+S = tc.TestData.S;  S.figures = true;
+S.comparisons = struct('name', {'T1 - T0', 'patient - control'}, 'A', {{'time', '==', 'T1'}, {'group', '==', 'patient'}}, ...
+    'B', {{'time', '==', 'T0'}, {'group', '==', 'control'}}, 'pair_by', {'subject', 'subject'}, ...
+    'change', {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, 'covariates', {{}, {}});
+file = fullfile(tc.TestData.out, 'group_matrices_paired.png');
+verifyWarningFree(tc, @() group_matrices(S, D, 1, T, tc.TestData.nodes, file));
+verifyTrue(tc, isfile(file));
+end
+
 function test_group_matrices_without_the_measure(tc)
 % recordings whose matrix is NaN, one in each group, are left out of the
 % group-matrix figure (they would make both group means NaN and the colour
@@ -698,6 +802,29 @@ writetable(table(string(keep'), elec.chanpos(:, 1), elec.chanpos(:, 2), elec.cha
 S.montages = {f2};
 [~, S4] = evalc('setup_toolboxes(S)');
 verifyEqual(tc, S4.iaf, S.iaf);
+end
+
+function [D, T] = paired_synthetic(tc, effect)
+% 10 subjects recorded twice (T0: recordings 1-10, T1: 11-20): T1 = T0 +
+% noise, the DMN raised by EFFECT in T1; the first 5 subjects are
+% patients; vig a covariate that changes; T: the rows of D's recordings,
+% in D's order (as static_analysis passes them)
+D = tc.TestData.D;
+rs = RandStream('mrg32k3a', 'Seed', 21);
+n = 68;  dmn = tc.TestData.dmn;
+sym = @(A) triu(A, 1) + triu(A, 1).';
+for r = 11:20
+    W = squeeze(D.conn(1, :, :, r - 10)) + sym(0.02 * randn(rs, n));
+    W(dmn, dmn) = W(dmn, dmn) + effect;
+    W(1:n + 1:end) = 0;
+    D.conn(1, :, :, r) = W;
+end
+subj = "S" + compose("%02d", [1:10, 1:10]');
+time = [repmat("T0", 10, 1); repmat("T1", 10, 1)];
+grp = repmat([repmat("patient", 5, 1); repmat("control", 5, 1)], 2, 1);
+vig = 30 + randn(rs, 20, 1);
+T = table(D.ids(:), subj, time, grp, vig, 'VariableNames', {'ID', 'subject', 'time', 'group', 'vig'});
+D.group = 1 + double(grp == "patient");
 end
 
 function D = synthetic(labels, dmn, effect, seed)

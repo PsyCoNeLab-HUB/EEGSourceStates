@@ -147,9 +147,10 @@ L = assemble(S, R, stems);
 counts = write_values(S, L, R, stems, out);         % (recordings without an IAF per group)
 stats = struct('families', table(), 'summary', table(), 'clusters', table(), 'res', struct([]));
 has_tests = S.statistical_analysis && (~isempty(S.comparisons) || ~isempty(S.correlations));
-if has_tests && ~isempty(S.subs_info)
+if has_tests
     try
-        check_subject_table(S, false);           % the table against the recordings (also when run alone)
+        check_subject_table(S, false);           % the table against the recordings (also when run alone; no
+                                                 % S.subs_info: the table built from the recordings)
         stats = psd_statistics(S, L, fullfile(out, 'Statistical analysis'));
     catch err
         failures = note_failure(failures, 'PSD statistics', err, stop);

@@ -39,6 +39,8 @@ with the same results.
 | `maxT_unequal_groups_null.m` | "Where the methods come from": the rows "z ..." of the table of family-wise error with unequal groups, with permutations and with sign flips | 2,000 datasets, 499 permutations or sign flips | about 2 min |
 | `cluster_test_null.m` | "Sign flips and permutations under the null": the cluster test with FieldTrip's rules and the max-T over channels, equal and unequal groups, normal and skewed values, both nulls | 4,000 datasets per case, 1,000 permutations or sign flips | about 6 min with 6 workers |
 | `nbs_null.m` | "Sign flips and permutations under the null": the family-wise error of the NBS (primary threshold 3.1, component extent, Freedman-Lane) with equal and unequal groups, with and without a covariate, normal and skewed values, both nulls | 400 datasets per case, 999 permutations or sign flips | about 1 hour with 6 workers |
+| `paired_null.m` | "Sign flips and permutations under the null": the table of paired comparisons (normal, skewed values, a more variable second recording, skewed differences, a changing covariate; 8 to 40 subjects) | 4,000 datasets per case, 999 sign flips | about 2.5 min |
+| `blocks_null.m` | "Sign flips and permutations under the null": the table of exchangeability blocks (two sites, balanced or confounded with the groups, with and without blocks and the site as covariate) | 2,000 datasets per case, 999 permutations | about 1.5 min |
 | `validation_setup.m` | (helper: the paths, an open pool) | | |
 
 The scripts run the pipeline's code. Rows of the documented tables that

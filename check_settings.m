@@ -20,7 +20,8 @@ def = struct( ...
     'aec_orth_regression', 'recording', 'dwpli_epoch_cycles', 6, 'dwpli_epoch_length', [], ...
     'anatomy', '', 'anatomy_individual', false, 'anatomy_fallback', false, ...
     'save_scouts', true, 'orientation', 'normal', 'scout_function', 'mean', 'toolbox_check', 'warn', 'drop_flat_channels', true, 'parallel', true, 'max_workers', 8, ...
-    'subs_info', '', 'id_column', 'ID', 'group_column', 'group', 'group_files', {{}}, ...
+    'subs_info', '', 'id_column', 'ID', 'group_column', 'group', 'group_files', {{}}, 'id_fields', '', ...
+    'exchangeability_blocks', '', ...
     'state_conn', 'wpli', 'NCs', 3:7, 'k_selection', 'stability', 'k_fixed', [], 'k_alternatives', 0.1, 'stability', struct('splits', 20, 'reps', 50), 'reps', 200, 'max_iterations', 1000, 'clustering', 'modkmeans', 'clustering_engine', 'fast', 'null_test', struct('n_surrogates', 19, 'reps', 20), 'continuum_test', struct('n_null', 19, 'nulls', {{'recording', 'pooled'}}, 'n_windows', 20000, 'reps', 20, 'splits', 10, 'stab_reps', 5), 'minTime', 5, 'minTime_s', [], 'minTime_dwpli', 0, ...
     'energy_entropy', false, 'network_table', '', 'language_file', '', 'seed', 20261015, ...
     'n_perm', 10000, 'alpha', 0.05, 'correlation_type', 'pearson', 'correlation_test', 'wild_bootstrap', 'group_test', 'permutation', 'label_sets', {{'raw', 'smoothed'}}, ...
@@ -119,7 +120,7 @@ mw = S.max_workers;
 S.max_workers = local_workers(S);
 if ~isequal(mw, S.max_workers), derived.max_workers = struct('absent', false, 'given', mw, 'set', S.max_workers); end
 for f = required
-    if ~isfield(S, f{1}) || isempty(S.(f{1}))
+    if ~isfield(S, f{1}) || (isempty(S.(f{1})) && ~strcmp(f{1}, 'groups'))   % S.groups = {}: one group, all
         error('check_settings:missing', 'Setting S.%s is required (see pipeline_settings.m)', f{1});
     end
 end
@@ -135,6 +136,10 @@ if ~(ischar(S.groups) || isstring(S.groups) || iscellstr(S.groups))   % e.g. [1 
         'S.group_column (compared as text, case ignored), e.g. {''1'', ''2''} for a column holding 1 and 2']);
 end
 S.groups = cellstr(S.groups);
+if isempty(S.groups)                               % one group of every recording (e.g. no subject table):
+    S.groups = {'all'};                            % named by no ID, so prefix_groups puts them all in it
+    S.group_column = '';
+end
 S.boundary_events = cellstr(S.boundary_events);
 S.bad_events = cellstr(S.bad_events);
 S.channel_subset = cellstr(S.channel_subset);
@@ -735,6 +740,28 @@ for k = 1:numel(S.comparisons)
         error('check_settings:comparisons', 'S.comparisons(%d) needs name, A and B', k);
     end
 end
+S.comparisons = check_paired_fields(S.comparisons);
+S.id_fields = char(S.id_fields);
+if ~isempty(S.id_fields)
+    t = regexp(S.id_fields, '\(\?<([A-Za-z]\w*)>', 'tokens');
+    if isempty(t)
+        error('check_settings:id_fields', ['S.id_fields is a regular expression with named tokens, one per ' ...
+            'column read from the file names, e.g. ''(?<subject>sub-\\d+)_(?<time>T\\d)_(?<condition>E[CO])''']);
+    end
+    try
+        regexp('x', S.id_fields, 'names', 'once');
+    catch err
+        error('check_settings:id_fields', 'S.id_fields is not a valid regular expression: %s', err.message);
+    end
+    if ismember(S.id_column, cellfun(@(c) c{1}, t, 'UniformOutput', false))
+        error('check_settings:id_fields', 'S.id_fields: a token named %s (S.id_column) would replace the IDs', S.id_column);
+    end
+end
+if ~(ischar(S.exchangeability_blocks) || (isstring(S.exchangeability_blocks) && isscalar(S.exchangeability_blocks)))
+    error('check_settings:exchangeability_blocks', ['S.exchangeability_blocks is the name of a column of the subject ' ...
+        'table (e.g. ''site''), or '''' for none']);
+end
+S.exchangeability_blocks = char(S.exchangeability_blocks);
 % names of comparisons and of correlation and covariate sets: they name the
 % families (the adjustment over families), their tables and figures, so
 % two of the same name, or of names that give the same file name
@@ -1017,4 +1044,38 @@ if isempty(n_local)
     end
 end
 n = min(n, n_local);
+end
+
+function C = check_paired_fields(C)
+% the optional fields of a comparison: pair_by (a column naming the subject
+% of each recording: a paired, within-subject comparison of A and B),
+% covariates (of a paired comparison only) and change ({conditions 1,
+% conditions 2}: each subject's change from its recording of conditions 2
+% to that of conditions 1, compared between the groups A and B; needs
+% pair_by)
+for k = 1:numel(C)
+    c = C(k);
+    pair = isfield(c, 'pair_by') && ~isempty(c.pair_by);
+    if isfield(c, 'pair_by') && ~isempty(c.pair_by) && ~(ischar(c.pair_by) || (isstring(c.pair_by) && isscalar(c.pair_by)))
+        error('check_settings:pair_by', 'S.comparisons(%d).pair_by is the name of a column of the subject table', k);
+    end
+    if pair, C(k).pair_by = char(c.pair_by); end
+    if isfield(c, 'covariates') && ~isempty(c.covariates)
+        if ~pair || (isfield(c, 'change') && ~isempty(c.change))
+            error('check_settings:comparison_covariates', ['S.comparisons(%d) (%s): covariates of a comparison are ' ...
+                'for paired comparisons (pair_by, no change); the other comparisons use S.covariates'], k, c.name);
+        end
+        C(k).covariates = cellstr(c.covariates);
+    end
+    if isfield(c, 'change') && ~isempty(c.change)
+        if ~pair
+            error('check_settings:change', 'S.comparisons(%d) (%s): change needs pair_by (the subject column)', k, c.name);
+        end
+        if ~iscell(c.change) || numel(c.change) ~= 2 || ~all(cellfun(@(x) iscell(x) && size(x, 2) == 3, c.change))
+            error('check_settings:change', ['S.comparisons(%d).change is {conditions 1, conditions 2}, each ' ...
+                '{column, operator, value; ...}, e.g. {{''time'', ''=='', ''T1''}, {''time'', ''=='', ''T0''}}: ' ...
+                'each subject''s change from its recording of conditions 2 to that of conditions 1'], k);
+        end
+    end
+end
 end

@@ -11,7 +11,9 @@ function V = psd_vertex_maps(S, L, out)
 %   Written to <out>/vertex_values_<inverse>.mat (struct V): the
 %   recordings (stems, ids), the bands, the values (recordings x sources x
 %   bands, single), per comparison of S.comparisons each group's mean and
-%   Hedges' g (A - B, no covariates), per scale of S.correlations (its
+%   Hedges' g (A - B, no covariates; a paired comparison: each side's mean
+%   over the pairs and g_av; a group x change comparison: each group's
+%   mean change and the g of the changes, psd_group_g), per scale of S.correlations (its
 %   subjects, zero_as_missing; the scales as the tests choose them,
 %   set_scales) the r with the source's value (S.correlation_type, no
 %   covariates; per band, the recordings without the band at any source,
@@ -90,12 +92,23 @@ for k = find(strcmp({L.level}, 'source'))
     Gr = psd_groups(S, T, Lk);
     for c = 1:numel(Gr)
         G = struct('name', Gr(c).name, 'names', Gr(c).names, 'n', sum(Gr(c).in, 1));
+        if strcmp(Gr(c).kind, 'change')               % each group's mean change, and the g of the changes
+            G.names = [extractBefore(Gr(c).names(1), ", ") + " change", extractBefore(Gr(c).names(3), ", ") + " change"];
+            G.n = [nnz(Gr(c).isA), nnz(~Gr(c).isA)];
+        end
         for m = meas
             X = double(vals.(m{1}));
-            mu = nan(nv, nb, size(Gr(c).in, 2));
-            for j = 1:size(Gr(c).in, 2), mu(:, :, j) = squeeze(mean(X(Gr(c).in(:, j), :, :), 1, 'omitnan')); end
+            if strcmp(Gr(c).kind, 'change')
+                Dx = X(Gr(c).pairs(:, 1), :, :) - X(Gr(c).pairs(:, 2), :, :);
+                mu = cat(3, squeeze(mean(Dx(Gr(c).isA, :, :), 1, 'omitnan')), squeeze(mean(Dx(~Gr(c).isA, :, :), 1, 'omitnan')));
+            else
+                mu = nan(nv, nb, size(Gr(c).in, 2));
+                for j = 1:size(Gr(c).in, 2), mu(:, :, j) = squeeze(mean(X(Gr(c).in(:, j), :, :), 1, 'omitnan')); end
+            end
             G.(m{1}) = struct('mean', single(mu), 'g', []);
-            if size(Gr(c).in, 2) == 2
+            if ~strcmp(Gr(c).kind, 'groups')          % paired: g_av; change: g of the changes (psd_group_g)
+                G.(m{1}).g = single(reshape(psd_group_g(Gr(c), reshape(X, nr, [])), nv, nb));
+            elseif size(Gr(c).in, 2) == 2
                 G.(m{1}).g = single(g_columns(X(Gr(c).in(:, 1), :, :), X(Gr(c).in(:, 2), :, :)));
             end
         end

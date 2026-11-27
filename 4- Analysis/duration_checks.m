@@ -13,7 +13,11 @@ function D = duration_checks(S, tag, label_set, out_dir)
 %   difference beyond coverage (ANCOVA on coverage and coverage^2, as stage
 %   3 tests: adjusted difference, d and permutation p).
 %   Effects are A - B of each comparison, as in the stage 4 tables;
-%   S.n_perm permutations, S.seed.
+%   S.n_perm permutations, S.seed. A group x change comparison (pair_by
+%   and change) is checked on the subjects' changes in duration and in
+%   coverage (C1 - C0; the outlier rows give the subject and its change);
+%   a paired comparison is left out (a note says so): its stage 4 test
+%   is within subject.
 %   Writes Statistical analysis/<tag>/durations_<label_set>.csv (one row
 %   per comparison and state) and durations_<label_set>_outliers.csv (the
 %   recordings flagged, their group A or B of the comparison, and their
@@ -57,20 +61,32 @@ if isfield(S, 'group_test'), opts.null = S.group_test; end
 D = table();  O = table();
 for c = 1:numel(S.comparisons)
     cmp = S.comparisons(c);
-    inA = select_subjects(T, cmp.A);
-    inB = select_subjects(T, cmp.B);
-    if any(inA & inB), error('duration_checks:comparison', '%s: subjects in both groups', cmp.name); end
+    dk = dur;  ck = cov;  st = strata;  idk = ids;
+    if isfield(cmp, 'pair_by') && ~isempty(cmp.pair_by)
+        [~, U] = evalc('comparison_units(T, cmp, '''', S.id_column)');
+        if strcmp(U.kind, 'paired')
+            fprintf('Duration checks: %s is a paired comparison, left out (the checks compare groups)\n', cmp.name);
+            continue
+        end
+        % change: each subject's change in duration and in coverage, compared between the groups
+        dk = dur(U.row1, :) - dur(U.row0, :);  ck = cov(U.row1, :) - cov(U.row0, :);
+        st = strata(U.row1);  idk = U.subject;  inA = U.isA;  inB = ~U.isA;
+    else
+        inA = select_subjects(T, cmp.A);
+        inB = select_subjects(T, cmp.B);
+        if any(inA & inB), error('duration_checks:comparison', '%s: subjects in both groups', cmp.name); end
+    end
     if nnz(inA) < 2 || nnz(inB) < 2, continue; end
     sel = find(inA | inB);
     for k = 1:K
-        [R, o] = duration_rank_summary(dur(sel, k), cov(sel, k), inA(sel), strata(sel), opts);
+        [R, o] = duration_rank_summary(dk(sel, k), ck(sel, k), inA(sel), st(sel), opts);
         D = [D; [table(string(cmp.name), string(label_set), k, 'VariableNames', {'Comparison', 'labels', 'state'}), R]]; %#ok<AGROW>
         for i = sel(o)'
-            j = sel(strata(sel) == strata(i) & ~isnan(dur(sel, k)));
+            j = sel(st(sel) == st(i) & ~isnan(dk(sel, k)));
             grp = "A";
             if ~inA(i), grp = "B"; end
-            O = [O; table(string(cmp.name), string(label_set), k, ids(i), grp, strata(i), dur(i, k), ...
-                median(dur(j, k)), cov(i, k), 'VariableNames', {'Comparison', 'labels', 'state', 'id', 'group', ...
+            O = [O; table(string(cmp.name), string(label_set), k, idk(i), grp, st(i), dk(i, k), ...
+                median(dk(j, k)), ck(i, k), 'VariableNames', {'Comparison', 'labels', 'state', 'id', 'group', ...
                 'stratum', 'duration', 'stratum_median', 'coverage'})]; %#ok<AGROW>
         end
     end

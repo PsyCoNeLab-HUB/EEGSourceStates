@@ -46,7 +46,9 @@ its own: the same code, with a template set up for static analyses.
   labels (e.g. EGI's E1…E128) needs a channel file on the ICBM152 head; its
   leadfield is computed once, with OpenMEEG.
 - **A subject table** (.csv, .tsv or .xlsx): one row per recording, with
-  the ID, the group, the covariates and any scores to correlate.
+  the ID, the group, the covariates and any scores to correlate. Without
+  one, the table is built from the file names (`S.id_fields`; the groups
+  from the start of the IDs).
 - **Enough recordings.** In simulation, 16 per group found a planted
   group difference in the states after correction for multiple tests; 8
   per group did not.
@@ -172,7 +174,7 @@ Put the cleaned files in one folder (subfolders are fine, e.g. a BIDS
 | Head model | The ICBM152 template (default), another template, or one head per subject from T1 MRIs (`S.anatomy`, `tools/make_anatomy.m`, `docs/anatomy.md`). The cortex normals are taken as directions: normals not of unit length are normalised, with a warning, for the inverse and for the regions' sign flip. |
 | Atlases | `'Desikan_Killiany_68'` (default), a Brainstorm scout file on the ICBM152 cortex, or an atlas by name (`'Destrieux'`, `'DKT'`, `'Schaefer_100_17net'`, ...). Network results need a region table such as `4- Analysis/DK68_networks.csv` (`S.network_table`). |
 | Rates, lengths | Any. `S.core_start` and `S.core_duration` set the stretch of each file analysed; bad segments, flat or missing stretches and the trimmed edges of pieces are then removed from it, so the seconds analysed still differ between recordings (`analysed_s` in `stage1_summary.csv`). Connectivity estimates depend on the amount of data: compare it between groups. |
-| IDs | One recording per subject ID, read from the file name (`S.id_regexp`). BIDS with sessions: put the session in the ID, e.g. `'^(sub-[^_]+_ses-[^_]+)'`. |
+| IDs | One ID per recording, read from the file name (`S.id_regexp`). BIDS with sessions: put the session in the ID, e.g. `'^(sub-[^_]+_ses-[^_]+)'`, and the subject in a column of its own (paired comparisons). |
 
 ### Step 2: subject table
 
@@ -193,6 +195,51 @@ sub-02,patient,27,m,18
   of categories (site 1/2/3) in `S.categorical_covariates`; otherwise they
   enter as one linear covariate.
 - Groups, subgroups and comparisons are conditions on the columns.
+- Two recordings per subject (sessions, eyes open and closed): one row
+  per recording, a column naming the subject and one naming the
+  condition. A comparison with `pair_by` (the subject column) compares
+  each subject's two recordings (below); a group comparison of such a
+  table would count each subject twice (the table check warns).
+- No table (`S.subs_info = ''`): `S.id_fields`, a regular expression
+  with named tokens, reads the columns from the file names, e.g.
+  `'(?<subject>sub-\d+)_ses-(?<time>\d)'` gives the columns `subject` and
+  `time`. The groups come from the start of the IDs (or from a token
+  named `S.group_column`); `S.groups = {}` puts every recording in one
+  group. With a table, `S.id_fields` adds the columns it lacks.
+- Sites or datasets with their own level and spread:
+  `S.exchangeability_blocks` names their column. The group comparisons
+  then permute the recordings within each block only, and each group in
+  each block has its own variance (PALM's `-eb` and `-vg`).
+
+Paired and group × change comparisons:
+
+```matlab
+S.comparisons = struct('name', {'T1 - T0', 'patient - control'}, ...
+    'A', {{'time', '==', 'T1'}, {'group', '==', 'patient'}}, ...
+    'B', {{'time', '==', 'T0'}, {'group', '==', 'control'}}, ...
+    'pair_by', {'subject', 'subject'}, ...                          % the subject column
+    'change', {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, ...
+    'covariates', {{}, {}});
+```
+
+- **Paired** (`pair_by`, no `change`): A − B within each subject. The
+  differences are tested by sign flips (the one-sample t of the
+  differences; every sign pattern when there are few subjects: exact).
+  Effect sizes: `g` = g_av (the mean difference over the root mean square
+  of the two conditions' SDs, Hedges-corrected, as the between-group g),
+  and `d_z` (over the SD of the differences). `S.covariates` do not
+  apply; the comparison's own `covariates` do (none by default). A
+  covariate that changes between the two recordings enters as its
+  change, not centred: `diff` is then the change at no change of the
+  covariate, tested by Freedman–Lane sign flips (approximate). Subjects
+  with one recording only are left out, and named. With 5 pairs or
+  fewer no p can be below 0.05 (warned).
+- **Group × change** (`pair_by` and `change`): each subject's change from
+  the second condition to the first, compared between the subjects of A
+  and of B as any group comparison (Welch-type G, `S.covariates`).
+- The NBS, the PSD clusters, the group matrices and the figures follow
+  the same units (pairs, or changes); the duration checks leave paired
+  comparisons out.
 
 ### Step 3: settings
 
@@ -418,7 +465,10 @@ reading any state result:
    bootstrap) with every p, and each group's
    mean and SD (`mean_A`, `sd_A`, `mean_B`, `sd_B`). With covariates,
    `diff` is the adjusted difference and `g` its effect size (over the
-   pooled SD of the raw values); `g_unadjusted` is the raw values' g. A
+   pooled SD of the raw values); `g_unadjusted` is the raw values' g. In
+   a paired comparison `N_A` and `N_B` both count its pairs, `g` is g_av
+   and the column `d_z` is added (empty for the other comparisons); in a
+   group × change comparison the means are those of the changes. A
    correlation is tested with the slope over its HC3 standard error
    (`t_hc3`), more robust than r to a spread that changes with the score,
    and by default a restricted wild bootstrap (`S.correlation_test =
@@ -467,8 +517,10 @@ defaults, are in `docs/settings.md`.
 | `S.clustering`, `S.clustering_engine` | `'modkmeans'`, `'fast'` | how windows become states: modified k-means (polarity ignored) or `'kmeans_correlation'` (k-means with correlation distance, sign kept, k-means++ starts; stage 3 stops on a window with the same value on every edge); `'fast'` gives the toolboxes' labels from the same starts, `'toolbox'` runs them (`docs/settings.md`) |
 | `S.null_test`, `S.continuum_test` | 19 surrogates, 19 nulls | the tests of the states (0 = no test) |
 | `S.sequence_features`, `S.sequence_windows`, `S.sequence_surrogates` | on, `'shortest'`, 200 | Markov and information features of each recording's state sequence, raw and smoothed labels, tested as the families `sequence_raw` and `sequence_smoothed`; every recording cut to the shortest one's number of windows; first-order Markov surrogates of each recording for the syntax test, the null G and the bias correction of the entropy, returns and dwell ratio; `NonStationarity` is computed, not tested (`docs/settings.md`) |
-| `S.subs_info`, `S.id_column`, `S.group_column`, `S.groups` | `participants.tsv`, `participant_id`, `group`, control/patient | the subject table |
-| `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns), covariates, correlation sets |
+| `S.subs_info`, `S.id_column`, `S.group_column`, `S.groups` | `participants.tsv`, `participant_id`, `group`, control/patient | the subject table (`''`: built from the file names) |
+| `S.id_fields` | none | columns read from the file names (named tokens of a regular expression), added to the table or making it |
+| `S.comparisons`, `S.covariates`, `S.categorical_covariates`, `S.correlations`, `S.covariate_sets` | patient − control, age, none, none, none | comparisons (conditions on the table's columns; `pair_by`: paired, with `change`: group × change, `covariates`: those of a paired comparison), covariates, correlation sets |
+| `S.exchangeability_blocks` | none | column of the blocks (site, dataset): permutations within them, a variance group per group × block |
 | `S.correlation_type`, `S.correlation_test` | `'pearson'`, `'wild_bootstrap'` | or `'spearman'` (ranks: for skewed scores); or `'permutation'` (exact when feature and score are independent, but above alpha below about 100 recordings when the spread of a feature changes with the score) |
 | `S.group_test` | `'permutation'` | or `'sign_flip'`: the null of every group comparison (feature families, PSD clusters, NBS). Permutations are exact when the groups differ only in their mean, skewed or not; sign flips also when a group is more variable, but only for symmetric values |
 | `S.statistical_analysis` | `true` | `false`: features only, in the statistics and the PSD analysis. Every family's features are written (`features_<family>.csv`; static ones `features_<matrix>.csv`; PSD `values_*.csv`) with the descriptive outputs, and nothing is tested (no comparison, correlation, NBS or adjustment over families). The subject table still gives the groups; with `S.analysis_name`, next to the main statistics |
@@ -641,12 +693,15 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   memory and dwell times of the raw labels reflect the overlap as well as
   the brain. The smoothed labels have few switches, usually too few for
   the syntax test.
-- **Designs.** Two-group contrasts with linear covariates, and
-  correlations. There are no models for more than two groups at once
-  (no omnibus F: each pair of groups is its own comparison, its
-  covariates estimated from those two groups), multi-df contrasts,
-  interactions (group × age), one-sided tests, or paired and repeated
-  measures; the permutations assume one recording per participant.
+- **Designs.** Two-group contrasts with linear covariates, paired
+  comparisons of two recordings per subject, the group × change
+  interaction of a 2 × 2 mixed design, and correlations. There are no
+  models for more than two groups or two conditions at once (no omnibus
+  F: each pair is its own comparison, its covariates estimated from that
+  pair), multi-df contrasts, other interactions (group × age), one-sided
+  tests, or correlations with a change; a group comparison and a
+  correlation assume one recording per participant (the table check warns
+  when a subject column shows otherwise).
 - **Statistics.**
   - Unequal groups: each statistic is turned into z on its own degrees of
     freedom before counting, so a small group much more variable than the

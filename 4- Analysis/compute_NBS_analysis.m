@@ -38,6 +38,20 @@ function [R, E] = compute_NBS_analysis(S, D, k, T, nodes, Gatlas, out, which_sta
 %     networks concentrate the edge statistics, against random and spin
 %     (rotated) network labels;
 %   - every edge's group means, difference, G and its z.
+%   With S.exchangeability_blocks, permutations within the blocks and a
+%   variance group per group x block (welch_G with labels, PALM's -eb and
+%   -vg; sign flips need no blocks: each recording is flipped on its own).
+%   A paired comparison (pair_by, comparison_units): the differences A - B
+%   of each subject's two recordings, their one-sample t per edge as z,
+%   its null from sign flips of the differences (paired_sign_draws: every
+%   pattern when 2^n - 1 <= S.nbs.perms), the same draw for every edge (NBS's
+%   GLM.exchange with one block per subject; perm_paired_maxT; with the
+%   comparison's own covariates, the t of the intercept by Freedman-Lane
+%   sign flips, approximate); mean_A and mean_B over the pairs, G the
+%   edge's t. A group x change comparison (pair_by and change): each
+%   subject's change (change{1} - change{2}) compared between groups A and
+%   B as above (Welch-type G, S.covariates as their values or changes,
+%   unit_covariates); mean_A and mean_B are the groups' mean changes.
 %   Writes in out: NBS_<which>.csv (components: comparison, contrast,
 %   component, n_edges, n_nodes, p, p_both, regions), NBS_<which>.mat,
 %   enrichment_<which>.csv and edges_<comparison>_<which>.csv; figures of
@@ -61,39 +75,102 @@ rows = {};
 E = table();
 nbs = struct('comparison', {}, 'contrast', {}, 'components', {}, 'p', {}, 'n', {}, 'covariates', {});
 if ~isfolder(out), mkdir(out); end
+blocks = '';
+if isfield(S, 'exchangeability_blocks'), blocks = S.exchangeability_blocks; end
 for c = 1:numel(S.comparisons)
     cmp = S.comparisons(c);
-    inA = select_subjects(T, cmp.A);
-    inB = select_subjects(T, cmp.B);
-    if any(inA & inB), error('compute_NBS_analysis:comparison', '%s: subjects in both groups', cmp.name); end
-    inAB = inA | inB;
-    Zk = nan(nr, 0);
-    zused = {};
-    if ~isempty(Z)
-        [Zc, zused] = usable_covariates(Z(inAB, :), znames, ['NBS ' cmp.name], double(inA(inAB)));
-        Zk = nan(nr, size(Zc, 2));  Zk(inAB, :) = Zc;
+    kind = 'groups';
+    if isfield(cmp, 'pair_by') && ~isempty(cmp.pair_by)
+        kind = 'paired';
+        if isfield(cmp, 'change') && ~isempty(cmp.change), kind = 'change'; end
     end
-    sel = inAB & all(~isnan(Zk), 2) & ~not_computed;
-    if nnz(inA & sel) < 2 || nnz(inB & sel) < 2
-        warning('compute_NBS_analysis:n', 'NBS %s skipped: fewer than 2 recordings in a group with the covariates', cmp.name);
-        continue
+    if strcmp(kind, 'groups')
+        inA = select_subjects(T, cmp.A);
+        inB = select_subjects(T, cmp.B);
+        if any(inA & inB), error('compute_NBS_analysis:comparison', '%s: subjects in both groups', cmp.name); end
     end
-    if ~isempty(zused) && any(inAB & ~sel)       % recordings left out after the covariates were chosen (a
-        [Zc, zused] = usable_covariates(Zk(sel, :), zused, ['NBS ' cmp.name], double(inA(sel)));   % missing
-        Zk = nan(nr, size(Zc, 2));  Zk(sel, :) = Zc;   % value, a measure not computed): chosen again on
-    end                                          % the recordings used, so the design keeps its full rank
-    X = [ones(nnz(sel), 1), double(inA(sel)), Zk(sel, :)];
+    [~, U] = evalc('comparison_units(T, cmp, blocks, S.id_column)');   % its notes: given by the feature families
     names = split(string(cmp.name), " - ");
     if numel(names) ~= 2, names = ["A"; "B"]; end
     contrasts = {sprintf('%s > %s', names(1), names(2)), 1; sprintf('%s > %s', names(2), names(1)), -1};
-    cvec = [0; 1; zeros(size(X, 2) - 2, 1)];
-    G = welch_perm_stats(X, y(sel, :), cvec, inA(sel), S.nbs.perms, S.seed, S.group_test);
+    enrich = struct('n_perm', S.enrichment.n_perm, 'seed', S.seed);
+    zused = {};
+    if strcmp(kind, 'groups')
+        inAB = inA | inB;
+        Zk = nan(nr, 0);
+        if ~isempty(Z)
+            [Zc, zused] = usable_covariates(Z(inAB, :), znames, ['NBS ' cmp.name], double(inA(inAB)));
+            Zk = nan(nr, size(Zc, 2));  Zk(inAB, :) = Zc;
+        end
+        sel = inAB & all(~isnan(Zk), 2) & ~not_computed;
+        if nnz(inA & sel) < 2 || nnz(inB & sel) < 2
+            warning('compute_NBS_analysis:n', 'NBS %s skipped: fewer than 2 recordings in a group with the covariates', cmp.name);
+            continue
+        end
+        if ~isempty(zused) && any(inAB & ~sel)       % recordings left out after the covariates were chosen (a
+            [Zc, zused] = usable_covariates(Zk(sel, :), zused, ['NBS ' cmp.name], double(inA(sel)));   % missing
+            Zk = nan(nr, size(Zc, 2));  Zk(sel, :) = Zc;   % value, a measure not computed): chosen again on
+        end                                          % the recordings used, so the design keeps its full rank
+        X = [ones(nnz(sel), 1), double(inA(sel)), Zk(sel, :)];
+        cvec = [0; 1; zeros(size(X, 2) - 2, 1)];
+        blk = [];
+        if ~isempty(U.blocks), b = zeros(nr, 1); b(U.rows) = U.blocks; blk = b(sel); end
+        G = welch_perm_stats(X, y(sel, :), cvec, inA(sel), S.nbs.perms, S.seed, S.group_test, blk);
+        [P, stat, Gm] = network_enrichment(W(:, :, sel), X, inA(sel), nodes, Gatlas, enrich);
+        mA = mean(W(:, :, inA & sel), 3);  mB = mean(W(:, :, inB & sel), 3);
+        n_ab = [nnz(inA & sel), nnz(inB & sel)];
+    else                                         % paired or change: each unit's two recordings
+        if strcmp(kind, 'paired')
+            [Zr, rn] = covariate_matrix(T, paired_covariates(cmp), S.categorical_covariates);
+            grp = [];
+        else
+            Zr = Z;  rn = znames;
+            if isempty(Zr), Zr = nan(nr, 0); end
+            grp = U.isA;
+        end
+        [Zu, un] = unit_covariates(U, Zr, rn);
+        ok = ~not_computed(U.row1) & ~not_computed(U.row0);
+        if ~isempty(Zu)
+            g0 = [];  if ~isempty(grp), g0 = double(grp(ok)); end
+            [Zc, zused] = usable_covariates(Zu(ok, :), un, ['NBS ' cmp.name], g0);
+            Zu = nan(numel(ok), size(Zc, 2));  Zu(ok, :) = Zc;
+            ok = ok & all(~isnan(Zu), 2);
+        else
+            Zu = nan(numel(ok), 0);
+        end
+        if (strcmp(kind, 'paired') && nnz(ok) < 3 + size(Zu, 2)) || ...
+                (strcmp(kind, 'change') && (nnz(grp & ok) < 2 || nnz(~grp & ok) < 2))
+            warning('compute_NBS_analysis:n', 'NBS %s skipped: too few subjects with both recordings', cmp.name);
+            continue
+        end
+        Wd = W(:, :, U.row1(ok)) - W(:, :, U.row0(ok));
+        Dy = y(U.row1(ok), :) - y(U.row0(ok), :);
+        if strcmp(kind, 'paired')
+            [G, tobs] = paired_perm_stats(Dy, Zu(ok, :), ~endsWith(string(zused), " (change)"), S.nbs.perms, S.seed);
+            stat = zeros(n);  Gm = stat;
+            stat(ind_upper) = G(1, :);  Gm(ind_upper) = tobs;
+            enrich.stat = stat;  enrich.G = Gm;
+            [P, stat, Gm] = network_enrichment(Wd, ones(nnz(ok), 1), [], nodes, Gatlas, enrich);
+            mA = mean(W(:, :, U.row1(ok)), 3);  mB = mean(W(:, :, U.row0(ok)), 3);
+            n_ab = [nnz(ok), nnz(ok)];
+        else
+            X = [ones(nnz(ok), 1), double(grp(ok)), Zu(ok, :)];
+            cvec = [0; 1; zeros(size(X, 2) - 2, 1)];
+            blk = [];
+            if ~isempty(U.blocks), blk = U.blocks(ok); end
+            G = welch_perm_stats(X, Dy, cvec, grp(ok), S.nbs.perms, S.seed, S.group_test, blk);
+            [P, stat, Gm] = network_enrichment(Wd, X, grp(ok), nodes, Gatlas, enrich);
+            mA = mean(Wd(:, :, grp(ok)), 3);  mB = mean(Wd(:, :, ~grp(ok)), 3);
+            n_ab = [nnz(grp & ok), nnz(~grp & ok)];
+        end
+    end
+    K = size(G, 1) - 1;                          % permutations (paired: the sign patterns drawn)
     for d = 1:2
         nbs_size = 'Extent';
         if strcmpi(S.nbs.size, 'intensity'), nbs_size = 'Intensity'; end   % NBSstats: exact, case-sensitive
         STATS = struct('thresh', S.nbs.thresh, 'alpha', 1, 'N', n, 'test_stat', G * contrasts{d, 2}, 'size', nbs_size);
         [~, n_cnt, con_mat, pval] = evalc('NBSstats(STATS)');   % quiet: NBSstats prints a line per permutation
-        pval = (round(pval * S.nbs.perms) + 1) / (S.nbs.perms + 1);   % b / K -> (b + 1) / (K + 1)
+        pval = (round(pval * K) + 1) / (K + 1);   % b / K -> (b + 1) / (K + 1)
         for m = 1:n_cnt
             A = con_mat{m} | con_mat{m}';
             reg = find(any(A, 1));
@@ -101,11 +178,9 @@ for c = 1:numel(S.comparisons)
                 pval(m), min(1, 2 * pval(m)), strjoin(string(D.roi_labels(reg)), '; ')}; %#ok<AGROW>
         end
         nbs(end + 1) = struct('comparison', cmp.name, 'contrast', contrasts{d, 1}, 'components', {con_mat}, ...
-            'p', pval, 'n', [nnz(inA & sel), nnz(inB & sel)], 'covariates', {zused}); %#ok<AGROW>
+            'p', pval, 'n', n_ab, 'covariates', {zused}); %#ok<AGROW>
     end
-    % where the difference lies: networks against random and spin labels
-    [P, stat, Gm] = network_enrichment(W(:, :, sel), X, inA(sel), nodes, Gatlas, ...
-        struct('n_perm', S.enrichment.n_perm, 'seed', S.seed));
+    % where the difference lies: networks against random and spin labels (network_enrichment, above)
     if height(P)
         P = addvars(P, repmat(string(cmp.name), height(P), 1), 'Before', 1, 'NewVariableNames', 'comparison');
         E = [E; P]; %#ok<AGROW>
@@ -113,7 +188,6 @@ for c = 1:numel(S.comparisons)
     % every edge
     [ii, jj] = find(tril(true(n), -1));
     lin = sub2ind([n n], ii, jj);
-    mA = mean(W(:, :, inA & sel), 3);  mB = mean(W(:, :, inB & sel), 3);
     lbl = string(D.roi_labels(:));
     Te = table(lbl(ii), lbl(jj), mA(lin), mB(lin), mA(lin) - mB(lin), Gm(lin), stat(lin), ...
         'VariableNames', {'region_a', 'region_b', 'mean_A', 'mean_B', 'difference', 'G', 'z'});
@@ -135,31 +209,84 @@ ids = D.ids; roi_labels = D.roi_labels; settings_nbs = S.nbs; covariates = zname
 save(fullfile(out, ['NBS_' which_static '.mat']), 'nbs', 'ids', 'roi_labels', 'settings_nbs', 'covariates', 'measure');
 end
 
-function T = welch_perm_stats(X, Y, c, grp, perms, seed, null)
+function T = welch_perm_stats(X, Y, c, grp, perms, seed, null, blocks)
 % (perms + 1) x edges, as NBSglm's test_stat: the Welch-type G of contrast c
 % (welch_G) as z on its own Aspin-Welch degrees of freedom (t_to_z, as
 % PALM) for the data (first row) and for perms draws of the residuals of
 % the model without the contrasted column (Freedman-Lane): times random
 % signs, one per recording ('sign_flip', PALM's -ise), or permuted
-% ('permutation'); the same draw for every edge
+% ('permutation'); the same draw for every edge. blocks (optional, block
+% numbers): permutations within blocks (block_permutations) and variance
+% groups = group x block, as perm_ancova_maxT
+if nargin < 8, blocks = []; end
+vg = grp;
+if ~isempty(blocks), vg = 2 * blocks(:) - 1 + double(grp(:)); end
 X0 = X(:, c == 0);
 fit0 = X0 * (X0 \ Y);
 r0 = Y - fit0;
 rs = RandStream('mrg32k3a', 'Seed', seed);
 n = size(Y, 1);
 T = zeros(perms + 1, size(Y, 2));
-[g, ~, df] = welch_G(Y, X, c, grp);
+[g, ~, df] = welch_G(Y, X, c, vg);
 T(1, :) = t_to_z(g, df);
 for i = 1:perms
     if strcmp(null, 'sign_flip')
         Ystar = fit0 + r0 .* (2 * (rand(rs, n, 1) > 0.5) - 1);
-    else
+    elseif isempty(blocks)
         Ystar = fit0 + r0(randperm(rs, n), :);
+    else
+        Ystar = fit0 + r0(block_permutations(rand(rs, n, 1), blocks), :);
     end
-    [g, ~, df] = welch_G(Ystar, X, c, grp);
+    [g, ~, df] = welch_G(Ystar, X, c, vg);
     T(i + 1, :) = t_to_z(g, df);
 end
 T(isnan(T)) = 0;                                 % as NBSglm: an undefined edge is not suprathreshold
+end
+
+function [T, t_obs] = paired_perm_stats(D, Z, centre, perms, seed)
+% (draws + 1) x edges, as welch_perm_stats, for a paired comparison: the
+% one-sample t of the differences D (pairs x edges) as z on its df (t_to_z),
+% the data first, then every draw of paired_sign_draws (exhaustive when
+% 2^n - 1 <= perms); with covariates Z (centred where centre), the t of the
+% intercept by Freedman-Lane sign flips (perm_paired_maxT's test, edges at
+% once); t_obs: the data's t (1 x edges)
+n = size(D, 1);
+F = paired_sign_draws(n, perms, seed);
+q = size(Z, 2);
+if q > 0
+    Z(:, centre) = Z(:, centre) - mean(Z(:, centre), 1);
+    X1 = [ones(n, 1), Z];
+    fit0 = Z * (Z \ D);
+    r0 = D - fit0;
+    [Q, Rq] = qr(X1, 0);
+    Ri = Rq \ eye(size(Rq));
+    v11 = sum(Ri(1, :) .^ 2);
+end
+df = n - 1 - q;
+T = zeros(size(F, 2) + 1, size(D, 2));
+for i = 0:size(F, 2)
+    if q == 0
+        Ds = D;
+        if i > 0, Ds = D .* F(:, i); end
+        t = mean(Ds, 1) ./ (std(Ds, 0, 1) / sqrt(n));
+    else
+        Ds = D;
+        if i > 0, Ds = fit0 + r0 .* F(:, i); end
+        B = Rq \ (Q' * Ds);
+        res = Ds - X1 * B;
+        t = B(1, :) ./ sqrt(sum(res .^ 2, 1) / df * v11);
+    end
+    if i == 0, t_obs = t; end
+    T(i + 1, :) = t_to_z(t, repmat(df, size(t)));
+end
+T(isnan(T)) = 0;                                 % as NBSglm: an undefined edge is not suprathreshold
+t_obs(isnan(t_obs)) = 0;
+end
+
+function c = paired_covariates(cmp)
+% a paired comparison's own covariates (none by default)
+c = {};
+if isfield(cmp, 'covariates') && ~isempty(cmp.covariates), c = cellstr(cmp.covariates); end
 end
 
 function edge_figures(S, D, stat, nodes, Gatlas, nbs, rows, cname, contrasts, out, which_static)
@@ -181,7 +308,7 @@ imagesc(ax, stat(order, order), [-lim lim]);
 axis(ax, 'square');
 colormap(ax, diverging_map());
 cb = colorbar(ax);
-cb.Label.String = 'z of the Welch-type G, A - B';
+cb.Label.String = 'z of the edge statistic, A - B';   % Welch-type G; paired: the t of the differences
 title(ax, sprintf('%s: edge statistics', cname), 'Interpreter', 'none');
 if ~isempty(nets)
     hold(ax, 'on');

@@ -7,7 +7,9 @@ function [P, stat, G] = network_enrichment(W, X, grp, nodes, Gatlas, opt)
 %           recordings, as compute_NBS
 %   nodes   network table rows of the regions (network_assignment)
 %   Gatlas  atlas_regions (Gatlas.sphere for the spin test; may be empty)
-%   opt     n_perm, seed
+%   opt     n_perm, seed; optionally stat and G (nROI x nROI, the edge
+%           statistics already computed, e.g. a paired comparison's t and
+%           its z: compute_NBS_analysis): X and grp are then not used
 %   Every edge's group statistic A - B is the Welch-type G of the model
 %   (welch_G; Welch t without covariates), G (nROI x nROI), as z on its own
 %   Aspin-Welch degrees of freedom (t_to_z, as PALM), as
@@ -32,12 +34,16 @@ n = size(W, 1);
 low = find(tril(true(n), -1));
 Y = reshape(W, n * n, []);
 Y = Y(low, :)';                                    % recordings x edges
-c = zeros(size(X, 2), 1);  c(2) = 1;
-[g, ~, df] = welch_G(Y, X, c, grp);
-zg = t_to_z(g, df);
-g(isnan(g)) = 0;  zg(isnan(zg)) = 0;
-stat = zeros(n);  G = stat;
-stat(low) = zg;  G(low) = g;
+if isfield(opt, 'stat') && ~isempty(opt.stat)   % given (a paired comparison)
+    stat = opt.stat;  G = opt.G;
+else
+    c = zeros(size(X, 2), 1);  c(2) = 1;
+    [g, ~, df] = welch_G(Y, X, c, grp);
+    zg = t_to_z(g, df);
+    g(isnan(g)) = 0;  zg(isnan(zg)) = 0;
+    stat = zeros(n);  G = stat;
+    stat(low) = zg;  G(low) = g;
+end
 stat = stat + stat';  G = G + G';
 if numel(nets) < 2, return; end
 rs = RandStream('mrg32k3a', 'Seed', opt.seed);

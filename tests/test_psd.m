@@ -275,6 +275,65 @@ verifyEqual(tc, Cc.cluster(3:6), ones(4, 1));
 verifyLessThan(tc, Cc.cluster_p(3), 0.01);
 end
 
+function test_paired_cluster_test(tc)
+% a paired comparison's sign flips (perm_paired_maxT) in the cluster test:
+% a planted within-subject change found as one cluster, none under the
+% null; the observed z equal to the paired t as z on n - 1 df
+K = 20;  n = 16;
+A = diag(true(K - 1, 1), 1);  A = A | A';
+rs = RandStream('mrg32k3a', 'Seed', 3);
+Y0 = randn(rs, n, K);
+Y1 = Y0 + 0.4 * randn(rs, n, K);
+Y1(:, 5:9) = Y1(:, 5:9) + 0.6;
+o = struct('n_perm', 2000, 'seed', 1, 'n_boot', 0);
+[R, D] = perm_paired_maxT(Y1, Y0, [], o);
+verifyEqual(tc, D.t_obs, t_to_z(R.t', R.df'), 'RelTol', 1e-12);
+C = cluster_perm_test(D.t_obs, D.T, D.df, A, 0.05);
+verifyEqual(tc, C.cluster(5:9), ones(5, 1));
+verifyLessThan(tc, C.cluster_p(5), 0.01);
+[~, Dn] = perm_paired_maxT(Y0 + 0.4 * randn(rs, n, K), Y0, [], o);
+Cn = cluster_perm_test(Dn.t_obs, Dn.T, Dn.df, A, 0.05);
+verifyTrue(tc, all(Cn.cluster_p(Cn.cluster > 0) > 0.05));
+end
+
+function test_groups_of_paired_and_change_comparisons(tc)
+% psd_groups: a paired comparison's two sides over the complete pairs, a
+% group x change comparison's four groups (each group in each condition);
+% psd_group_g: g_av for the pairs, Hedges' g of the changes, hedges_g for
+% groups (as the tests' g without covariates)
+S = tc.TestData.S;
+subj = compose("S%02d", (1:10)');
+ids = [subj + "_T0"; subj + "_T1"];
+T = table(ids, [subj; subj], [repmat("T0", 10, 1); repmat("T1", 10, 1)], ...
+    repmat([repmat("patient", 5, 1); repmat("control", 5, 1)], 2, 1), 'VariableNames', {'ID', 'subject', 'time', 'group'});
+S.id_column = 'ID';
+S.comparisons = struct('name', {'T1 - T0', 'patient - control', 'patient - control at T0'}, ...
+    'A', {{'time', '==', 'T1'}, {'group', '==', 'patient'}, {'group', '==', 'patient'; 'time', '==', 'T0'}}, ...
+    'B', {{'time', '==', 'T0'}, {'group', '==', 'control'}, {'group', '==', 'control'; 'time', '==', 'T0'}}, ...
+    'pair_by', {'subject', 'subject', ''}, 'change', {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}, {}}, ...
+    'covariates', {{}, {}, {}});
+order = [3:20, 1, 2];                                % the level's recordings in another order; S01_T1 missing
+Lk = struct('ids', {cellstr(ids(order(order ~= 11)))});
+Gr = psd_groups(S, T, Lk);
+verifyEqual(tc, {Gr.kind}, {'paired', 'change', 'groups'});
+verifyEqual(tc, sum(Gr(1).in, 1), [9, 9]);           % S01 has no T1: not a pair
+verifyEqual(tc, sum(Gr(2).in, 1), [4, 4, 5, 5]);
+verifyEqual(tc, Gr(2).names, ["patient, T1", "patient, T0", "control, T1", "control, T0"]);
+rs = RandStream('mrg32k3a', 'Seed', 4);
+y = randn(rs, numel(Lk.ids), 1);
+id = string(Lk.ids);
+a = arrayfun(@(x) y(id == x + "_T1"), subj(2:10));
+b = arrayfun(@(x) y(id == x + "_T0"), subj(2:10));
+J = exp(gammaln(8 / 2) - log(sqrt(8 / 2)) - gammaln(7 / 2));
+verifyEqual(tc, psd_group_g(Gr(1), y), J * mean(a - b) / sqrt((var(a) + var(b)) / 2), 'AbsTol', 1e-12);
+R = perm_paired_maxT(a, b, [], struct('n_perm', 99, 'seed', 1, 'n_boot', 0));
+verifyEqual(tc, psd_group_g(Gr(1), y), R.g, 'AbsTol', 1e-12);
+d = a - b;
+verifyEqual(tc, psd_group_g(Gr(2), y), hedges_g(d(1:4), d(5:9)), 'AbsTol', 1e-12);
+verifyEqual(tc, psd_group_g(Gr(3), y), hedges_g(y(Gr(3).in(:, 1)), y(Gr(3).in(:, 2))), 'AbsTol', 1e-12);
+verifyEqual(tc, psd_group_g(Gr(1), [y, 2 * y]), [1, 1] * psd_group_g(Gr(1), y), 'AbsTol', 1e-12);
+end
+
 function test_cluster_test_equals_fieldtrip(tc)
 % cluster_perm_test against FieldTrip's clusterstat (what
 % ft_statistics_montecarlo calls with correctm 'cluster'), given the same

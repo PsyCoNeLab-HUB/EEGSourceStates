@@ -46,6 +46,213 @@ F = cell2table(rows, 'VariableNames', {'id', 'feature', 'state', 'value'});
 F.id = string(F.id);  F.feature = string(F.feature);
 end
 
+function [S, F, T] = paired_study(tc, n, seed)
+% n patients and n controls (P01.., C01..), each recorded at T0 and T1
+% (IDs <subject>_<time>): a subject's own level (SD 1) plus noise (SD
+% 0.5); state 1 raised at T1 in everyone (+0.8), state 2 raised at T1 in
+% the patients only (+1.0); age constant within a subject, vig changing
+rng(seed);
+S = tc.TestData.S;
+subj = [compose("P%02d", (1:n)'); compose("C%02d", (1:n)')];
+grp = [repmat("patient", n, 1); repmat("control", n, 1)];
+ids = [subj + "_T0"; subj + "_T1"];
+time = [repmat("T0", 2 * n, 1); repmat("T1", 2 * n, 1)];
+age = 25 + 4 * randn(2 * n, 1);
+T = table(ids, [subj; subj], time, [grp; grp], [age; age], 30 + randn(4 * n, 1), 'VariableNames', ...
+    {'ID', 'subject', 'time', 'group', 'age', 'vig'});
+S.subs_info = fullfile(tc.TestData.tmp, sprintf('paired_%d.csv', seed));
+writetable(T, S.subs_info);
+S.id_regexp = '';
+S.n_perm = 2000;
+S.figures = false;
+S.covariates = {};
+S.correlations = S.correlations([]);  S.covariate_sets = S.covariate_sets([]);
+S.comparisons = struct('name', {'T1 - T0', 'patient - control', 'patient - control at T0'}, ...
+    'A', {{'time', '==', 'T1'}, {'group', '==', 'patient'}, {'group', '==', 'patient'; 'time', '==', 'T0'}}, ...
+    'B', {{'time', '==', 'T0'}, {'group', '==', 'control'}, {'group', '==', 'control'; 'time', '==', 'T0'}}, ...
+    'pair_by', {'subject', 'subject', ''}, 'change', {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}, {}}, ...
+    'covariates', {{}, {}, {}});
+base = randn(2 * n, 3);
+rows = {};
+for i = 1:4 * n
+    s = mod(i - 1, 2 * n) + 1;
+    v = base(s, :) + 0.5 * randn(1, 3);
+    if time(i) == "T1"
+        v(1) = v(1) + 0.8;
+        if grp(s) == "patient", v(2) = v(2) + 1.0; end
+    end
+    for k = 1:3, rows(end + 1, :) = {ids(i), "Coverage", k, v(k)}; end %#ok<AGROW>
+end
+F = cell2table(rows, 'VariableNames', {'id', 'feature', 'state', 'value'});
+F.id = string(F.id);  F.feature = string(F.feature);
+end
+
+function test_paired_and_change_comparisons_find_planted_effects(tc)
+% a paired comparison (pair_by) finds the change of every subject (state
+% 1) by sign flips, with g = g_av and d_z as computed by hand; a group x
+% change comparison finds the change of the patients only (state 2); a
+% group comparison at T0 finds nothing and has no d_z; a subject without
+% its T1 recording is left out of the pairs (named)
+[S, F] = paired_study(tc, 12, 6);
+F(F.id == "P01_T1", :) = [];
+txt = evalc('G = permu_ttest_permu_corr_BNS(S, F, ''pr'', fullfile(tc.TestData.tmp, ''out_paired''));');
+verifySubstring(tc, txt, 'T1 - T0: 1 subject(s) without a recording on both sides, left out: P01');
+P = G(G.Comparison == "T1 - T0", :);
+verifyEqual(tc, P.N_A, repmat(23, 3, 1));
+verifyEqual(tc, P.N_B, repmat(23, 3, 1));
+verifyTrue(tc, all(startsWith(P.StatisticalTest, "paired t, sign flips")));
+verifyLessThan(tc, P.p_maxT(1), 0.01);
+verifyGreaterThan(tc, P.g(1), 0.4);
+% g_av and d_z by hand (state 1)
+v = F(F.state == 1, :);
+subj = extractBefore(v.id, "_");
+s1 = v(endsWith(v.id, "_T1"), :);  s0 = v(endsWith(v.id, "_T0"), :);
+[~, i1, i0] = intersect(extractBefore(s1.id, "_"), extractBefore(s0.id, "_"));
+a = s1.value(i1);  b = s0.value(i0);  d = a - b;  m = numel(d);
+J = exp(gammaln((m - 1) / 2) - log(sqrt((m - 1) / 2)) - gammaln((m - 2) / 2));
+verifyEqual(tc, P.g(1), J * mean(d) / sqrt((var(a) + var(b)) / 2), 'AbsTol', 1e-10);
+verifyEqual(tc, P.d_z(1), mean(d) / std(d), 'AbsTol', 1e-10);
+verifyEqual(tc, P.diff(1), mean(d), 'AbsTol', 1e-12);
+verifyEqual(tc, P.mean_A(1), mean(a), 'AbsTol', 1e-12);       % A = T1
+[~, ~, ~, st] = ttest(a, b);
+verifyEqual(tc, P.t(1), st.tstat, 'AbsTol', 1e-10);
+verifyNotEmpty(tc, subj);
+C = G(G.Comparison == "patient - control", :);
+verifyTrue(tc, all(startsWith(C.StatisticalTest, "change (")));
+verifyLessThan(tc, C.p_maxT(2), 0.05);
+verifyGreaterThan(tc, C.p_unc(1), 0.05);
+v = F(F.state == 2, :);                                         % the Welch t of the changes, by hand
+sub = [compose("P%02d", (2:12)'); compose("C%02d", (1:12)')];
+ch = arrayfun(@(x) v.value(v.id == x + "_T1") - v.value(v.id == x + "_T0"), sub);
+[~, ~, ~, st] = ttest2(ch(1:11), ch(12:end), 'Vartype', 'unequal');
+verifyEqual(tc, C.t(2), st.tstat, 'AbsTol', 1e-10);
+verifyEqual(tc, C.N_A, repmat(11, 3, 1));                       % P01 has no change
+verifyEqual(tc, C.N_B, repmat(12, 3, 1));
+verifyTrue(tc, all(isnan(C.d_z)));
+B = G(G.Comparison == "patient - control at T0", :);
+verifyTrue(tc, all(isnan(B.d_z)));
+verifyGreaterThan(tc, min(B.p_maxT), 0.05);
+end
+
+function test_paired_comparison_with_a_changing_covariate(tc)
+% a covariate that changes between the two recordings enters as its
+% uncentred change (named '<name> (change)'), the test labelled
+% approximate; one constant within subjects (age) enters as its value; the
+% intercept's t equals fitlm's
+[S, F, T] = paired_study(tc, 12, 4);
+S.comparisons(1).covariates = {'vig', 'age'};
+S.comparisons = S.comparisons(1);
+G = permu_ttest_permu_corr_BNS(S, F, 'pc', fullfile(tc.TestData.tmp, 'out_paired_cov'));
+verifyTrue(tc, all(contains(G.StatisticalTest, "vig (change)")));
+verifyTrue(tc, all(contains(G.StatisticalTest, "approximate")));
+v = F(F.state == 2, :);
+[~, r1] = ismember(T.subject + "_T1", v.id);  [~, r0] = ismember(T.subject + "_T0", v.id);
+r1 = r1(1:24);  r0 = r0(1:24);
+d = v.value(r1) - v.value(r0);
+dv = T.vig(25:48) - T.vig(1:24);
+ag = T.age(1:24) - mean(T.age(1:24));
+M = fitlm([dv, ag], d);
+verifyEqual(tc, G.t(G.state == 2), M.Coefficients.tStat(1), 'AbsTol', 1e-9);
+verifyEqual(tc, G.diff(G.state == 2), M.Coefficients.Estimate(1), 'AbsTol', 1e-12);
+verifyEqual(tc, G.df(G.state == 2), 21);
+end
+
+function test_paired_comparison_errors(tc)
+% a subject with two recordings on one side, recordings in both A and B,
+% a subject in both groups of a change comparison: errors before any test
+[S, F] = paired_study(tc, 6, 5);
+out = fullfile(tc.TestData.tmp, 'out_paired_err');
+S1 = S;  S1.comparisons = S.comparisons(1);
+S1.comparisons.A = {'group', '==', 'patient'};  S1.comparisons.B = {'group', '==', 'control'};
+verifyError(tc, @() permu_ttest_permu_corr_BNS(S1, F, 'e1', out), 'comparison_units:duplicate');
+S1.comparisons.A = {'group', '==', 'patient'};  S1.comparisons.B = {'time', '==', 'T0'};
+verifyError(tc, @() permu_ttest_permu_corr_BNS(S1, F, 'e2', out), 'comparison_units:both');
+S2 = S;  S2.comparisons = S.comparisons(2);
+S2.comparisons.B = {'age', '>', 0};
+verifyError(tc, @() permu_ttest_permu_corr_BNS(S2, F, 'e3', out), 'comparison_units:groups');
+end
+
+function test_runs_without_a_subject_table(tc)
+% S.subs_info = '': the table built from the file names (S.id_fields, the
+% groups from the start of the IDs) gives the same results as the same
+% table written out
+[S, F, T] = paired_study(tc, 8, 6);
+T.group = extractBefore(T.subject, 2);                       % P or C, as the start of the IDs
+S.groups = {'C', 'P'};
+writetable(T, S.subs_info);
+S.comparisons(2).A = {'group', '==', 'P'};  S.comparisons(2).B = {'group', '==', 'C'};
+S.comparisons = S.comparisons(1:2);
+d = fullfile(tc.TestData.tmp, 'no_table_data');
+mkdir(d);
+for id = T.ID', writelines("x", fullfile(d, id + ".set")); end
+S.data = d;  S.file_pattern = {'*.set'};
+G1 = permu_ttest_permu_corr_BNS(S, F, 'nt', fullfile(tc.TestData.tmp, 'out_with_table'));
+S2 = S;  S2.subs_info = '';
+S2.id_fields = '(?<subject>[PC]\d+)_(?<time>T\d)';
+S2 = check_settings(S2);
+T2 = read_subject_table(S2);
+verifyEqual(tc, sort(T2.ID), sort(T.ID));
+verifyTrue(tc, all(ismember(["ID", "subject", "time", "group"], string(T2.Properties.VariableNames))));
+verifyEqual(tc, T2.group(T2.ID == "P03_T1"), "P");
+G2 = permu_ttest_permu_corr_BNS(S2, F, 'nt', fullfile(tc.TestData.tmp, 'out_without_table'));
+verifyEqual(tc, G2(:, {'Comparison', 'state', 'N_A', 'N_B', 'StatisticalTest'}), G1(:, {'Comparison', 'state', 'N_A', 'N_B', 'StatisticalTest'}));
+verifyEqual(tc, [G2.t, G2.p_unc, G2.p_maxT, G2.g], [G1.t, G1.p_unc, G1.p_maxT, G1.g], 'AbsTol', 1e-12);
+[txt, r] = evalc('check_subject_table(S2)');
+verifySubstring(tc, txt, 'none (S.subs_info is empty): built from the recordings');
+verifyEqual(tc, r.sizes.n', ["16 pairs", "8 + 8"]);
+end
+
+function test_exchangeability_blocks_in_the_family_test(tc)
+% S.exchangeability_blocks: permutations within the blocks and a variance
+% group per group x block, as perm_ancova_maxT with blocks (validated
+% against PALM -eb -vg): the same G; a recording without a block: error
+[S, F, T] = paired_study(tc, 12, 7);
+T.site = repmat(["a"; "b"], height(T) / 2, 1);
+writetable(T, S.subs_info);
+S.exchangeability_blocks = 'site';
+S.comparisons = S.comparisons(3);
+G = permu_ttest_permu_corr_BNS(S, F, 'eb', fullfile(tc.TestData.tmp, 'out_blocks'));
+verifyTrue(tc, all(contains(G.StatisticalTest, "variance groups: group x site")));
+t0 = T(T.time == "T0", :);
+Y = nan(height(t0), 3);
+for k = 1:3
+    v = F(F.state == k, :);
+    [~, r] = ismember(t0.ID, v.id);
+    Y(:, k) = v.value(r);
+end
+R = perm_ancova_maxT(Y, t0.group == "control", [], struct('n_perm', 99, 'seed', 1, 'n_boot', 0, ...
+    'blocks', double(t0.site == "b") + 1));
+verifyEqual(tc, abs(G.t), abs(R.t), 'AbsTol', 1e-10);
+T.site(3) = "";
+writetable(T, S.subs_info);
+verifyError(tc, @() permu_ttest_permu_corr_BNS(S, F, 'eb2', fullfile(tc.TestData.tmp, 'out_blocks2')), ...
+    'comparison_units:blocks');
+end
+
+function test_sample_sizes_of_paired_comparisons(tc)
+% the pairs of a paired comparison; with 5 pairs no p can be below 0.05: a
+% warning; a group comparison with two recordings per subject: a warning
+% from the table check
+[S, ~, T] = paired_study(tc, 5, 8);
+S.spectral_profile = false;  S.iaf_used = false;
+S.comparisons = S.comparisons(1);
+S.comparisons.A = {'time', '==', 'T1'; 'group', '==', 'patient'};
+S.comparisons.B = {'time', '==', 'T0'; 'group', '==', 'patient'};
+verifyWarning(tc, @() sizes_quietly(S, T.ID), 'run_statistics:paired_draws');
+w = warning('off', 'run_statistics:paired_draws');  cw = onCleanup(@() warning(w));
+[txt, r] = evalc('check_sample_sizes(S, T.ID)');
+verifyEqual(tc, r.n, "5 pairs");
+verifySubstring(tc, txt, 'all 2^5 = 32 sign patterns are drawn (exact test)');
+S2 = S;
+S2.comparisons(2) = struct('name', 'patient - control', 'A', {{'group', '==', 'patient'}}, ...
+    'B', {{'group', '==', 'control'}}, 'pair_by', '', 'change', {{}}, 'covariates', {{}});
+d = fullfile(tc.TestData.tmp, 'paired_sizes_data');
+mkdir(d);
+for id = T.ID', writelines("x", fullfile(d, id + ".set")); end
+S2.data = d;  S2.file_pattern = {'*.set'};
+verifyWarning(tc, @() preflight_quietly(S2), 'check_subject_table:same_subject');
+end
+
 function test_group_comparison_and_correlation_find_planted_effects(tc)
 [S, F] = simulated_study(tc, 20, 7);
 out = fullfile(tc.TestData.tmp, 'out1');

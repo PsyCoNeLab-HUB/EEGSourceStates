@@ -12,7 +12,10 @@ function psd_figures(S, L, stats, fig_dir)
 %   boxplots_<level>_<measure>_<comparison>.png   the measure averaged over
 %       the channels or regions, per band (or exponent, offset, alpha
 %       frequency): box, each recording, n; Hedges' g in the title is
-%       descriptive (the tests are per channel or region, in the maps)
+%       descriptive (the tests are per channel or region, in the maps).
+%       A paired comparison: each subject's two recordings joined by a
+%       line, g_av in the title; a group x change comparison: each group
+%       in each condition, the g of the changes in the title (psd_group_g)
 %   map_<level>_<measure>_<comparison>.png   the g of each channel's test
 %       (Hedges' g; with S.covariates the adjusted g, perm_ancova_maxT)
 %       (<measure> aperiodic_alpha: exponent, offset and alpha frequency)
@@ -90,8 +93,7 @@ for k = 1:numel(L)
         for cmp = S.comparisons(:)'                   % group comparisons
             P = panels(sel, 'G', @(X) X.Comparison == string(cmp.name), 'g', S.alpha);
             if isempty(P), continue; end
-            gname = 'Hedges'' g';
-            if ~isempty(S.covariates), gname = 'adjusted g'; end    % the effect size of the ANCOVA (perm_ancova_maxT)
+            gname = map_g_name(S, cmp);
             ttl = sprintf('%s, %s: %s (%s)', L(k).name, map_title(m{1}), gname, cmp.name);
             file = sprintf('map_%s_%s_%s.png', L(k).name, map_file(m{1}), safe(cmp.name));
             map_figure(L(k), geo, P, cmap, ttl, gname, fullfile(fig_dir, file));
@@ -242,22 +244,13 @@ tl = tiledlayout(fig, nr, nc, 'TileSpacing', 'compact', 'Padding', 'compact');
 for p = 1:np
     ax = nexttile(tl);  hold(ax, 'on');
     y = Y{p};
-    xt = strings(1, size(g.in, 2));
-    for j = 1:size(g.in, 2)
-        v = y(g.in(:, j));  v = v(~isnan(v));
-        xt(j) = sprintf('%s (n = %d)', g.names(j), numel(v));
-        if isempty(v), continue; end
-        boxchart(ax, repmat(j, numel(v), 1), v, 'BoxFaceColor', g.colours(j, :), 'WhiskerLineColor', ...
-            g.colours(j, :), 'MarkerStyle', 'none', 'BoxWidth', 0.5);
-        swarmchart(ax, repmat(j, numel(v), 1), v, 14, g.colours(j, :), 'filled', 'MarkerFaceAlpha', 0.7, ...
-            'XJitterWidth', 0.35);
-    end
+    xt = draw_groups(ax, g, y, 14);
     set(ax, 'XTick', 1:size(g.in, 2), 'XTickLabel', xt, 'TickLabelInterpreter', 'none', 'FontSize', 8);
     xlim(ax, [0.4, size(g.in, 2) + 0.6]);
     ylabel(ax, ylab{p}, 'Interpreter', 'none');
     t = strrep(names{p}, '_', ' ');
-    if size(g.in, 2) == 2
-        t = sprintf('%s: g = %.2f', t, hedges(y(g.in(:, 1)), y(g.in(:, 2))));   % A - B, as the tests
+    if size(g.in, 2) == 2 || ~strcmp(g.kind, 'groups')
+        t = sprintf('%s: %s = %.2f', t, g_word(g), psd_group_g(g, y));   % A - B, as the tests
     end
     title(ax, t, 'Interpreter', 'none', 'FontSize', 9);
     box(ax, 'on');
@@ -490,17 +483,9 @@ for i = rows(:)'
     if Cl.kind(i) == "comparison"
         g = Gr(strcmp([Gr.name], Cl.test(i)));
         if isempty(g), close(fig); continue; end
-        xt = strings(1, 2);
-        for j = 1:2
-            v = y(g.in(:, j));  v = v(~isnan(v));
-            xt(j) = sprintf('%s (n = %d)', g.names(j), numel(v));
-            boxchart(ax, repmat(j, numel(v), 1), v, 'BoxFaceColor', g.colours(j, :), 'WhiskerLineColor', ...
-                g.colours(j, :), 'MarkerStyle', 'none', 'BoxWidth', 0.5);
-            swarmchart(ax, repmat(j, numel(v), 1), v, 18, g.colours(j, :), 'filled', 'MarkerFaceAlpha', 0.7, ...
-                'XJitterWidth', 0.35);
-        end
-        set(ax, 'XTick', 1:2, 'XTickLabel', xt, 'TickLabelInterpreter', 'none');
-        xlim(ax, [0.4 2.6]);
+        xt = draw_groups(ax, g, y, 18);
+        set(ax, 'XTick', 1:size(g.in, 2), 'XTickLabel', xt, 'TickLabelInterpreter', 'none');
+        xlim(ax, [0.4, size(g.in, 2) + 0.6]);
         eff = sprintf('mean g %.2f', Cl.mean_effect(i));
     else
         if isempty(T), close(fig); continue; end
@@ -544,9 +529,57 @@ end
 end
 
 %% ===== small helpers =====
-function g = hedges(a, b)
-% Hedges' g of a - b (descriptive; hedges_g)
-g = hedges_g(a, b);
+function xt = draw_groups(ax, g, y, sz)
+% a box and the points of each group of g (the columns of g.in; their
+% labels with n returned); a paired comparison: each subject's two
+% recordings joined by a grey line, the points not jittered
+if strcmp(g.kind, 'paired') && ~isempty(g.pairs)
+    p = g.pairs(all(~isnan(y(g.pairs)), 2), :);
+    if ~isempty(p)
+        plot(ax, repmat([1; 2], 1, size(p, 1)), reshape(y(p), [], 2)', '-', 'Color', [0.6 0.6 0.6 0.5], ...
+            'HandleVisibility', 'off');
+    end
+end
+xt = strings(1, size(g.in, 2));
+for j = 1:size(g.in, 2)
+    v = y(g.in(:, j));  v = v(~isnan(v));
+    xt(j) = sprintf('%s (n = %d)', g.names(j), numel(v));
+    if isempty(v), continue; end
+    boxchart(ax, repmat(j, numel(v), 1), v, 'BoxFaceColor', g.colours(j, :), 'WhiskerLineColor', ...
+        g.colours(j, :), 'MarkerStyle', 'none', 'BoxWidth', 0.5);
+    if strcmp(g.kind, 'paired')
+        scatter(ax, repmat(j, numel(v), 1), v, sz, g.colours(j, :), 'filled', 'MarkerFaceAlpha', 0.7);
+    else
+        swarmchart(ax, repmat(j, numel(v), 1), v, sz, g.colours(j, :), 'filled', 'MarkerFaceAlpha', 0.7, ...
+            'XJitterWidth', 0.35);
+    end
+end
+end
+
+function s = map_g_name(S, cmp)
+% the effect size of the tests' maps: Hedges' g (adjusted with
+% S.covariates: perm_ancova_maxT); paired: g_av (adjusted with the
+% comparison's covariates: perm_paired_maxT); group x change: the g of the
+% subjects' changes
+s = 'Hedges'' g';
+if ~isempty(S.covariates), s = 'adjusted g'; end
+if isfield(cmp, 'pair_by') && ~isempty(cmp.pair_by)
+    if isfield(cmp, 'change') && ~isempty(cmp.change)
+        s = [s ' of the changes'];
+    else
+        s = 'g_av';
+        if isfield(cmp, 'covariates') && ~isempty(cmp.covariates), s = 'adjusted g_av'; end
+    end
+end
+end
+
+function s = g_word(g)
+% the effect size of the box plots' titles (psd_group_g)
+switch g.kind
+    case 'paired', s = 'g_av';
+    case 'change', s = 'g of the changes';
+    otherwise, s = 'g';
+end
 end
 
 function s = measure_label(m, level)

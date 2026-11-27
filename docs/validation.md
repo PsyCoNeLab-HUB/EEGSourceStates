@@ -248,8 +248,9 @@ repository's zip unpacked there), or put its folder on the MATLAB path:
 
 | Reference | Folder | Tests | Source (version checked) |
 |---|---|---|---|
-| PERMUTOOLS (Crosse et al. 2024) | `PERMUTOOLS-master` | `test_reference_statistics`: the max-statistic t tests (`permuttest2`), correlations (`permucorr`), Hedges' g (`booteffectsize`) | github.com/mickcrosse/PERMUTOOLS |
-| PALM (Winkler et al. 2014) | `PALM-master` | `test_reference_statistics`: `perm_ancova_maxT` (`palm`), `t_to_z` (`palm_gtoz`); `tools/validation/palm_comparison.m` | github.com/andersonwinkler/PALM (commit 7c00e18) |
+| PERMUTOOLS (Crosse et al. 2024) | `PERMUTOOLS-master` | `test_reference_statistics`: the max-statistic t tests (`permuttest2`, paired `permuttest`), correlations (`permucorr`), Hedges' g and g_av (`booteffectsize`) | github.com/mickcrosse/PERMUTOOLS |
+| PALM (Winkler et al. 2014) | `PALM-master` | `test_reference_statistics`: `perm_ancova_maxT` (`palm`; blocks `-eb`, `-vg`), `perm_paired_maxT` (`-ise`), `t_to_z` (`palm_gtoz`); `tools/validation/palm_comparison.m` | github.com/andersonwinkler/PALM (commit 7c00e18) |
+| NBS 1.2, the whole toolbox (Zalesky et al. 2010) | `<Toolboxes>/NBS1.2` (only `NBSstats` and `get_components` are shipped), or its folder on the path | `test_static_statistics`: the paired NBS against `NBSglm` with `GLM.exchange` | nitrc.org/projects/nbs |
 | ROInets, as in var-EEG-FC (Allouch et al. 2023) | `var-EEG-FC-main/var-EEG-FC-main/+ROInets` | `test_reference_connectivity`: AEC-orth, symmetric orthogonalisation; `test_reference_states`: phase surrogates | github.com/sahar-allouch/var-EEG-FC |
 | Microstate EEGlab toolbox, the whole repository (Poulsen et al. 2018) | `Microstate-EEGlab-toolbox-master` (its `MST1.0` inside) | `test_reference_states`: the state features (`MicroStats`) | github.com/atpoulsen/Microstate-EEGlab-toolbox (commit a46ddd9) |
 | `rand_index` (C. McComb) | `ClusteringPD-main`, or any folder on the path | `test_reference_statistics`: the adjusted Rand index of `k_stability` | github.com/cmccomb/rand_index (the copy checked came with ClusteringPD, Yassine et al.) |
@@ -664,6 +665,54 @@ too often even when the two groups are equally variable (0.120 for
 between the groups (age, 5 years more in one group, with an effect on
 every edge) both were slightly above 0.05 (0.065 and 0.072).
 
+Paired comparisons (`pair_by`; `perm_paired_maxT`): the one-sample t of
+each subject's difference, its null from sign flips of the differences,
+the same signs for every column. They are exact when a subject's two
+recordings are exchangeable under the null (then the difference is
+symmetric, whatever the shape of the values), and approximate when the
+difference itself is skewed or with covariates. n subjects recorded
+twice, 5 columns, no change on average, 4,000 datasets per case, 999
+sign flips (with 8 subjects all 2^8 patterns): share with p_unc ≤ 0.05
+in one column and family-wise error of p_maxT at 0.05 (95% CI about
+± 0.007; `tools/validation/paired_null.m`):
+
+| Case | n = 8 | n = 12 | n = 20 | n = 40 |
+|---|---|---|---|---|
+| normal: one test; family-wise | 0.045; 0.054 | 0.051; 0.052 | 0.051; 0.048 | 0.051; 0.056 |
+| skewed values (each recording a standardised chi-square, 4 df) | 0.054; 0.050 | 0.053; 0.053 | 0.050; 0.055 | 0.046; 0.049 |
+| second recording 3 × as variable | 0.050; 0.049 | 0.049; 0.050 | 0.051; 0.054 | 0.051; 0.052 |
+| skewed differences (the change a standardised chi-square, mean 0) | 0.067; 0.129 | 0.071; 0.132 | 0.069; 0.112 | 0.068; 0.095 |
+| a covariate that changes (its uncentred change; Freedman–Lane) | 0.052; 0.049 | 0.048; 0.047 | 0.054; 0.052 | 0.057; 0.052 |
+
+Skewed values do no harm as long as both recordings come from the same
+distribution, nor does a second recording more variable than the first.
+A change that is itself skewed (a few subjects changing much, most
+little, in the opposite direction) breaks the symmetry the sign flips
+rest on: one test rejected at 0.07 and the family's maximum at 0.10–0.13,
+decreasing with more subjects. The paired t and its sign-flip p agree
+with PALM's one-sample test with `-ise`, PERMUTOOLS' `permuttest` and
+FieldTrip's `depsamplesT`, and in the NBS with NBS 1.2's `GLM.exchange`
+(`test_reference_statistics`, `test_static_statistics`).
+
+Exchangeability blocks (`S.exchangeability_blocks`; permutations within
+each block, a variance group per group × block, PALM's `-eb` and `-vg`):
+two sites of 20 recordings, no group difference within either, 5
+columns, 2,000 datasets, 999 permutations (95% CI about ± 0.01;
+`tools/validation/blocks_null.m`): one test; family-wise error at 0.05:
+
+| Case | Permutations over all recordings (1.4.0) | Site as covariate | Blocks | Blocks and site as covariate |
+|---|---|---|---|---|
+| 10 + 10 per site; site 2 higher by 1 SD and 2 × as variable | 0.024; 0.037 | 0.035; 0.054 | 0.037; 0.057 | 0.037; 0.053 |
+| 15 A + 5 B, then 5 A + 15 B; site 2 higher by 1 SD | 0.267; 0.411 | 0.057; 0.057 | 0.047; 0.052 | 0.056; 0.054 |
+| the same, site 2 also 2 × as variable | 0.147; 0.212 | 0.059; 0.053 | 0.049; 0.056 | 0.059; 0.052 |
+
+When the groups are spread unevenly over sites that differ, a
+comparison over all recordings tests the sites as much as the groups
+(0.41); the site as covariate or the blocks remove it, the blocks
+without assuming that the site shifts every value by the same amount,
+and with each site's own variance. The blocks' G, df and p agree with
+PALM's `-eb` and `-vg` (`test_reference_statistics`).
+
 Real connectivity edges are skewed. In the whole-recording matrices of
 real resting-state recordings (two groups, 60 and 78 recordings,
 eLORETA, six bands), each edge's values over the recordings of a group
@@ -948,6 +997,12 @@ checked against verified implementations in
 | Welch t and Welch-type G with a covariate, their degrees of freedom, Freedman–Lane permutation p (`perm_ancova_maxT`, `welch_G`) | PALM (commit 7c00e18): v statistic, groups as variance groups, `-twotail`, `-savedof`, 10,000 permutations; a column with missing values against PALM on its subjects | G and df equal (PALM writes 4 decimals); p_unc and p_maxT within 4.5 Monte Carlo SD |
 | Sign flips (`S.group_test = 'sign_flip'`): p_unc and p_maxT of `perm_ancova_maxT`, without and with a covariate, a column with missing values | PALM (commit 7c00e18) with `-ise` (independent and symmetric errors), the options above | G and df equal; p within 4.5 Monte Carlo SD |
 | `t_to_z` | PALM `palm_gtoz` | equal (1e-10) |
+| Paired t (`perm_paired_maxT`, no covariates) | MATLAB `ttest`; PERMUTOOLS `permuttest` (paired); FieldTrip `ft_statfun_depsamplesT` | equal (1e-10); p within Monte Carlo error of `permuttest` |
+| Its sign-flip p when every pattern is drawn (2^n − 1 ≤ draws) | all 2^n sign patterns counted by brute force | equal |
+| Paired t with covariates (a constant one centred, a changing one as its uncentred change), its Freedman–Lane sign-flip p | PALM with `-ise`, the intercept contrast and the covariates as nuisance (random and exhaustive draws); MATLAB `fitlm` | t equal (`fitlm`, 1e-9; PALM's 4 decimals); p within 4.5 Monte Carlo SD |
+| g_av of a paired comparison | PERMUTOOLS `booteffectsize` (paired, Cohen, bias-corrected) | equal (1e-12) |
+| Exchangeability blocks and variance groups (`perm_ancova_maxT` with `blocks`, `welch_G` with labelled groups): G, df, p_unc, p_maxT, permutations and sign flips, with and without a covariate | PALM with `-eb` (within-block permutations) and `-vg` (a variance group per group × block) | G and df equal; p within 4.5 Monte Carlo SD; without blocks identical to 1.4.0 |
+| Paired NBS (`compute_NBS_analysis` with `pair_by`) | NBS 1.2 `NBSglm`, a dummy per subject, `GLM.exchange` = the subject (`test_static_statistics`) | edge t equal (1e-9); the same component; its p within Monte Carlo error (with a change and without) |
 | ANCOVA group difference (with covariates, a missing value) | MATLAB `fitlm` | equal (1e-10) |
 | Partial r, Pearson and Spearman (`perm_partial_corr_maxT`) | MATLAB `corr`, `partialcorr`; PERMUTOOLS `permucorr` (no covariates) | equal (1e-12); Spearman ranks the covariates too, as `partialcorr` |
 | Its statistic, the slope over its HC3 standard error (`t_hc3`) | statsmodels 0.14.5 `OLS(...).fit(cov_type='HC3')` | equal (1e-10) |
