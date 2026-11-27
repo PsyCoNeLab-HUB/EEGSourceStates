@@ -12,7 +12,9 @@ function compute_modkmeans_states_meta_crit(S)
 %      then every window is labelled with the maps after), choice of the
 %      number of states
 %      (S.k_selection: by default the most reproducible across split halves,
-%      k_stability, with a warning when none is stable; or the validity
+%      k_stability, with a warning when none is stable, by the tolerance
+%      rule or, S.k_rule = 'null_excess', the fewest states more stable
+%      than every null of the continuum test; or the validity
 %      criteria's median vote or meta-criterion,
 %      calc_criteria_ignoring_no_members);
 %      the states against phase-randomised surrogates (S.null_test); clusters or a continuum
@@ -201,6 +203,8 @@ for b = 1:numel(bands)
         % reproducible across halves of the recordings (k_stability); the
         % validity criteria followed the range of k tested and are
         % kept in k_criteria_<tag>.csv for information
+        continuum = table();                            % the continuum test (3c; first for 'null_excess')
+        beats = [];  above = false;
         if strcmp(S.k_selection, 'stability')
             stab_cache = fullfile(path_to_save, ['stability_' tag '.mat']);
             % the groups too: the split-halves are stratified by group (a group
@@ -231,15 +235,36 @@ for b = 1:numel(bands)
             stable = 0.6;
             best = max(St.stability);
             k_best = cfg.NCs(find(St.stability == best, 1));
-            [evalCrit.indOptClu, alternatives] = choose_k(St.stability, cfg.NCs, S.k_alternatives, S.k_fixed, stable);
+            if strcmp(S.k_rule, 'null_excess') && isempty(S.k_fixed) && S.continuum_test.n_null > 0
+                % S.k_rule = 'null_excess': the continuum test first, at every
+                % k; the fewest states whose split-half stability (on its
+                % sample of windows) exceeds that of every null without
+                % clusters at that k (choose_k)
+                continuum = continuum_cached(S, method, cfg, Wfit, fit_trials, subs_group, [], key, path_to_save, tag);
+                [beats, null_stab, real_stab] = beats_nulls(continuum, cfg.NCs);
+                St.continuum_stability = real_stab(:);
+                St.null_stability_max = null_stab(:);
+                St.beats_nulls = beats(:);
+            end
+            [evalCrit.indOptClu, alternatives, above] = choose_k(St.stability, cfg.NCs, S.k_alternatives, S.k_fixed, ...
+                stable, beats);
             evalCrit.optClu = cfg.NCs(evalCrit.indOptClu);
             evalCrit.optNumClu = evalCrit.optClu;
             evalCrit.stability = St;
             evalCrit.alternatives = alternatives;
             St.nearly_as_stable = ismember(St.K, alternatives);
             St.analysed = St.K == evalCrit.optClu;
-            evalCrit.table = [evalCrit.table, St(:, {'stability', 'ari_p10', 'ari_p90', 'nearly_as_stable', 'analysed'})];
+            stab_cols = {'stability', 'ari_p10', 'ari_p90', 'nearly_as_stable', 'analysed'};
+            if ~isempty(beats), stab_cols = [stab_cols, {'continuum_stability', 'null_stability_max', 'beats_nulls'}]; end
+            evalCrit.table = [evalCrit.table, St(:, stab_cols)];
             disp(St);
+            if ~isempty(beats) && ~above
+                warning('stage3:k_null_excess', ['No number of states is more reproducible than every null without ' ...
+                    'clusters (S.k_rule = ''null_excess''; continuum test, split-half stability %s at k = %s against ' ...
+                    'nulls up to %s): k = %d is analysed by the tolerance rule. The windows may form a continuum'], ...
+                    mat2str(St.continuum_stability', 2), mat2str(cfg.NCs), mat2str(St.null_stability_max', 2), ...
+                    cfg.NCs(evalCrit.indOptClu));
+            end
             if ~isempty(S.k_fixed)
                 fprintf('Number of states fixed at %d (S.k_fixed): stability %.2f, best %.2f at k = %d\n', S.k_fixed, ...
                     St.stability(evalCrit.indOptClu), best, k_best);
@@ -269,6 +294,8 @@ for b = 1:numel(bands)
         indNbClu = evalCrit.indOptClu;
         maps = Res.A_all{indNbClu, 1};
         rule = S.k_selection;
+        if ~isempty(beats), rule = 'null_excess'; end   % S.k_rule
+        if ~isempty(beats) && ~above, rule = 'null_excess, none above the nulls: tolerance'; end
         if ~isempty(S.k_fixed), rule = 'S.k_fixed'; end
         fprintf('Chosen k = %d (%s; median vote %d, meta-criterion %d; votes %s; %.0f s)\n', cfg.NCs(indNbClu), ...
             rule, evalCrit.optClu_vote, evalCrit.optClu_meta, mat2str(evalCrit.votes), toc(t0));
@@ -339,17 +366,12 @@ for b = 1:numel(bands)
             disp(null_test(:, {'criterion', 'role', 'real', 'surrogate_mean', 'surrogate_sd', 'z', 'p', 'excess', 'relative_excess'}));
         end
         %% 3c. Clusters, or a continuum that the clustering divides? (S.continuum_test)
-        continuum = table();
         if S.continuum_test.n_null > 0
             K = cfg.NCs(indNbClu);
-            cont_cache = fullfile(path_to_save, ['continuum_test_' tag '.mat']);
-            cont_key = hash_text(jsonencode(struct('key', key, 'test', S.continuum_test, 'K', K, ...
-                'code', file_fingerprint({which('continuum_test')}), 'groups', subs_group(:)')));
-            continuum = load_cached(cont_cache, 'continuum', 'cont_key', cont_key);
-            if ~isempty(continuum), fprintf('Continuum test: cached result reused\n'); end
-            if isempty(continuum)
-                continuum = continuum_test(S, method, cfg, Wfit, fit_trials, subs_group, K);   % the windows fitted
-                save_vars(cont_cache, {'continuum', 'cont_key'}, {continuum, cont_key});
+            if isempty(continuum)                       % (done at every k for S.k_rule = 'null_excess')
+                continuum = continuum_cached(S, method, cfg, Wfit, fit_trials, subs_group, K, key, path_to_save, tag);
+            else                                        % the bimodality of the k chosen
+                continuum = continuum(continuum.measure ~= "bimodality" | continuum.k == K, :);
             end
             writetable(continuum, fullfile(path_to_save, ['continuum_test_' tag '.csv']));
             disp(continuum(continuum.k == K, :));
@@ -778,4 +800,34 @@ Z = state_similarity(maps, X, m);
 Sim = Z;
 if strcmp(method.polarity, 'ignore'), Sim = abs(Z); end
 [~, L] = max(Sim, [], 1);
+end
+
+function continuum = continuum_cached(S, method, cfg, W, trials, groups, K, key, folder, tag)
+% the continuum test (continuum_test) of the windows W, or its result cached
+% with the same clustering (key), settings, K ([]: every k, S.k_rule =
+% 'null_excess') and code, as the other caches: also one of another run
+% folder of these results (load_cached)
+cont_cache = fullfile(folder, ['continuum_test_' tag '.mat']);
+cont_key = hash_text(jsonencode(struct('key', key, 'test', S.continuum_test, 'K', K, ...
+    'code', file_fingerprint({which('continuum_test')}), 'groups', groups(:)')));
+continuum = load_cached(cont_cache, 'continuum', 'cont_key', cont_key);
+if ~isempty(continuum), fprintf('Continuum test: cached result reused\n'); end
+if isempty(continuum)
+    continuum = continuum_test(S, method, cfg, W, trials, groups, K);
+    save_vars(cont_cache, {'continuum', 'cont_key'}, {continuum, cont_key});
+end
+end
+
+function [beats, null_max, real] = beats_nulls(T, NCs)
+% for each k of NCs: the continuum test's split-half stability of the real
+% windows, the largest of its nulls' (every kind), and whether the real one
+% exceeds the largest of every kind of null
+beats = false(1, numel(NCs));  null_max = nan(1, numel(NCs));  real = nan(1, numel(NCs));
+for i = 1:numel(NCs)
+    r = T(T.measure == "stability" & T.k == NCs(i), :);
+    if isempty(r), continue; end
+    real(i) = r.real(1);
+    null_max(i) = max(r.null_max);
+    beats(i) = all(r.real > r.null_max);
+end
 end

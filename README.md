@@ -414,7 +414,11 @@ reading any state result:
 - `k_criteria_*.csv`: the stability of each number of states and the
   one analysed (column `analysed`): the largest as stable as the best;
   when none reaches 0.6 (no stable states), the most stable, with a
-  warning; and other numbers of states that are nearly as stable;
+  warning; with `S.k_rule = 'null_excess'`, the fewest states more stable
+  than every null of the continuum test (columns `continuum_stability`,
+  `null_stability_max`, `beats_nulls`), the tolerance rule's when none
+  is, with a warning; and other numbers of states that are nearly as
+  stable;
 - `null_test_*.csv`: do the states fit the windows better than in
   phase-randomised surrogates? The surrogates keep the spectra and remove
   every change over time, including changes of power. So check the
@@ -423,7 +427,9 @@ reading any state result:
   `state_region_power_<tag>.png`; with leakage, not necessarily the
   regions where the activity is: `region_point_spread.csv` of stage 2);
 - `continuum_test_*.csv`: are the states clusters, or a partition of a
-  continuum? If a continuum, read the state-free features first;
+  continuum? If a continuum (a gain within the nulls), read the
+  state-free features first; a gain above the nulls does not rule a
+  continuum out (`docs/settings.md`);
 - `states_checks_*.csv`: these checks in one row, with two more: whether
   k is the largest of `S.NCs` (a larger k may be as stable), and whether
   the states follow the recordings rather than time (Cramér's V of
@@ -521,6 +527,7 @@ defaults, are in `docs/settings.md`.
 | `S.window_cycles`, `S.window_overlap`; `S.aec_window`, `S.aec_step`; `S.measure_windows` | 6 cycles, 0.5; 6 s, 0.5 s; none | windows of the phase measures (`S.window_length` in s instead; 2 s is the recommended sensitivity analysis) and of AEC; `S.measure_windows`: other windows for one measure, e.g. `struct('wpli', struct('window_length', 2))` (`docs/static_mode.md`) |
 | `S.aec_orth_regression` | `'recording'` | the leakage regression of aec_orth's windows: over the recording, or `'window'` (each window's own, as ROInets' orthogonalisation of the window; leaves less leakage in the windows when the seed signal holds noise) |
 | `S.NCs`, `S.k_selection`, `S.k_fixed` | 3:7, `'stability'`, none | numbers of states tested, how one is chosen, or a fixed one (named as the rule in the stage-3 log) |
+| `S.k_rule` | `'tolerance'` | with the stability rule: the largest k within 0.02 of the most stable, or `'null_excess'`: the fewest states more stable than every null of the continuum test (the tolerance rule's k when none is; run folder `..._k-null_excess_...`; `docs/settings.md`) |
 | `S.fit_windows` | `'all'` | the windows the states are fitted on: every window, or `'equal'` (or a number): the same number of each recording, drawn at random (seeded), every recording weighing the same in the maps; all windows labelled with the maps after (`docs/settings.md`) |
 | `S.clustering`, `S.clustering_engine` | `'modkmeans'`, `'fast'` | how windows become states: modified k-means (polarity ignored) or `'kmeans_correlation'` (k-means with correlation distance, sign kept, k-means++ starts; stage 3 stops on a window with the same value on every edge); `'fast'` gives the toolboxes' labels from the same starts, `'toolbox'` runs them (`docs/settings.md`) |
 | `S.null_test`, `S.continuum_test` | 19 surrogates, 19 nulls | the tests of the states (0 = no test) |
@@ -626,8 +633,9 @@ sites: maps, backfit and coverage, no window-by-window comparison).
 - **States are always found.** A number of states is chosen even when
   there are no clusters, so read the stability, surrogate and continuum
   tests first (`states_checks_*.csv`; column `states_checks` of the
-  stage 4 tables). Reproducible states can still be a partition of a
-  continuum. Only `S.state_conn` is clustered: the states of another
+  stage 4 tables). Reproducible states, and states above the continuum
+  test's nulls, can still be a partition of a continuum. Only
+  `S.state_conn` is clustered: the states of another
   measure need their own run of stages 3 and 4. Every window weighs the
   same in the clustering, so a group with more windows per recording
   shapes the maps more and its windows can fit them better (a warning,

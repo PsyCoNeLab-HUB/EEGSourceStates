@@ -128,7 +128,10 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
   2018 (EEG).
 - Criteria for the number of states: Murray et al. 2008; Custo et al.
   2017; Bréchet et al. 2019; split-half stability by the adjusted Rand
-  index, Hubert & Arabie 1985.
+  index, Hubert & Arabie 1985; stability against nulls without clusters
+  (`S.k_rule = 'null_excess'`), as stability shows that a clustering has
+  one best solution, not that the data have clusters: Ben-David et al.
+  2006.
 - Clusters or a continuum (`continuum_test`): the logic of SigClust, Liu
   et al. 2008; the covariance of its null, Huang et al. 2015.
 - Phase-randomised surrogates: Prichard & Theiler 1994 (implementation of
@@ -197,6 +200,7 @@ Adapted, or used as references in the tests (`tests/test_reference_*.m`):
 - Allen EA, Damaraju E, Plis SM, Erhardt EB, Eichele T, Calhoun VD (2014). Tracking whole-brain connectivity dynamics in the resting state. *Cereb Cortex* 24:663–676. <https://doi.org/10.1093/cercor/bhs352>
 - Allouch S, Kabbara A, Duprez J, Paban V, Khalil M, Modolo J, Hassan M (2023). Effect of analytical variability in estimating EEG-based functional connectivity. *bioRxiv* 2023.08.17.553675. <https://doi.org/10.1101/2023.08.17.553675>
 - Arthur D, Vassilvitskii S (2007). k-means++: the advantages of careful seeding. In: *Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA '07)*. Philadelphia: Society for Industrial and Applied Mathematics, pp. 1027–1035.
+- Ben-David S, von Luxburg U, Pál D (2006). A sober look at clustering stability. In: *Learning Theory*, Lecture Notes in Computer Science, Springer, 5–19. <https://doi.org/10.1007/11776420_4>
 - Benjamini Y, Bogomolov M (2014). Selective inference on multiple families of hypotheses. *J R Stat Soc Series B Stat Methodol* 76:297–318. <https://doi.org/10.1111/rssb.12028>
 - Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *J R Stat Soc Series B Stat Methodol* 57:289–300. <https://doi.org/10.1111/j.2517-6161.1995.tb02031.x>
 - Billingsley P (1961). Statistical methods in Markov chains. *Ann Math Stat* 32:12–40. <https://doi.org/10.1214/aoms/1177705136>

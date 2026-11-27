@@ -20,6 +20,7 @@ else
     if isfield(S, 'clustering') && ~isempty(S.clustering), method = char(S.clustering); end
     rule = 'median_vote';
     if isfield(S, 'k_selection') && ~isempty(S.k_selection), rule = char(S.k_selection); end
+    if isfield(S, 'k_rule') && strcmpi(S.k_rule, 'null_excess'), rule = 'null_excess'; end
     if isfield(S, 'k_fixed') && ~isempty(S.k_fixed), rule = sprintf('fixed%d', S.k_fixed); end
     name = @(V) default_name(S, method, rule, hash_text(jsonencode(V)));
     run_name = name(states_settings(S));

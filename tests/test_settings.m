@@ -127,6 +127,40 @@ verifyError(tc, @() check_settings(S), 'check_settings:spectral_profile');
 verifyTrue(tc, check_settings(rmfield(S, 'spectral_profile')).spectral_profile);
 end
 
+function test_k_rule_setting(tc)
+% S.k_rule: 'tolerance' (default) or 'null_excess', which needs the
+% stability rule and the continuum test, and warns with fewer than 19 nulls
+S = tc.TestData.S;
+verifyEqual(tc, check_settings(S).k_rule, 'tolerance');
+S.k_rule = 'NULL_EXCESS';
+S.k_selection = 'stability';
+S.continuum_test.n_null = 19;
+verifyEqual(tc, verifyWarningFree(tc, @() check_settings(S)).k_rule, 'null_excess');
+S.continuum_test.n_null = 4;
+verifyWarning(tc, @() check_settings(S), 'check_settings:k_rule_nulls');
+S.continuum_test.n_null = 0;
+verifyError(tc, @() check_settings(S), 'check_settings:k_rule');
+S.continuum_test.n_null = 19;
+S.k_selection = 'median_vote';
+verifyError(tc, @() check_settings(S), 'check_settings:k_rule');
+S.k_selection = 'stability';
+S.k_rule = 'largest';
+verifyError(tc, @() check_settings(S), 'check_settings:k_rule');
+% the run folder: the rule, and then the continuum test that chooses k
+S0 = check_settings(tc.TestData.S);
+V0 = states_settings(S0);
+verifyFalse(tc, isfield(V0, 'k_rule') || isfield(V0, 'continuum_test'));
+S0.k_rule = 'TOLERANCE';
+verifyEqual(tc, states_settings(S0), V0);
+S0.k_rule = 'NULL_EXCESS';
+V1 = states_settings(S0);
+verifyEqual(tc, V1.k_rule, 'null_excess');
+verifyEqual(tc, V1.continuum_test, S0.continuum_test);
+verifySubstring(tc, bns_run_dir(S0), '_k-null_excess_');
+S0.continuum_test.n_null = 39;
+verifyNotEqual(tc, bns_run_dir(S0), bns_run_dir(setfield(S0, 'continuum_test', V1.continuum_test))); %#ok<SFLD>
+end
+
 function test_equivalent_toolbox_versions(tc)
 % a version listed under "equivalent" in toolbox_reference.json (a
 % published version shown to give the same results as the validated one)

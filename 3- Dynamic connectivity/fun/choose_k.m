@@ -1,4 +1,4 @@
-function [i, alternatives] = choose_k(stability, NCs, margin, k_fixed, stable)
+function [i, alternatives, above] = choose_k(stability, NCs, margin, k_fixed, stable, beats)
 %CHOOSE_K Number of states from the split-half stability, and the other numbers nearly as stable.
 %   [i, alternatives] = choose_k(stability, NCs, margin, k_fixed, stable)
 %   stability     median split-half ARI of each number of states (k_stability)
@@ -16,6 +16,16 @@ function [i, alternatives] = choose_k(stability, NCs, margin, k_fixed, stable)
 %                 tolerance of 0.02 takes in most numbers of states, and the
 %                 largest of them would be set by the top of NCs, not by the
 %                 data
+%   [i, alternatives, above] = choose_k(..., beats): the rule 'null_excess'
+%   (S.k_rule): beats (logical, one per NCs) tells which numbers of states
+%   are more stable than every null of the continuum test (continuum_test:
+%   its real windows' split-half stability above the largest of each kind
+%   of null's, at that k); i is the smallest of them (the fewest states
+%   whose reproducibility the nulls, which have no clusters, do not reach:
+%   the drift of the stability towards 1 at every k with many windows
+%   compared at equal size, Ben-David et al. 2006); above true. When none
+%   beats the nulls, above is false and i is the rule above (tolerance).
+%   S.k_fixed still wins.
 %   alternatives  the other numbers of states whose stability is within
 %                 MARGIN of the best, for stage 3 to flag as solutions worth
 %                 analysing too (S.k_fixed). On real recordings the
@@ -23,11 +33,16 @@ function [i, alternatives] = choose_k(stability, NCs, margin, k_fixed, stable)
 %                 between two seeds, so small differences cannot be told
 %                 apart
 if nargin < 4, k_fixed = []; end
-if nargin < 5, stable = 0.6; end
+if nargin < 5 || isempty(stable), stable = 0.6; end
+if nargin < 6, beats = []; end
+above = false;
 stability = stability(:)';
 NCs = NCs(:)';
 best = max(stability);
-if isempty(k_fixed) && best >= stable
+if isempty(k_fixed) && any(beats)
+    i = find(beats, 1);
+    above = true;
+elseif isempty(k_fixed) && best >= stable
     i = find(stability >= best - 0.02, 1, 'last');
 elseif isempty(k_fixed)
     i = find(stability == best, 1);

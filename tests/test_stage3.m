@@ -238,6 +238,11 @@ verifyGreaterThan(tc, g.real, g.null_max);
 b = T(T.measure == "bimodality", :);
 verifyGreaterThan(tc, b.real, b.null_max);
 verifyEqual(tc, b.k, [3; 3]);
+% K = [] (S.k_rule = 'null_excess'): the bimodality at every k, the other
+% rows and the bimodality at k = 3 as with K = 3 (the same nulls)
+T0 = continuum_test(S, method, cfg, W, nw, grp, []);
+verifyEqual(tc, unique(T0.k(T0.measure == "bimodality"))', 2:4);
+verifyEqual(tc, T0(T0.measure ~= "bimodality" | T0.k == 3, :), T);
 Wc = mean(W, 1) + randn(size(W, 1), 3) * (0.1 * randn(3, numel(low))) + 0.05 * randn(size(W));
 Tc = continuum_test(S, method, cfg, Wc, nw, grp, 3);
 gc = Tc(Tc.k == 3 & Tc.measure == "gain", :);
@@ -523,6 +528,27 @@ verifyEqual(tc, alt, 4:7);
 verifyEqual(tc, choose_k(un, 3:7, 0.1, [], 0.1), 5);    % a lower threshold: the rule within 0.02 again
 verifyEqual(tc, choose_k(un, 3:7, 0.1, 6), 4);          % S.k_fixed still wins
 verifyEqual(tc, choose_k([0.60 0.59 0.30], 3:5, 0.1), 2);   % at the threshold: the rule within 0.02
+end
+
+function test_choose_k_null_excess(tc)
+% S.k_rule = 'null_excess': the fewest states more stable than every null
+% of the continuum test (above true), whatever the tolerance rule would
+% take; none above them: the tolerance rule (above false); S.k_fixed wins
+st = [1 0.99 0.985 0.50 0.40];
+verifyEqual(tc, choose_k(st, 3:7, 0.1), 3);                          % tolerance: k = 5
+[i, alt, above] = choose_k(st, 3:7, 0.1, [], 0.6, [false true true false false]);
+verifyEqual(tc, i, 2);
+verifyTrue(tc, above);
+verifyEqual(tc, alt, [3 5]);
+[i, ~, above] = choose_k(st, 3:7, 0.1, [], 0.6, false(1, 5));
+verifyEqual(tc, i, 3);
+verifyFalse(tc, above);
+[i, ~, above] = choose_k(st, 3:7, 0.1, 7, 0.6, [true false false false false]);
+verifyEqual(tc, i, 5);
+verifyFalse(tc, above);
+[i, ~, above] = choose_k([0.3 0.2 0.25 0.1 0.1], 3:7, 0.1, [], 0.6, [false false true false false]);
+verifyEqual(tc, i, 3);                                               % below 0.6, yet above the nulls
+verifyTrue(tc, above);
 end
 
 function test_k_choice_rules(tc)

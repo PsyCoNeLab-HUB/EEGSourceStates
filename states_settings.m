@@ -28,13 +28,20 @@ if isfield(S, 'id_fields') && ~isempty(S.id_fields)  % the columns read from the
     V.id_fields = char(S.id_fields);                 % them): only when set, as k_fixed
 end
 seq = {'sequence_features', true; 'sequence_windows', 'shortest'; 'sequence_surrogates', 200; 'state_matrix', 'windows'; ...
-       'fit_windows', 'all'};
+       'fit_windows', 'all'; 'k_rule', 'tolerance'};
 for i = 1:size(seq, 1)                               % the settings of the sequence features and the state
                                                      % matrices: only when
     f = seq{i, 1};                                   % not the default, so that the default does not
     if isfield(S, f) && ~isequal(S.(f), seq{i, 2})   % change the folder name
         V.(f) = S.(f);
     end
+end
+if isfield(V, 'k_rule')                              % as check_settings writes it
+    V.k_rule = lower(char(V.k_rule));
+    if strcmp(V.k_rule, 'tolerance'), V = rmfield(V, 'k_rule'); end
+end
+if isfield(V, 'k_rule') && strcmp(V.k_rule, 'null_excess') && isfield(S, 'continuum_test')
+    V.continuum_test = S.continuum_test;             % it chooses the number of states then
 end
 if isfield(V, 'group_files') && isempty(V.group_files) && isfield(S, 'groups')
     V.group_files = default_group_files(S.groups);  % as check_settings fills it, so that the settings

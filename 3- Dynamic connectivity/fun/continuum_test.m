@@ -4,6 +4,10 @@ function T = continuum_test(S, method, cfg, W, sub_trials, subs_group, K)
 %   W           windows x edges, the connectivity of every window as stage 1
 %               gave it (recordings one after the other, sub_trials windows each)
 %   subs_group  group of each recording; K: the number of states analysed
+%               ([]: every k of cfg.NCs has its bimodality row, for the
+%               rule S.k_rule = 'null_excess', which reads the stability
+%               rows before k is chosen; stage 3 then keeps the row of the
+%               k chosen)
 %   cfg         the clustering settings of stage 3 (NCs, max_iterations, engine)
 %   A clustering divides any cloud of windows, reproducibly too (along its
 %   longest axes), so neither the fit nor the split-half stability that
@@ -40,7 +44,12 @@ function T = continuum_test(S, method, cfg, W, sub_trials, subs_group, K)
 %   T: one row per null kind and number of states, with the real value, the
 %   nulls' mean, SD, minimum and maximum, and p = (1 + #nulls >= real) /
 %   (1 + n_null); the bimodality row has k = K. With clusters the real gain
-%   exceeds every null; on a continuum it does not. The nulls run on
+%   exceeds every null; on a cloud like the nulls it does not. A gain above
+%   the nulls shows structure the copula does not keep, not necessarily
+%   clusters: in simulation a continuum with corners (mixtures of three
+%   patterns) and recordings stretched along their own directions exceeded
+%   every null too (docs/validation.md, simulation/k_rule_calibration.m).
+%   The nulls run on
 %   parallel workers (S.parallel), as many as half the memory free at the
 %   start allows at about 10 copies of the sample per worker (the sample,
 %   the two copulas' sorted values, a null and the clustering's copies; 10.5
@@ -121,8 +130,12 @@ for v = 1:numel(o.nulls)
         rows(end + 1, :) = [{string(o.nulls{v}), NCs(i), "gain"}, summary_row(obs.gain(i), g)]; %#ok<AGROW>
         rows(end + 1, :) = [{string(o.nulls{v}), NCs(i), "stability"}, summary_row(obs.stability(i), st)]; %#ok<AGROW>
     end
-    b = [N(in).bimodality];
-    rows(end + 1, :) = [{string(o.nulls{v}), K, "bimodality"}, summary_row(obs.bimodality, b)]; %#ok<AGROW>
+    Ks = K;
+    if isempty(K), Ks = NCs; end
+    for i = 1:numel(Ks)
+        b = arrayfun(@(n) n.bimodality(i), N(in));
+        rows(end + 1, :) = [{string(o.nulls{v}), Ks(i), "bimodality"}, summary_row(obs.bimodality(i), b)]; %#ok<AGROW>
+    end
 end
 T = cell2table(rows, 'VariableNames', {'null', 'k', 'measure', 'real', 'null_mean', 'null_sd', 'null_min', ...
     'null_max', 'p'});
@@ -151,16 +164,21 @@ st.gain = (st.R2 - st.R2_1) / (1 - st.R2_1);
 so = opts;  so.reps = o.stab_reps;
 St = k_stability(Xu, nw, grp, NCs, method, so, seed, o.splits, false, 1);
 st.stability = St.stability(:)';
-A = Rk.A_all{NCs == K};
-pairs = nchoosek(1:K, 2);
-bc = zeros(1, size(pairs, 1));
-for p = 1:size(pairs, 1)
-    a = A(:, pairs(p, 1));  b = A(:, pairs(p, 2));
-    if strcmp(method.polarity, 'ignore') && a' * b < 0, b = -b; end   % a map and its opposite are one state
-    u = (a - b) / norm(a - b);
-    bc(p) = sarle(u' * Xu);
+Ks = K;
+if isempty(K), Ks = NCs; end                              % every k (S.k_rule = 'null_excess')
+st.bimodality = zeros(1, numel(Ks));
+for i = 1:numel(Ks)
+    A = Rk.A_all{NCs == Ks(i)};
+    pairs = nchoosek(1:Ks(i), 2);
+    bc = zeros(1, size(pairs, 1));
+    for p = 1:size(pairs, 1)
+        a = A(:, pairs(p, 1));  b = A(:, pairs(p, 2));
+        if strcmp(method.polarity, 'ignore') && a' * b < 0, b = -b; end   % a map and its opposite are one state
+        u = (a - b) / norm(a - b);
+        bc(p) = sarle(u' * Xu);
+    end
+    st.bimodality(i) = mean(bc);
 end
-st.bimodality = mean(bc);
 end
 
 function b = sarle(x)

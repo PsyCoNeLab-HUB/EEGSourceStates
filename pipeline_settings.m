@@ -196,6 +196,9 @@ S.k_selection   = 'stability';  % number of states: the largest as reproducible 
                                 % reproducible, with a warning; 'median_vote' (median of the
                                 % 10 criteria's optima) or 'meta_criterion' (the IQM^2/IQR meta-criterion):
                                 % check that they do not follow the range of k tested (k_criteria_*.csv)
+S.k_rule        = 'tolerance';  % with 'stability': 'tolerance' (above) or 'null_excess': the fewest states whose
+                                % split-half stability beats every null of the continuum test (no clusters) at that
+                                % k, compared at the continuum test's sample size (S.continuum_test.n_null >= 19)
 S.stability     = struct('splits', 20, 'reps', 50);   % split-halves (stratified by group) and restarts per half
 S.k_alternatives = 0.1;         % stage 3 flags (warning, k_criteria_*.csv) the other numbers of states whose
                                 % stability is within 0.1 of the best: solutions worth analysing too (0 = no flag)

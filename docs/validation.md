@@ -320,6 +320,54 @@ their regions in the DMN, the score correlation). `over` changes the
 simulation, e.g. `struct('coupling', [0.3 0.3], 'planted_r', 0)` for a
 null dataset.
 
+### The number of states: the tolerance rule and the null-excess rule
+
+`T = k_rule_calibration()` (`simulation/`) compares the two rules of
+`S.k_rule` on simulated windows (25 regions, 300 edges; 400 windows per
+recording; 16, 40 and 120 recordings; k from 3 to 7). Each recording's
+windows are one of three or five planted state patterns, a mixture of
+three patterns with random weights (`continuum`: no clusters, a triangle
+whose corners the nulls do not reproduce) or a Gaussian cloud in the
+space of three patterns (`gaussian`: no clusters, the case the nulls
+model), each with a component stretched along one direction and noise
+(SD 0.3; 1 for `three_noisy`). The stability over all windows (10
+split-halves × 10 restarts) gives the tolerance rule; the continuum test
+with its defaults (19 nulls of each kind) the stabilities that the null
+rule compares (real, and the largest null of either kind).
+
+The number of states each rule chose (tolerance; null-excess), with the
+numbers of states whose stability exceeded every null in brackets (one
+dataset per case, seed 1; about 2.5 hours with 6 workers):
+
+| Windows | N = 16 | N = 40 | N = 120 |
+|---|---|---|---|
+| three states | 3; 3 (3) | 3; 3 (3) | 3; 3 (3) |
+| three states, noise SD 1 | 3; 3 (3) | 3; 3 (3) | 3; 3 (3) |
+| five states | 5; 5 (5-7) | 5; 5 (5-7) | 5; 5 (5-7) |
+| continuum (triangle) | 3; 3 (3, 7) | 3; 3 (3, 6) | 4; 3 (3, 4, 6) |
+| Gaussian cloud | 6; 6 (none) | 4; 4 (none) | 4; 4 (none) |
+
+Both rules found the planted three or five states at every N. On the
+continuum the tolerance rule moved from 3 to 4 states at 120 recordings
+(the stability of every k grows with N); the null-excess rule stayed at
+3, as its baseline, the nulls' stability at the same N, grows too. The
+Gaussian cloud beat the nulls at no k and N: the null-excess rule fell
+back on the tolerance rule's k with its warning (`stage3:k_null_excess`),
+and every k was below 0.6, the tolerance rule's own warning. The
+continuum beat the nulls as clusters do (at k = 3, its three corners):
+the nulls keep each edge's distribution and the dependence between
+edges, not the shape of the cloud, so a k above the nulls is no evidence
+of discrete states. The same holds for the continuum test's gain, which
+exceeded every null at every k for the planted states, for the continuum
+and for the Gaussian cloud at 40 and 120 recordings (each recording
+stretched along its own direction, which one copula for all the
+recordings does not keep): a gain above the nulls shows structure that
+the copula does not keep, clusters or not; a gain within the nulls shows
+none. With 19 nulls of each kind, windows without clusters beat them all
+at a given k with a probability of up to 1/20, and at one of the five k
+of `S.NCs` with a probability of up to about 1/4: the warning is then
+missed, and the k is the fewest that beat the nulls by chance.
+
 ## Validation
 
 - **Tests** (`runtests('tests')`, above): every corrected function

@@ -212,6 +212,32 @@ A = reshape(A, size(A, 1), []);
 verifyEqual(tc, fw, double(Mc.info.windows{Sk.co}.first_sample(:)));
 verifyEqual(tc, mw, mean(A(:, tril(true(sqrt(size(A, 2))), -1)), 2), 'AbsTol', 1e-5);
 verifyEqual(tc, Sv.mean_conn(1), mean(mw), 'AbsTol', 1e-5);
+% S.k_rule = 'null_excess': stage 3 again in its own run folder (the
+% clustering and its stability reused): the continuum test at every k before
+% the choice; k_criteria gains its stability and the nulls'; the k analysed
+% is the smallest above every null, or, when none is, the tolerance rule's
+S3 = S;  S3.run_name = 'null_excess';  S3.k_rule = 'null_excess';
+w3 = warning('off', 'check_settings:k_rule_nulls');
+log3 = evalc('compute_modkmeans_states_meta_crit(S3);');
+warning(w3);
+res3 = fullfile(bns_run_dir(check_settings(S3)), 'Results');
+K3 = readtable(fullfile(res3, 'k_criteria_eloreta_beta1_wpli.csv'));
+verifyTrue(tc, all(ismember({'continuum_stability', 'null_stability_max', 'beats_nulls'}, K3.Properties.VariableNames)));
+verifyEqual(tc, K3.stability, Kc.stability, 'AbsTol', 1e-12);              % the same stability (cached)
+C3 = readtable(fullfile(res3, 'continuum_test_eloreta_beta1_wpli.csv'), 'TextType', 'string');
+cs = C3(C3.measure == "stability", :);
+verifyEqual(tc, unique(cs.k)', S.NCs);                                      % at every k
+beats = arrayfun(@(k) all(cs.real(cs.k == k) > cs.null_max(cs.k == k)), K3.K);
+verifyEqual(tc, logical(K3.beats_nulls), beats);
+i3 = find(K3.analysed);
+if any(beats)
+    verifyEqual(tc, i3, find(beats, 1));
+    verifySubstring(tc, log3, '(null_excess;');
+else
+    verifyEqual(tc, i3, choose_k(K3.stability, K3.K, S.k_alternatives));
+    verifySubstring(tc, log3, 'none above the nulls: tolerance');
+end
+verifyEqual(tc, unique(C3.k(C3.measure == "bimodality")), K3.K(i3));      % the bimodality of the k analysed
 Rl = readtable(fullfile(tg, 'reliability.csv'), 'TextType', 'string');   % split-half reliability
 verifyEqual(tc, height(Rl), 3 * size(R.results.maps, 3) + 3);
 for ls = S.label_sets                                                 % duration checks
