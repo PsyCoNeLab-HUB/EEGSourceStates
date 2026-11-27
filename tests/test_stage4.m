@@ -276,7 +276,7 @@ S.comparisons(2) = struct('name', 'patient older - patient younger', 'A', {{'gro
     'B', {{'group', '==', 'patient'; 'age', '<=', 25}});
 out = fullfile(tc.TestData.tmp, 'out_fig');
 permu_ttest_permu_corr_BNS(S, F, 'fig', out);
-box = fullfile(out, 'figures', sprintf('fig_%s_Coverage_s1.png', matlab.lang.makeValidName('patient - control')));   % as family_figure_name
+box = fullfile(out, 'figures', 'fig_patient_Control_Coverage_s1.png');   % as makeValidName writes "patient - control" (case matters on Linux)
 sc = fullfile(out, 'figures', 'fig_Psychopathology_Coverage_PSYRATS_AudHall_Scale_s2.png');   % the correlation set in the name
 verifyTrue(tc, isfile(box));
 verifyTrue(tc, isfile(sc));
