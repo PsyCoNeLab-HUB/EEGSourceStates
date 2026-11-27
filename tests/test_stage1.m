@@ -763,7 +763,9 @@ function test_outputs_of_equivalent_earlier_code_are_accepted(tc)
 % settings_key accepts the key of other stage 1 code when equivalent_code.txt
 % lists it for the current code, and only then (a copy of the stage 1 code);
 % each code's keys come with the key that held the other inverse methods'
-% parameters (earlier code) and the key the same settings had before 1.4.0
+% parameters (earlier code) and the key the same settings had before 1.4.0,
+% and, when FieldTrip's and Brainstorm's folders are the validated ones,
+% each again with the fingerprints of their files alone (before 1.5.0)
 S = tc.TestData.S;
 root = fullfile(tc.TestData.tmp, 'root');
 d = dir(fullfile(S.root, '1- EEG source connectivity', '**', '*.m'));
@@ -774,8 +776,10 @@ for i = 1:numel(d)
 end
 for f = {'band_edges.m', 'file_tag.m', 'subject_ids.m'}, copyfile(fullfile(S.root, f{1}), root); end
 S.root = root;
+[~, ~, ~, files_only] = code_fingerprint(S, 'stage1');
+m = 1 + ~isempty(files_only);                                       % toolbox fingerprints accepted: whole folders, files alone
 [old_key, ~, old_accepted] = settings_key(S, '', S.inv{1}, S.bands(1).name);
-verifyEqual(tc, numel(old_accepted), 3);                            % this code: its key, with the other methods' parameters, before 1.4.0
+verifyEqual(tc, numel(old_accepted), 3 * m);                        % this code: its key, with the other methods' parameters, before 1.4.0
 verifyEqual(tc, old_accepted{1}, old_key);
 [~, old_code] = code_fingerprint(S, 'stage1');
 fid = fopen(fullfile(root, '1- EEG source connectivity', 'run_pipeline.m'), 'a');
@@ -783,7 +787,7 @@ fprintf(fid, '\n%% a change of the stage 1 code\n');
 fclose(fid);
 [key, ~, accepted] = settings_key(S, '', S.inv{1}, S.bands(1).name);
 verifyNotEqual(tc, key, old_key);
-verifyEqual(tc, numel(accepted), 3);
+verifyEqual(tc, numel(accepted), 3 * m);
 verifyEqual(tc, accepted{1}, key);
 verifyEmpty(tc, intersect(accepted, old_accepted));                 % not listed: stale
 [~, code] = code_fingerprint(S, 'stage1');
@@ -793,7 +797,7 @@ writelines(["% comment " + code + " " + old_code, code + " " + old_code + " a no
 [key2, ~, accepted] = settings_key(S, '', S.inv{1}, S.bands(1).name);
 verifyEqual(tc, key2, key);                                         % the key of new outputs is unchanged
 verifyEqual(tc, accepted(1:2), {key, old_key});                     % each code's key, then the earlier keys of each
-verifyEqual(tc, numel(accepted), 6);
+verifyEqual(tc, numel(accepted), 6 * m);
 verifyTrue(tc, all(ismember(old_accepted, accepted)));
 S.bands(2).name = 'theta';  S.bands(2).fmin = 4;  S.bands(2).fmax = 8;   % a second band
 [~, ~, other] = settings_key(S, '', S.inv{1}, 'theta');
