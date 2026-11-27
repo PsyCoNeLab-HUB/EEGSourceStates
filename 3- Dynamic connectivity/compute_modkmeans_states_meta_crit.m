@@ -54,6 +54,9 @@ inv = S.inv;
 conn = S.conn;
 bands = {S.bands.name};
 co = S.co;                                          % S.state_conn in cmats{}
+if ispc                                             % Windows: MATLAB writes no MAT-file (-v7.3) whose
+    check_path_length(S, path_to_save, path_to_save_smoothing, inv, bands, conn{co});   % path is too long
+end
 guard_states(S);                                    % a named run folder with states of other settings: kept
 diary(fullfile(bns_run_dir(S), 'stage3_log.txt'));
 stop_diary = onCleanup(@() diary('off'));           % also after an error
@@ -762,13 +765,34 @@ for c = candidates
 end
 end
 
+function check_path_length(S, path_to_save, path_to_save_smoothing, inv, bands, measure)
+% stop before any clustering when the longest file stage 3 writes would
+% have a path of more than 259 characters, which Windows does not allow
+% (MATLAB then reports the MAT-file as corrupt)
+inv = inv(:);  bands = bands(:);  gf = S.group_files(:);
+[b, v] = ndgrid(1:numel(bands), 1:numel(inv));
+tags = strcat(inv(v(:)), '_', bands(b(:)), '_', measure);
+[t, g] = ndgrid(1:numel(tags), 1:numel(gf));
+files = [fullfile(path_to_save_smoothing, strcat('sequence_features_', gf(g(:)), '_', tags(t(:)), '.mat')); ...
+    fullfile(path_to_save, strcat('signal_energy_entropy_', tags, '.mat'))];
+[n, i] = max(cellfun(@numel, files));
+if n > 259
+    [~, run] = fileparts(fileparts(path_to_save));
+    error('stage3:path', ['On Windows a path holds at most 259 characters; stage 3 would write %s (%d ' ...
+        'characters). Shorten the run''s folder with S.run_name (now %s), or move the results (S.results, ' ...
+        'with what stage 1 wrote there) to a folder with a shorter path'], files{i}, n, run);
+end
+end
+
 function save_vars(file, names, values)
 % save VALUES under the fixed variable NAMES, to a temporary file of the
 % same folder renamed when complete: an interrupted save (Ctrl-C, a crash,
-% a full disk) leaves no truncated file under the name read later
+% a full disk) leaves no truncated file under the name read later. The
+% temporary file has the same name ending .tmp: no longer than the file
+% itself, for Windows' limit on the length of a path
 for i = 1:numel(names), V.(names{i}) = values{i}; end
 [folder, name] = fileparts(file);
-tmp = fullfile(folder, ['.' name '.partial.mat']);
+tmp = fullfile(folder, [name '.tmp']);
 c = onCleanup(@() delete_partial(tmp));
 save(tmp, '-struct', 'V', '-v7.3');
 movefile(tmp, file, 'f');

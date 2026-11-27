@@ -21,6 +21,12 @@ root = fileparts(fileparts(mfilename('fullpath')));
 addpath(root);
 tc.TestData.root = root;
 tc.TestData.tmp = tempname;
+if ispc                                       % Windows: a path holds at most 259 characters and the
+    root = getenv('RUNNER_TEMP');             % run's outputs lie up to ~200 below this folder: a short
+    if isempty(root), root = tempdir; end     % one (on GitHub's runners, their own temporary folder)
+    [~, name] = fileparts(tc.TestData.tmp);
+    tc.TestData.tmp = fullfile(root, name(1:min(end, 10)));
+end
 mkdir(tc.TestData.tmp);
 end
 

@@ -554,7 +554,9 @@ function test_network_colours_and_legend(tc)
 % network, names the Yeo list does not know, more networks than the
 % palette, any order or repeats); the legend under a figure: each
 % network's full name, the edge key, the region key, the note, and the
-% figure's content moved up, not covered
+% figure's content moved up, not covered, also where the screen keeps the
+% figure from growing by the legend's height (Windows keeps a figure within
+% the screen: on GitHub's runners, 1024 x 768, this one)
 nodes = tc.TestData.nodes;
 for c = ["rsn_yeo7", "rsn_lab"]
     u = unique(string(nodes.(c)));
@@ -581,9 +583,15 @@ txt = string(get(findobj(lg, 'Type', 'text'), 'String'));
 verifyTrue(tc, all(ismember(["DMN  Default mode", "VIS  Visual", "stronger", "weaker", "a note", ...
     "BSTS  bankssts", "periCAL  pericalcarine", "l. / r.  left / right hemisphere"], txt)));
 H = lg.Position(4);
-verifyEqual(tc, fig.Position(4), 700 + H, 'AbsTol', 1e-9);
+h = fig.Position(4);                                  % 700 + H, or less where the screen caps it
+if ispc
+    verifyLessThanOrEqual(tc, h, 700 + H + 1e-9);
+    if h < 700 + H - 1e-9, log(tc, sprintf('figure capped by the screen: %g pixels high, not %g', h, 700 + H)); end
+else
+    verifyEqual(tc, h, 700 + H, 'AbsTol', 1e-9);
+end
 verifyEqual(tc, tl.Units, 'normalized');
-verifyEqual(tc, tl.OuterPosition([2 4]) * fig.Position(4), [H 700], 'AbsTol', 1e-6);
+verifyEqual(tc, tl.OuterPosition([2 4]) * h, [H h - H], 'AbsTol', 1e-6);   % above the legend, not under it
 end
 
 function test_figure_colours_match_the_legend(tc)
@@ -660,7 +668,8 @@ str = arrayfun(@(x) strjoin(string(x.String), ' '), t);
 verifyTrue(tc, ismember("Other (no network)", str));
 k = find(str == string(note));
 verifyNumElements(tc, k, 1);
-verifyGreaterThan(tc, numel(cellstr(t(k).String)), 1);   % broken into lines
+verifyGreaterThan(tc, numel(cellstr(t(k).String)), 1, sprintf(['not broken into lines (its Extent %s, ' ...
+    'ScreenPixelsPerInch %g)'], mat2str(t(k).Extent), get(groot, 'ScreenPixelsPerInch')));
 verifyLessThanOrEqual(tc, t(k).Extent(1) + t(k).Extent(3), 660);
 fig2 = figure('Visible', 'off', 'Position', [50 50 400 300]);
 c2 = onCleanup(@() close(fig2));
