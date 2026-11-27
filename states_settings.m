@@ -27,7 +27,8 @@ end
 if isfield(S, 'id_fields') && ~isempty(S.id_fields)  % the columns read from the file names (a group among
     V.id_fields = char(S.id_fields);                 % them): only when set, as k_fixed
 end
-seq = {'sequence_features', true; 'sequence_windows', 'shortest'; 'sequence_surrogates', 200; 'state_matrix', 'windows'};
+seq = {'sequence_features', true; 'sequence_windows', 'shortest'; 'sequence_surrogates', 200; 'state_matrix', 'windows'; ...
+       'fit_windows', 'all'};
 for i = 1:size(seq, 1)                               % the settings of the sequence features and the state
                                                      % matrices: only when
     f = seq{i, 1};                                   % not the default, so that the default does not

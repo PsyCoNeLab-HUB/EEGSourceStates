@@ -514,6 +514,7 @@ defaults, are in `docs/settings.md`.
 | `S.window_cycles`, `S.window_overlap`; `S.aec_window`, `S.aec_step`; `S.measure_windows` | 6 cycles, 0.5; 6 s, 0.5 s; none | windows of the phase measures (`S.window_length` in s instead; 2 s is the recommended sensitivity analysis) and of AEC; `S.measure_windows`: other windows for one measure, e.g. `struct('wpli', struct('window_length', 2))` (`docs/static_mode.md`) |
 | `S.aec_orth_regression` | `'recording'` | the leakage regression of aec_orth's windows: over the recording, or `'window'` (each window's own, as ROInets' orthogonalisation of the window; leaves less leakage in the windows when the seed signal holds noise) |
 | `S.NCs`, `S.k_selection`, `S.k_fixed` | 3:7, `'stability'`, none | numbers of states tested, how one is chosen, or a fixed one (named as the rule in the stage-3 log) |
+| `S.fit_windows` | `'all'` | the windows the states are fitted on: every window, or `'equal'` (or a number): the same number of each recording, drawn at random (seeded), every recording weighing the same in the maps; all windows labelled with the maps after (`docs/settings.md`) |
 | `S.clustering`, `S.clustering_engine` | `'modkmeans'`, `'fast'` | how windows become states: modified k-means (polarity ignored) or `'kmeans_correlation'` (k-means with correlation distance, sign kept, k-means++ starts; stage 3 stops on a window with the same value on every edge); `'fast'` gives the toolboxes' labels from the same starts, `'toolbox'` runs them (`docs/settings.md`) |
 | `S.null_test`, `S.continuum_test` | 19 surrogates, 19 nulls | the tests of the states (0 = no test) |
 | `S.sequence_features`, `S.sequence_windows`, `S.sequence_surrogates` | on, `'shortest'`, 200 | Markov and information features of each recording's state sequence, raw and smoothed labels, tested as the families `sequence_raw` and `sequence_smoothed`; every recording cut to the shortest one's number of windows; first-order Markov surrogates of each recording for the syntax test, the null G and the bias correction of the entropy, returns and dwell ratio; `NonStationarity` is computed, not tested (`docs/settings.md`) |
@@ -625,7 +626,10 @@ sites: maps, backfit and coverage, no window-by-window comparison).
   shapes the maps more and its windows can fit them better (a warning,
   `states:windows_per_group`, when the groups' shares of the windows and
   of the recordings differ by more than 10 points; equal durations,
-  `S.core_duration`, avoid it). Coverage sums to 1 over
+  `S.core_duration`, avoid it, or `S.fit_windows = 'equal'`: the states
+  are then fitted on as many windows of each recording as the shortest
+  has, drawn at random, and every window is labelled with them after).
+  Coverage sums to 1 over
   the states, so its group effects are not independent across states.
   A state a recording never visits has no duration (NaN): the recording
   is left out of that state's duration tests (`N_A`, `N_B` in each row),

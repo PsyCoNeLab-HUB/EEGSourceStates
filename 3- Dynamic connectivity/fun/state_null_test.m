@@ -1,4 +1,4 @@
-function [T, D] = state_null_test(S, method, opts, K, X, subs, inv, band)
+function [T, D] = state_null_test(S, method, opts, K, X, subs, inv, band, fit)
 %STATE_NULL_TEST Are the states more than stationary connectivity would give?
 %   [T, D] = state_null_test(S, method, opts, K, X, subs, inv, band) builds
 %   S.null_test.n_surrogates surrogate datasets and runs, on each, the
@@ -19,6 +19,9 @@ function [T, D] = state_null_test(S, method, opts, K, X, subs, inv, band)
 %     S.null_test.reps restarts.
 %   The real windows X (edges x windows, unit norm) are clustered again with
 %   the same number of restarts, so both get the same search effort.
+%   fit (optional; S.fit_windows): the windows of each recording that X
+%   holds (cell, numbered within each recording; fit_window_selection):
+%   each surrogate recording keeps the same windows. Default: all.
 %   The test has one criterion, declared in advance:
 %     mean_fit  mean similarity of the windows to their state's map
 %               (|cosine| for modkmeans: the global map dissimilarity's
@@ -52,6 +55,7 @@ function [T, D] = state_null_test(S, method, opts, K, X, subs, inv, band)
 %   time series are checked against the windows' outputs (check_scouts),
 %   and a recording whose surrogate has another number of windows than
 %   its stage 1 outputs stops the test (state_null_test:windows).
+if nargin < 9, fit = {}; end
 nt = S.null_test;
 tag_ma = [file_tag(S.montages{1}) '_' file_tag(S.atlases{1})];
 So = S;
@@ -103,6 +107,9 @@ for m = 1:nt.n_surrogates
         error('state_null_test:windows', ['%s: %d windows from its region time series, %d in its stage 1 ' ...
             'outputs: the region time series are not those of the windows; run stage 1 again with ' ...
             'S.save_scouts = true'], subs{bad}, nw(bad), TS{bad}.n_windows);
+    end
+    if ~isempty(fit)                             % the windows fitted, as the real ones
+        Xs = cellfun(@(x, k) x(:, k), Xs, reshape(fit, size(Xs)), 'UniformOutput', false);
     end
     Xs = double([Xs{:}]);
     n_surr = size(Xs, 2);

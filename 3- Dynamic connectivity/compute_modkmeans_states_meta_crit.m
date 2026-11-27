@@ -7,7 +7,10 @@ function compute_modkmeans_states_meta_crit(S)
 %   1. subjects and settings
 %   2. load and concatenate the windowed connectivity of all subjects
 %   3. modified k-means (Poulsen's modkmeans; or another method,
-%      S.clustering) for 3-7 states, choice of the number of states
+%      S.clustering) for 3-7 states, on every window or on the same number
+%      of windows of each recording (S.fit_windows, fit_window_selection:
+%      then every window is labelled with the maps after), choice of the
+%      number of states
 %      (S.k_selection: by default the most reproducible across split halves,
 %      k_stability, with a warning when none is stable; or the validity
 %      criteria's median vote or meta-criterion,
@@ -108,15 +111,25 @@ for b = 1:numel(bands)
         if max(deltat) - min(deltat) > 0.01 * min(deltat)   % anchored bands too: their windows use the
             warning('Window steps differ between recordings (%.4f-%.4f s): sampling rates differ', min(deltat), max(deltat));
         end                                                 % same reference band (band_ref) for everyone
-        % every window weighs the same in the clustering: a group with more
-        % windows per recording shapes the maps more
-        share_w = arrayfun(@(g) sum(sub_trials(subs_group == g)), 1:nb_groups) / sum(sub_trials);
+        % the windows the states are fitted on: every window (S.fit_windows =
+        % 'all') or the same number of each recording, drawn at random
+        % (seeded) and labelled with the maps after the clustering
+        fit = fit_window_selection(sub_trials, S.fit_windows, S.seed);
+        if ~fit.all
+            fprintf(['States fitted on %d windows of each recording (S.fit_windows = %s): %d of the %d ' ...
+                'windows; every window labelled with the maps after\n'], fit.per_recording(1), ...
+                mat2str(S.fit_windows), fit.n, numel(fit.selected));
+        end
+        % every window fitted weighs the same in the clustering: a group with
+        % more windows per recording shapes the maps more
+        share_w = arrayfun(@(g) sum(fit.per_recording(subs_group == g)), 1:nb_groups) / fit.n;
         share_r = arrayfun(@(g) nnz(subs_group == g), 1:nb_groups) / numel(subs_group);
         if nb_groups > 1 && max(abs(share_w - share_r)) > 0.1
             warning('states:windows_per_group', ['The groups'' shares of the windows clustered (%s) differ from ' ...
                 'their shares of the recordings (%s) by more than 10 points: every window weighs the same in ' ...
                 'the clustering, so the group with more windows per recording shapes the state maps more, and ' ...
-                'its windows can fit them better (GEV, coverage). Equal durations (S.core_duration) avoid it'], ...
+                'its windows can fit them better (GEV, coverage). Equal durations (S.core_duration) or ' ...
+                'S.fit_windows = ''equal'' avoid it'], ...
                 strjoin(compose('%s %.0f%%', string(S.groups(:)), 100 * share_w(:)), ', '), ...
                 strjoin(compose('%s %.0f%%', string(S.groups(:)), 100 * share_r(:)), ', '));
         end
@@ -139,6 +152,10 @@ for b = 1:numel(bands)
         % and on constant windows for a correlation clustering)
         X = window_matrix(cmat_all, sub_trials, subs, method.similarity);
         memory_check(S, size(X, 2), size(X, 1), subs, inv{iv});
+        Xf = X;                                         % the windows fitted (no copy when all)
+        fit_trials = reshape(fit.per_recording, size(sub_trials));
+        Wfit = cmat_all;                                % their connectivity (continuum test)
+        if ~fit.all, Xf = X(:, fit.selected);  Wfit = cmat_all(fit.selected, :); end
 
         %% 3. Clustering (S.clustering; modkmeans, Poulsen, by default), seeded per number of states
         cfg = [];
@@ -150,8 +167,10 @@ for b = 1:numel(bands)
         % recordings (IDs, order, number of windows, stage 1 keys), the method,
         % its code or its settings change
         cache = fullfile(path_to_save, [method.name '_' tag '.mat']);
-        keys = clustering_cache_keys(S, struct('ids', {cellstr(subs_id)}, 'windows', sub_trials, ...
-            'stage1', {stage1_keys}, 'cfg', cfg, 'seed', S.seed, 'method', method.name));
+        kk = struct('ids', {cellstr(subs_id)}, 'windows', sub_trials, 'stage1', {stage1_keys}, 'cfg', cfg, ...
+            'seed', S.seed, 'method', method.name);
+        if ~fit.all, kk.fit_windows = hash_text(mat2str(find(fit.selected)')); end   % only then: the
+        keys = clustering_cache_keys(S, kk);            % keys of every window stay those of 1.4.0
         % a clustering cached by another run of this results folder is reused
         % when its key matches (runs that differ only in the surrogates, the
         % smoothing or S.k_fixed share it), and so is one cached by earlier
@@ -162,16 +181,16 @@ for b = 1:numel(bands)
         if ~isempty(Res), fprintf('%s: cached result reused\n', method.name); end
         if isempty(Res)
             t0 = tic;
-            fprintf('%s: clustering %d windows, %s\n', method.name, size(X, 2), where_run(S, method));
-            Res = run_clustering_by_k(X, cfg.NCs, method, cfg, S.seed, S.parallel, S.max_workers);
-            fprintf('%s: %d windows, k = %s, %d restarts each (%.0f s)\n', method.name, size(X, 2), ...
+            fprintf('%s: clustering %d windows, %s\n', method.name, size(Xf, 2), where_run(S, method));
+            Res = run_clustering_by_k(Xf, cfg.NCs, method, cfg, S.seed, S.parallel, S.max_workers);
+            fprintf('%s: %d windows, k = %s, %d restarts each (%.0f s)\n', method.name, size(Xf, 2), ...
                 mat2str(cfg.NCs), cfg.reps, toc(t0));
             save_vars(cache, {'Res', 'key'}, {Res, key});
         end
         % the criteria compare windows and maps as the method does
-        Xcrit = X;
+        Xcrit = Xf;                                     % the windows fitted, with the clustering's labels
         if strcmp(method.similarity, 'correlation')
-            Xcrit = X - mean(X, 1);
+            Xcrit = Xf - mean(Xf, 1);
             Xcrit = Xcrit ./ vecnorm(Xcrit, 2, 1);
         end
         t0 = tic;
@@ -195,7 +214,7 @@ for b = 1:numel(bands)
                 o = cfg;  o.reps = S.stability.reps;
                 fprintf('Stability of the states: %d split-halves x %d numbers of states, %s\n', ...
                     S.stability.splits, numel(cfg.NCs), where_run(S, method));
-                St = k_stability(X, sub_trials, subs_group, cfg.NCs, method, o, S.seed, S.stability.splits, ...
+                St = k_stability(Xf, fit_trials, subs_group, cfg.NCs, method, o, S.seed, S.stability.splits, ...
                     S.parallel, S.max_workers, true);
                 fprintf('Stability of the states: %d split-halves x %d numbers of states, %d restarts (%.0f s)\n', ...
                     S.stability.splits, numel(cfg.NCs), S.stability.reps, toc(t1));
@@ -256,6 +275,10 @@ for b = 1:numel(bands)
         disp(evalCrit.table(:, {'K', 'K_with_members', 'IQM', 'IQR', 'MetaCrit'}));
 
         L_opt = Res.L_all{indNbClu, 1};
+        Z_opt = Res.Z_all{indNbClu, 1};
+        if ~fit.all                                     % every window labelled with the maps (as the
+            [L_opt, Z_opt] = label_windows(maps, X, method);   % backfitting), the fitted ones too
+        end
         % states numbered by coverage, the largest first, so that state 1 is
         % the same state whatever the clustering's starts; empty states last
         cover = accumarray(L_opt(:), 1, [size(maps, 2), 1]);
@@ -263,7 +286,7 @@ for b = 1:numel(bands)
         [~, new_number] = sort(state_order);
         maps = maps(:, state_order);
         L_opt = reshape(new_number(L_opt), size(L_opt));
-        Z_opt = Res.Z_all{indNbClu, 1}(state_order, :);
+        Z_opt = Z_opt(state_order, :);
         anticorrelated = NaN;
         anticorrelated_state = nan(1, size(maps, 2));
         if strcmp(method.polarity, 'ignore')
@@ -303,7 +326,11 @@ for b = 1:numel(bands)
                 t0 = tic;
                 rng_before = rng;                    % it seeds each clustering: the generator restored after,
                 restore = onCleanup(@() rng(rng_before));   % also when it stops with an error
-                null_test = state_null_test(S, method, cfg, K, X, subs, inv{iv}, bands{b});
+                if fit.all
+                    null_test = state_null_test(S, method, cfg, K, X, subs, inv{iv}, bands{b});
+                else                                 % the same windows of every surrogate recording
+                    null_test = state_null_test(S, method, cfg, K, Xf, subs, inv{iv}, bands{b}, fit.index);
+                end
                 clear restore
                 fprintf('Surrogate test: %.0f s\n', toc(t0));
                 save_vars(null_cache, {'null_test', 'null_key'}, {null_test, null_key});
@@ -321,7 +348,7 @@ for b = 1:numel(bands)
             continuum = load_cached(cont_cache, 'continuum', 'cont_key', cont_key);
             if ~isempty(continuum), fprintf('Continuum test: cached result reused\n'); end
             if isempty(continuum)
-                continuum = continuum_test(S, method, cfg, cmat_all, sub_trials, subs_group, K);
+                continuum = continuum_test(S, method, cfg, Wfit, fit_trials, subs_group, K);   % the windows fitted
                 save_vars(cont_cache, {'continuum', 'cont_key'}, {continuum, cont_key});
             end
             writetable(continuum, fullfile(path_to_save, ['continuum_test_' tag '.csv']));
@@ -381,6 +408,10 @@ for b = 1:numel(bands)
         results.null_test = null_test;
         results.continuum_test = continuum;
         results.seed = S.seed;
+        if ~fit.all                                   % the windows of the clustering (results.Res: its
+            results.fit_windows = struct('setting', S.fit_windows, 'per_recording', fit.per_recording, ...
+                'windows', find(fit.selected));       % labels are those of these windows only)
+        end
         % fingerprint of this run, stored with every output of the tag;
         % stage 4 checks that all the files it reads carry the same;
         % the field name 'stage2' is fixed, so that run IDs stay the same
@@ -734,4 +765,17 @@ if S.parallel && method.parallel
 else
     s = 'in this MATLAB (its matrix products on every core; no parallel workers for this method and engine)';
 end
+end
+
+function [L, Z] = label_windows(maps, X, method)
+% every window's state (the largest similarity to the maps, as the
+% backfitting and the clustering's own labels) and its fit to every map
+% with its sign (the activations: A' X for modkmeans, the correlations for
+% kmeans_correlation), K x windows
+m = method;
+m.polarity = 'signed';
+Z = state_similarity(maps, X, m);
+Sim = Z;
+if strcmp(method.polarity, 'ignore'), Sim = abs(Z); end
+[~, L] = max(Sim, [], 1);
 end

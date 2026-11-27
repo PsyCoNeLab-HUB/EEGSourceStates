@@ -201,6 +201,9 @@ S.k_alternatives = 0.1;         % stage 3 flags (warning, k_criteria_*.csv) the 
                                 % stability is within 0.1 of the best: solutions worth analysing too (0 = no flag)
 S.k_fixed       = [];           % [] = the number chosen by S.k_selection; a number in S.NCs = analyse that one
                                 % (e.g. a flagged alternative): own run folder, cached clustering and stability reused
+S.fit_windows   = 'all';        % windows the states are fitted on: 'all', or 'equal' (as many of each recording as
+                                % the shortest has, drawn at random, seeded: every recording weighs the same
+                                % in the maps; all windows labelled after) or a number per recording
 S.reps          = 200;          % modkmeans restarts
 S.max_iterations = 1000;
 S.clustering    = 'modkmeans';  % how windows are grouped into states: 'modkmeans' (polarity ignored),

@@ -8,7 +8,7 @@ function tests = test_state_guards
 %   - a whole-recording file of another run of stage 1 than the windows of
 %     the same recording stops load_static;
 %   - groups whose shares of the windows clustered differ from their shares
-%     of the recordings give a warning;
+%     of the recordings give a warning, and S.fit_windows = 'equal' avoids it;
 %   - a clustering cache that cannot be read is not used: it is computed
 %     again and replaced;
 %   - with dwPLI the language-network families are not tested (their
@@ -234,6 +234,59 @@ for m = {'dwpli', 'wpli'}
         verifyTrue(tc, any(T.family == "static_language_full"), strjoin(T.family, ', '));
     end
 end
+end
+
+
+function test_states_fitted_on_equal_windows(tc)
+% S.fit_windows = 'equal': the clustering takes as many windows of the
+% control's 60 s as the patient's 30 s have (drawn at random, in time
+% order), so the groups' shares of the windows fitted equal their shares
+% of the recordings (no warning); every window is then labelled with the
+% maps (results.labels: all windows, the largest similarity to the maps),
+% the clustering's own labels (results.Res) being those of the windows
+% fitted, which keep their state; the backfitting covers every window
+S = tc.TestData.S;
+S.run_name = 'fit_equal';
+S.fit_windows = 'equal';
+s = warning('query', 'states:windows_per_group');
+warning('error', 'states:windows_per_group');
+c = onCleanup(@() warning(s.state, 'states:windows_per_group'));
+quiet(@() compute_modkmeans_states_meta_crit(S));
+tag = 'eloreta_alpha_wpli';
+R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'results');
+r = R.results;
+nt = r.sub_trials(:);
+verifyGreaterThan(tc, max(nt), 1.5 * min(nt));      % the control has about twice the windows
+verifyEqual(tc, r.fit_windows.per_recording(:), [min(nt); min(nt)]);
+verifyEqual(tc, numel(r.fit_windows.windows), 2 * min(nt));
+verifyNumElements(tc, r.labels, sum(nt));
+k = find(r.evalCrit.optClu == S.NCs);
+verifyNumElements(tc, r.Res.L_all{k}, 2 * min(nt));
+fitted = r.labels(r.fit_windows.windows);
+[~, new_number] = sort(r.state_order);
+own = new_number(r.Res.L_all{k});
+verifyGreaterThanOrEqual(tc, mean(fitted(:) == own(:)), 0.95);
+verifyEqual(tc, accumarray(r.labels(:), 1, [size(r.maps, 3), 1])', sort(accumarray(r.labels(:), 1, ...
+    [size(r.maps, 3), 1]), 'descend')');            % states numbered by the coverage of all windows
+files = dir(fullfile(bns_run_dir(S), 'Results', ['backfitting_*_' tag '.mat']));
+n = 0;
+for i = 1:numel(files)
+    B = load(fullfile(files(i).folder, files(i).name));
+    f = fieldnames(B);
+    n = n + sum(cellfun(@numel, B.(f{startsWith(f, 'ind_tw_')})));
+end
+verifyEqual(tc, n, sum(nt));                        % every window of both recordings
+% the same draw again; 'all' and recordings of equal length: every window
+F1 = fit_window_selection(nt, 'equal', S.seed);
+verifyEqual(tc, find(F1.selected), r.fit_windows.windows(:));
+verifyTrue(tc, all(cellfun(@issorted, F1.index)));
+verifyTrue(tc, fit_window_selection(nt, 'all', S.seed).all);
+verifyTrue(tc, fit_window_selection([40; 40], 'equal', S.seed).all);
+F2 = fit_window_selection([40; 50; 60], 30, 1);
+verifyEqual(tc, F2.per_recording, [30; 30; 30]);
+verifyEqual(tc, fit_window_selection([40; 50; 60], 100, 1).per_recording, [40; 40; 40]);   % capped
+verifyNotEqual(tc, find(fit_window_selection([40; 50; 60], 30, 2).selected), find(F2.selected));
+verifyError(tc, @() fit_window_selection(nt, 'half', 1), 'fit_window_selection:setting');
 end
 
 function log = statistics_log(S) %#ok<INUSD> (used by evalc)
