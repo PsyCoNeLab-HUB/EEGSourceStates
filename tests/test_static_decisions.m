@@ -1015,9 +1015,10 @@ function test_one_row_per_subject_and_columns_per_time(tc)
 % then ignoring case, then also leading zeros and separators at the end, one
 % to one); S.wide_by: "MADRS T0"/"MADRS_T1" give MADRS, each recording's own
 % value ("dose t0" ignoring case); the table equals the same table written
-% one row per recording; check_subject_table prints it and writes the table
-% used; the subject without a recording and the recording without a row are
-% named
+% one row per recording; check_subject_table prints it and returns the table
+% used, which subject_table_used writes (with its fingerprint) and which is
+% not written with both options off; the subject without a recording and the
+% recording without a row are named
 S = subject_rows_settings(tc, 'subject_rows');
 W = table(["sub-001"; "SUB-002"; "sub-3_"; "sub-009"], ["patient"; "control"; "patient"; "control"], ...
     [34; 29; 41; 50], [28; NaN; 22; 10], [15; NaN; 20; 9], [10; 0; 5; 1], [5; 0; 5; 1], 'VariableNames', ...
@@ -1056,10 +1057,28 @@ verifySubstring(tc, txt, 'dose t0 matched ignoring case');
 verifyEqual(tc, r.no_row, "sub-004_T0");
 verifyEqual(tc, r.no_recording, "sub-009");
 verifyEqual(tc, r.sizes.n', ["2 pairs", "2 + 1"]);                % sub-002 has no MADRS (the paired covariate)
-U = readtable(r.table_used, 'VariableNamingRule', 'preserve', 'TextType', 'string', 'Delimiter', ',');
-verifyEqual(tc, U.ID, ids);
-verifyEqual(tc, U.MADRS, R.MADRS);
-verifyEqual(tc, U.Properties.VariableNames, R.Properties.VariableNames);
+verifyEqual(tc, r.table_used.ID, ids);                       % the table used, returned, not written
+verifyEqual(tc, r.table_used.MADRS, R.MADRS);
+verifyEqual(tc, r.table_used.Properties.VariableNames, R.Properties.VariableNames);
+verifyFalse(tc, isfile(fullfile(S.results, 'subject_table_used.csv')));
+% subject_table_used: the copy that the statistics and the PSD analysis write
+% to their folders, and its fingerprint (the table's text and both settings)
+d = fullfile(fileparts(S.subs_info), 'copy');
+[txt, fp, U] = evalc('subject_table_used(S, d)');
+verifyMatches(tc, fp, '^[0-9a-f]{16}$');
+verifyEqual(tc, fp, r.table_fingerprint);
+verifySubstring(tc, txt, fp);
+f = fullfile(d, 'subject_table_used.csv');
+verifyEqual(tc, fp, hash_text(sprintf('%s\ntable_id_field=subject\nwide_by=time', fileread(f))));
+C = readtable(f, 'VariableNamingRule', 'preserve', 'TextType', 'string', 'Delimiter', ',');
+verifyEqual(tc, C.Properties.VariableNames, U.Properties.VariableNames);
+verifyEqual(tc, C.ID, ids);
+verifyEqual(tc, C.MADRS, R.MADRS);
+verifyEqual(tc, C.dose, R.dose);
+[fp0, U0] = subject_table_used(S1, fullfile(d, 'off'));       % both options off: nothing written
+verifyEqual(tc, fp0, '');
+verifyEmpty(tc, U0);
+verifyFalse(tc, isfolder(fullfile(d, 'off')));
 % with one row per recording and S.wide_by alone, and a third loose pass
 % (separators at the end) in the default matching
 S2 = S;  S2.table_id_field = '';

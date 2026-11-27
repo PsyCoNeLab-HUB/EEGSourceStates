@@ -45,9 +45,12 @@ sub-002_T0_eeg.set   sub-002_T1_eeg.set   (a control)
   value and time (`MADRS T0` and `MADRS_T0`).
 - **Missing values**: a recording without a row is left out of the analyses that use the table (listed); a recording
   whose time has no column (`MADRS T2` absent) has `MADRS` missing.
-- **The table used**: with `S.table_id_field` or `S.wide_by`, the table actually used (one row per recording) is
-  written to `<S.results>/subject_table_used.csv` when a run starts, and `check_subject_table` prints what it matched
-  and which columns it took per time point. Check it before reading any result.
+- **The table used**: with `S.table_id_field` or `S.wide_by`, each run of the statistics and of the PSD analysis
+  writes the table it actually used (one row per recording) to its own folder, `subject_table_used.csv` (in
+  `Statistical analysis/` of the statistics; in `results/PSD/<run>/`), and its fingerprint (a hash of the table and
+  of the two settings) to its log and its provenance file (`subject_table_used`). With both options off nothing is
+  written: the table is `S.subs_info` itself. `check_subject_table` prints what it matched and which columns it took
+  per time point. Check them before reading any result.
 
 ## Example 1: one recording per subject, groups compared
 
@@ -168,7 +171,8 @@ S.correlations   = struct('name', 'Symptoms at T0', 'columns', '^MADRS$', ...
     'subjects', {{'group', '==', 'patient'; 'time', '==', 'T0'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
 ```
 
-The table used (`subject_table_used.csv`), one row per recording:
+The table used (`subject_table_used.csv` in the folders of the statistics and of the PSD analysis), one row per
+recording:
 
 ```
 ID,subject,group,age,MADRS T0,MADRS T1,MADRS,time

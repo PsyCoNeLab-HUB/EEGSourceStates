@@ -6,7 +6,8 @@ function tests = test_static_integration
 %   and orthogonalised AEC, the statistics with few permutations (both by
 %   run_full_pipeline, which also checks its options and errors), the PSD
 %   step (stage 2) in two bands, then both again as features only
-%   (S.statistical_analysis = false); the stage 1 outputs are kept in a temporary folder between runs (they are
+%   (S.statistical_analysis = false) and with one row per subject
+%   (S.table_id_field: the copy of the table used); the stage 1 outputs are kept in a temporary folder between runs (they are
 %   recomputed when the code or the settings change).
 tests = functiontests(localfunctions);
 end
@@ -478,6 +479,59 @@ verifyEqual(tc, {after_psd.name; after_psd.datenum}, {before_psd.name; before_ps
 % the setting is checked
 S.statistical_analysis = 'no';
 verifyError(tc, @() check_settings(S), 'check_settings:statistical_analysis');
+end
+
+function test_table_used_in_each_statistics_folder(tc)
+% one row per subject (S.table_id_field; one recording per subject here, so
+% the rows of the main run), the statistics and the PSD analysis next to the
+% main outputs (S.analysis_name): each writes the table it used to its folder
+% (subject_table_used.csv: the table of read_subject_table, one row per
+% recording, its fingerprint in the log and the provenance), and their tests
+% equal those of the main run; the main run (both options off) wrote no copy
+S = tc.TestData.S;
+main = tc.TestData.out;
+main_psd = fullfile(S.results, 'PSD', S.run_name);
+verifyEmpty(tc, [dir(fullfile(main, '**', 'subject_table_used.csv')); dir(fullfile(main_psd, '**', 'subject_table_used.csv'))]);
+S.id_fields = '^(?<subject>sub-[A-Za-z0-9]+)_';
+S.table_id_field = 'subject';
+S.analysis_name = 'subject_rows';
+S = check_settings(S);
+out = analysis_dir(S);
+out_psd = psd_dir(S);
+c = onCleanup(@() cellfun(@rmdir_if, {out, out_psd}));
+log = evalc('run_full_pipeline(S, ''from'', 2);');
+verifyFalse(tc, contains(log, 'failed') || contains(log, 'Done with errors'), log);
+[fp, T] = subject_table_used(S);                  % the table the statistics read (read_subject_table)
+verifyMatches(tc, fp, '^[0-9a-f]{16}$');
+verifyEqual(tc, height(T), 8);
+verifyEqual(tc, T.subject, T.(S.id_column));
+sa = fullfile(out, 'Statistical analysis');
+sm = fullfile(main, 'Statistical analysis');
+prov = {fullfile(sa, sprintf('provenance_stage%d.mat', last_stage(S))), fullfile(out_psd, 'provenance_psd.mat')};
+folders = {sa, out_psd};
+for k = 1:2
+    f = fullfile(folders{k}, 'subject_table_used.csv');
+    verifyTrue(tc, isfile(f), f);
+    if ~isfile(f), continue; end
+    verifyEqual(tc, hash_text(sprintf('%s\ntable_id_field=subject\nwide_by=', fileread(f))), fp, f);   % its text = T's
+    U = readtable(f, 'TextType', 'string', 'Delimiter', ',');
+    verifyEqual(tc, U.Properties.VariableNames, T.Properties.VariableNames);
+    verifyEqual(tc, U.(S.id_column), T.(S.id_column));
+    verifyEqual(tc, load(prov{k}).provenance.subject_table_used, fp, prov{k});
+end
+verifyEqual(tc, count(string(log), "Subject table used, one row per recording"), 2);   % the statistics, the PSD
+verifyGreaterThanOrEqual(tc, count(string(log), fp), 2);
+for pair = {sm, sa; fullfile(main_psd, 'Statistical analysis'), fullfile(out_psd, 'Statistical analysis')}'
+    G = [dir(fullfile(pair{1}, '**', '*_group_comparison.csv')); dir(fullfile(pair{1}, '**', '*_correlations.csv'))];
+    verifyNotEmpty(tc, G);
+    for g = G'
+        a = fullfile(g.folder, g.name);
+        b = fullfile(pair{2}, extractAfter(a, strlength(pair{1})));
+        A = readtable(a, 'TextType', 'string', 'Delimiter', ',');
+        B = readtable(b, 'TextType', 'string', 'Delimiter', ',');
+        verifyEqual(tc, B, A, b);                  % the same tests as the main run
+    end
+end
 end
 
 function run_quietly(S, varargin) %#ok<INUSD> (used by evalc)

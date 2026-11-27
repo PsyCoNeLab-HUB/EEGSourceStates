@@ -218,8 +218,10 @@ sub-02,patient,27,m,18
   `S.id_fields` that holds the subject (each recording takes its
   subject's row), and `S.wide_by = 'time'` turns columns such as
   `MADRS T0` and `MADRS T1` into a column `MADRS` holding each
-  recording's own value. The table used, one row per recording, is
-  written to `<S.results>/subject_table_used.csv`. Complete settings for
+  recording's own value. Each run of the statistics and of the PSD
+  analysis writes the table it used, one row per recording, to its
+  folder (`subject_table_used.csv`; its fingerprint in the log and the
+  provenance). Complete settings for
   one or two recordings per subject, paired or not, with one row per
   recording or per subject: [docs/subject_tables.md](docs/subject_tables.md).
 - No table (`S.subs_info = ''`): `S.id_fields`, a regular expression

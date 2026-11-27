@@ -83,6 +83,11 @@ function failures = run_psd_analysis(S)
 %   that stopped early too: provenance_psd.mat, complete = false; not for
 %   one that stopped before any result, with only its settings and log):
 %     psd_log.txt, provenance_psd.mat    the log, the settings and versions
+%     subject_table_used.csv             with one row per subject (S.table_id_field)
+%                                        or columns per time point (S.wide_by): the
+%                                        table used, one row per recording; its
+%                                        fingerprint in the log and the provenance
+%                                        (subject_table_used, subject_table_used.m)
 %     failures.csv                       the steps that failed (none: no file)
 %     recordings.csv                     each recording: what was analysed,
 %                                        fit quality, IAF, lines, rising
@@ -122,7 +127,9 @@ if isfolder(out)                                    % a run again: nothing of th
         if isfield(w.provenance, 'complete') && ~w.provenance.complete
             where = sprintf('%s (a PSD analysis that did not finish)', out);
             x = dir(fullfile(out, '**', '*'));     % one that stopped before any result: nothing to keep
-            if ~any(~[x.isdir] & ~ismember({x.name}, {'provenance_psd.mat', 'psd_log.txt'})), where = ''; end
+            if ~any(~[x.isdir] & ~ismember({x.name}, {'provenance_psd.mat', 'psd_log.txt', 'subject_table_used.csv'}))
+                where = '';
+            end
         end
         if ~isempty(where)
             guard_outputs(S, where, old, psd_snapshot(S), ['Set S.analysis_name to write the new ' ...
@@ -149,6 +156,14 @@ absolute_scale_note(S, o, R);                       % absolute source power: one
 L = assemble(S, R, stems);
 counts = write_values(S, L, R, stems, out);         % (recordings without an IAF per group)
 stats = struct('families', table(), 'summary', table(), 'clusters', table(), 'res', struct([]));
+table_used = '';                                    % one row per subject or columns per time point: the table used
+if ~isempty(S.subs_info)
+    try
+        table_used = subject_table_used(S, out);
+    catch err
+        failures = note_failure(failures, 'subject table used', err, stop);
+    end
+end
 has_tests = S.statistical_analysis && (~isempty(S.comparisons) || ~isempty(S.correlations));
 if has_tests
     try
@@ -186,7 +201,7 @@ if ~isempty(failures)
 end
 provenance = struct('stage', 2, 'date', char(datetime('now')), 'settings', S, ...
     'snapshot', psd_snapshot(S), 'recordings', {stems}, 'families', stats.families, 'summary', stats.summary, ...
-    'failures', failures, 'group_counts', counts, 'complete', true);
+    'failures', failures, 'group_counts', counts, 'subject_table_used', table_used, 'complete', true);
 save(fullfile(out, 'provenance_psd.mat'), 'provenance');
 if isempty(failures)
     fprintf('PSD analysis finished in %.1f min: %s\n', toc(t0) / 60, out);

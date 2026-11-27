@@ -40,8 +40,8 @@ function [T, matched] = read_subject_table(S)
 %   in the table, or one X and value given by two columns, stops the run
 %   (read_subject_table:wide_by). What was matched and made is in
 %   T.Properties.UserData (subject_rows, wide), which check_subject_table
-%   prints, writing the table used to <S.results>/subject_table_used.csv
-%   (docs/subject_tables.md: examples).
+%   prints; the statistics and the PSD analysis write the table used to
+%   their folders (subject_table_used.csv; docs/subject_tables.md: examples).
 %   [T, matched] = read_subject_table(S) also returns those replacements
 %   (table: table_id, recording_id), which check_subject_table and
 %   check_sample_sizes print.

@@ -104,7 +104,10 @@ function failures = run_statistics(S)
 % (code_fingerprint(S, 'statistics')) and the subject table
 % (file_fingerprint) in the log, in summary.csv (code_fingerprint,
 % subject_table_fingerprint) and in provenance_stage<n>.mat (n the stage's
-% number: 4, or 3 without the states).
+% number: 4, or 3 without the states). With one row per subject
+% (S.table_id_field) or columns per time point (S.wide_by), the table used,
+% one row per recording, in Statistical analysis/subject_table_used.csv, its
+% fingerprint (subject_table_used) in the log and the provenance.
 % Outputs in results/Connectivity/BNS analysis/<run>/Analysis/; the log,
 % the settings and a summary of every family in Statistical analysis/.
 % Static only (S.dynamic = false: no windows, no states): the spectral
@@ -172,6 +175,7 @@ t_start = tic;
 if ~isempty(S.subs_info) || tests                % the table against the recordings (also when run alone)
     check_subject_table(S, false);
 end
+table_used = subject_table_used(S, out);         % one row per subject or columns per time point: the table used
 [~, code] = code_fingerprint(S, 'statistics');      % provenance: the code and the subject table
 table_fp = '';
 if ~isempty(S.subs_info) && isfile(S.subs_info), table_fp = file_fingerprint({S.subs_info}); end
@@ -412,8 +416,8 @@ if height(families)
     if e < 9, warning('run_statistics:resolution', '%s', note); else, fprintf('%s\n', note); end   % < 9: decided by a few permutations
 end
 provenance = struct('stage', stage_n, 'date', char(datetime('now')), 'settings', S, 'summary', summary, ...
-    'families', families, 'code', code, 'subject_table', table_fp, 'snapshot', statistics_snapshot(S), ...
-    'complete', true);
+    'families', families, 'code', code, 'subject_table', table_fp, 'subject_table_used', table_used, ...
+    'snapshot', statistics_snapshot(S), 'complete', true);
 save(fullfile(out, sprintf('provenance_stage%d.mat', stage_n)), 'provenance');
 if isempty(failures)
     fprintf('%s finished in %.1f min: %s\n', stage_name, toc(t_start) / 60, fileparts(out));
@@ -512,7 +516,8 @@ if isfield(w.provenance, 'snapshot'), old = w.provenance.snapshot; else, old = s
 where = adir;
 if isfield(w.provenance, 'complete') && ~w.provenance.complete
     x = dir(fullfile(adir, '**', '*'));
-    x = x(~[x.isdir] & ~startsWith({x.name}, {'provenance_stage', 'state_contrasts_'}) & ~strcmp({x.name}, 'analysis_log.txt'));
+    x = x(~[x.isdir] & ~startsWith({x.name}, {'provenance_stage', 'state_contrasts_'}) & ...
+        ~ismember({x.name}, {'analysis_log.txt', 'subject_table_used.csv'}));
     if isempty(x), return; end                     % (the cached state contrasts are kept anyway)
     where = sprintf('%s (statistics of a run that did not finish)', adir);
 end

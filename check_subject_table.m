@@ -46,9 +46,11 @@ function report = check_subject_table(S, sizes)
 %   either, nothing (stage 1 reports the missing recordings).
 %   With one row per subject (S.table_id_field) or columns per time point
 %   (S.wide_by), it prints the subjects and the recordings that have a row,
-%   the loose matches and the columns made per time point, and writes the
-%   table actually used, one row per recording, to
-%   <S.results>/subject_table_used.csv (report.table_used).
+%   the loose matches and the columns made per time point, and returns the
+%   table actually used, one row per recording (report.table_used), and its
+%   fingerprint (report.table_fingerprint; subject_table_used). It writes
+%   nothing: the statistics and the PSD analysis write that table to their
+%   folders (subject_table_used.csv).
 %   report: struct with the recordings (ids), those without a row
 %   (no_row), the rows without a recording (no_recording: the subjects
 %   without one, with one row per subject), the IDs matched loosely
@@ -60,7 +62,7 @@ function report = check_subject_table(S, sizes)
 %   themselves).
 if nargin < 2, sizes = true; end
 report = struct('ids', strings(0, 1), 'no_row', strings(0, 1), 'no_recording', strings(0, 1), ...
-    'matched', table(), 'n_group', [], 'sizes', table(), 'table_used', '');
+    'matched', table(), 'n_group', [], 'sizes', table(), 'table_used', table(), 'table_fingerprint', '');
 fprintf('Subject table: ');
 built = isempty(S.subs_info);
 if built
@@ -112,8 +114,9 @@ if isstruct(u) && isfield(u, 'wide')               % columns per time point (S.w
     report_wide(u, S);
 end
 if rows || (isfield(S, 'wide_by') && ~isempty(S.wide_by))
-    report.table_used = write_table_used(T, S);
-    fprintf('  table used (one row per recording): %s\n', report.table_used);
+    [report.table_fingerprint, report.table_used] = subject_table_used(S);
+    fprintf(['  table used: %d rows, one per recording, fingerprint %s (written by the statistics and the PSD ' ...
+        'analysis to their folders: subject_table_used.csv)\n'], height(report.table_used), report.table_fingerprint);
 end
 if ~any(has)
     error('check_subject_table:none', ['No recording has a row in the subject table: recording IDs (S.id_regexp ' ...
@@ -280,17 +283,6 @@ if ~isempty(u.wide_missing)
     fprintf('  columns missing for recordings whose %s has no column of its own: %s\n', S.wide_by, ...
         strjoin(u.wide_missing, ', '));
 end
-end
-
-function f = write_table_used(T, S)
-% the table actually used, one row per recording (without the measures the
-% pipeline joins from its own outputs), next to the results
-u = T.Properties.UserData;
-if isstruct(u) && isfield(u, 'joined'), T = removevars(T, intersect(u.joined, T.Properties.VariableNames)); end
-T.Properties.UserData = [];
-if ~isfolder(S.results), mkdir(S.results); end
-f = fullfile(S.results, 'subject_table_used.csv');
-writetable(T, f);
 end
 
 function s = table_name(S)
