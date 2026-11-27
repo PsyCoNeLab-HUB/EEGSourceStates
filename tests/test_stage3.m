@@ -646,7 +646,7 @@ function test_cvik_index_rule_equals_the_validated_copy(tc)
 % with the validated CVIK copy on the path: its value, called directly,
 % equals cvi_index's for a published-style call (labels, X), with and
 % without an empty cluster
-assumeEqual(tc, nargin(@chindex), -4, 'The validated CVIK copy is not on the path');
+assumeEqual(tc, nargin(@chindex), -4, 'The validated CVIK copy is not on the path: reference check skipped');
 rng(9);
 X = [randn(40, 5); randn(40, 5) + 3; randn(40, 5) - 3];
 L = [ones(40, 1); 2 * ones(40, 1); 3 * ones(40, 1)];
