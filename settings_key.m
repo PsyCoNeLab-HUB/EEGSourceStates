@@ -23,7 +23,10 @@ function [key, input_key, accepted, settings] = settings_key(S, file, inv, band,
 %   accepted   key and the keys the same settings have with other stage 1
 %              code listed in "1- EEG source connectivity/equivalent_code.txt"
 %              as computing the same outputs as the current code (a change
-%              that only adds a measure, for instance): outputs with any of
+%              that only adds a measure, for instance), and with the
+%              fingerprints of FieldTrip's and Brainstorm's files alone (the
+%              keys before 1.5.0) when their folders are the validated ones
+%              (setup_toolboxes, code_fingerprint): outputs with any of
 %              these keys are up to date; for a static-only run without
 %              the window mean, also the keys of the same run with it
 %              (S.static_matrices with 'window_mean': those outputs also
@@ -100,8 +103,15 @@ end
 % with them (earlier code) are accepted too
 [variants, with_all] = computed_inverse_only(variants);
 variants = [variants, with_all];
-[code_key, code, toolboxes] = code_fingerprint(S, 'stage1');
-codes = [{code_key}, cellfun(@(e) hash_text([e toolboxes]), equivalent_code(S, code), 'UniformOutput', false)];
+[code_key, code, tbs] = code_fingerprint(S, 'stage1');
+codes = [{code_key}, cellfun(@(e) hash_text([e tbs]), equivalent_code(S, code), 'UniformOutput', false)];
+% outputs keyed with FieldTrip's and Brainstorm's files alone (before 1.5.0),
+% when their folders are the validated ones (setup_toolboxes)
+[~, ~, tbs2, code_files] = code_fingerprint(S, 'stage1');
+if ~isempty(code_files)
+    codes = [codes, {code_files}, cellfun(@(e) hash_text([e tbs2{2}]), equivalent_code(S, code), ...
+        'UniformOutput', false)];
+end
 accepted = keys_of(variants, codes, builtin_inputs(S, false));
 if ~isempty(legacy)
     accepted = unique([accepted, keys_of(legacy, codes, builtin_inputs(S, true))], 'stable');

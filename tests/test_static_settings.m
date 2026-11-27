@@ -395,12 +395,13 @@ end
 function test_toolbox_versions_by_content(tc)
 % toolbox_check compares the toolboxes on the path by content with the
 % versions validated with the pipeline (toolbox_reference.json): FieldTrip
-% and its files of the debiased wPLI are the validated ones; an edited copy
-% first on the path is reported as different; a version listed as
-% equivalent is reported so
+% (the commit, or the validation copy listed as equivalent) and its files
+% of the debiased wPLI are the validated ones; an edited copy first on the
+% path is reported as different; a version listed as equivalent is
+% reported so
 S = setup_toolboxes(static_test_settings());
 R = toolbox_check(S);
-verifyEqual(tc, R.status(R.toolbox == "fieldtrip"), "validated");
+verifyTrue(tc, ismember(R.status(R.toolbox == "fieldtrip"), ["validated", "equivalent"]));
 verifyEqual(tc, R.status(R.toolbox == "fieldtrip_dwpli"), "validated");
 M = toolbox_manifest();
 m = M(strcmp({M.name}, 'fieldtrip_dwpli'));
@@ -426,6 +427,68 @@ fid = fopen(fullfile(j, 'toolbox_reference.json'), 'w');  fwrite(fid, jsonencode
 T = S;  T.root = j;
 R = toolbox_check(T);
 verifyEqual(tc, R.status(R.toolbox == "fieldtrip_dwpli"), "equivalent");
+end
+
+function test_toolbox_folders_checked_whole(tc)
+% FieldTrip's fileio, inverse and forward and Brainstorm's toolbox/math and
+% toolbox/core are checked whole (toolbox_manifest: folders): a reader of
+% fileio that stage 1 does not run, edited, makes FieldTrip differ while
+% the fingerprint of its listed files (that of the keys before 1.5.0) stays
+% the same. Stage 1 keys made with the listed files' fingerprints (outputs
+% before 1.5.0) are accepted while the folders are the validated ones
+% (files_accepted), not once they differ
+S = setup_toolboxes(static_test_settings());
+R = toolbox_check(S);
+ref = jsondecode(fileread(fullfile(S.root, 'toolbox_reference.json')));
+for name = ["fieldtrip", "brainstorm"]
+    r = R(R.toolbox == name, :);
+    verifyTrue(tc, ismember(r.status, ["validated", "equivalent"]));
+    verifyEqual(tc, r.files_fingerprint, string(ref.files_before_1_5_0.(name)));
+    verifyEqual(tc, r.files_accepted, r.files_fingerprint);
+    verifyNotEqual(tc, r.fingerprint, r.files_fingerprint);
+    verifyEqual(tc, S.versions.files_fingerprints.(name), char(r.files_fingerprint));
+end
+% a stage 1 key of before 1.5.0 is accepted
+band = S.bands(1).name;
+[key, ~, accepted] = settings_key(S, '', S.inv{1}, band);
+S0 = S;
+S0.versions.fingerprints.fieldtrip = S.versions.files_fingerprints.fieldtrip;
+S0.versions.fingerprints.brainstorm = S.versions.files_fingerprints.brainstorm;
+S0.versions = rmfield(S0.versions, 'files_fingerprints');
+key0 = settings_key(S0, '', S.inv{1}, band);
+verifyNotEqual(tc, key0, key);
+verifyTrue(tc, ismember(key0, accepted));
+% FieldTrip with an edited reader in fileio (not run by stage 1): differs,
+% its listed files the same, no key of before 1.5.0 accepted
+M = toolbox_manifest();
+m = M(strcmp({M.name}, 'fieldtrip'));
+verifyFalse(tc, ismember('fileio/private/read_neuralynx_ncs.m', m.files));
+src = fileparts(which('ft_defaults'));
+d = tempname;
+for f = m.files
+    if ~isfolder(fileparts(fullfile(d, f{1}))), mkdir(fileparts(fullfile(d, f{1}))); end
+    copyfile(fullfile(src, f{1}), fullfile(d, f{1}));
+end
+for f = m.folders
+    copyfile(fullfile(src, f{1}), fullfile(d, f{1}));
+end
+addpath(d, '-begin');
+c = onCleanup(@() remove_copy(d, d));
+fid = fopen(fullfile(d, 'fileio', 'private', 'read_neuralynx_ncs.m'), 'a');
+fprintf(fid, '\n%% edited\n');
+fclose(fid);
+R1 = toolbox_check(S);
+r1 = R1(R1.toolbox == "fieldtrip", :);
+verifyEqual(tc, r1.root, string(d));
+verifyEqual(tc, r1.status, "differs");
+verifyEqual(tc, r1.files_fingerprint, R.files_fingerprint(R.toolbox == "fieldtrip"));
+verifyEqual(tc, r1.files_accepted, "");
+S1 = S;
+S1.versions.fingerprints.fieldtrip = char(r1.fingerprint);
+S1.versions.files_fingerprints = rmfield(S1.versions.files_fingerprints, 'fieldtrip');
+[key1, ~, accepted1] = settings_key(S1, '', S.inv{1}, band);
+verifyNotEqual(tc, key1, key);
+verifyFalse(tc, ismember(key0, accepted1));
 end
 
 function remove_copy(on_path, d)

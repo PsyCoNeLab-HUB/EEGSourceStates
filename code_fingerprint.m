@@ -1,4 +1,4 @@
-function [h, code, toolboxes] = code_fingerprint(S, part)
+function [h, code, toolboxes, h_files] = code_fingerprint(S, part)
 %CODE_FINGERPRINT Fingerprint of the code behind an output, for cache keys.
 %   h = code_fingerprint(S, part) hashes the .m files that shape the output:
 %   'stage1'      "1- EEG source connectivity" (with its packages) and the
@@ -25,6 +25,11 @@ function [h, code, toolboxes] = code_fingerprint(S, part)
 %   and the toolbox versions, h = hash_text([code toolboxes]); settings_key
 %   puts a listed code fingerprint in place of the current one to accept
 %   outputs of code that computes the same (equivalent_code.txt).
+%   [h, code, toolboxes, h_files] = code_fingerprint(S, part): h_files is h
+%   with the toolboxes' fingerprints of their files alone (before 1.5.0:
+%   S.versions.files_fingerprints, set by setup_toolboxes when the folders
+%   are the validated ones) and toolboxes{2} that part; '' when a toolbox
+%   of the part has none (its outputs are then recomputed once).
 switch part
     case 'stage1'
         folders = {fullfile(S.root, '1- EEG source connectivity')};
@@ -60,9 +65,11 @@ if ~isempty(missing)                                   % a file not read would c
 end
 code = [file_fingerprint(fullfile(S.root, files)) hash_text(strjoin(files, '|'))];
 v = '';
+v0 = '';                                             % the same with the fingerprints of the files alone
 tb = {'modkmeans'};
 if strcmp(part, 'stage1'), tb = {'fieldtrip', 'brainstorm'}; end
 if strcmp(part, 'statistics'), tb = {}; end
+all0 = ~isempty(tb);                                 % every toolbox of the part has one
 if isfield(S, 'versions')
     for f = tb
         if isfield(S.versions, 'fingerprints') && isfield(S.versions.fingerprints, f{1})
@@ -70,10 +77,24 @@ if isfield(S, 'versions')
         elseif isfield(S.versions, f{1})
             v = [v f{1} '=' S.versions.(f{1}) ';']; %#ok<AGROW>
         end
+        if isfield(S.versions, 'files_fingerprints') && isfield(S.versions.files_fingerprints, f{1})
+            v0 = [v0 f{1} '=' S.versions.files_fingerprints.(f{1}) ';']; %#ok<AGROW>
+        else
+            all0 = false;
+        end
     end
+else
+    all0 = false;
 end
 toolboxes = v;
 h = hash_text([code v]);
+h_files = '';
+if all0 && ~strcmp(v0, v)
+    h_files = hash_text([code v0]);
+else
+    v0 = '';
+end
+if nargout > 3, toolboxes = {v, v0}; end
 end
 
 function f = pipeline_helpers()

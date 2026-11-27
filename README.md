@@ -148,7 +148,8 @@ its own: the same code, with a template set up for static analyses.
    ```
    This puts the code and the toolboxes on the path and stops with a list
    of anything missing. It also warns when a toolbox differs from the
-   tested version.
+   tested version (FieldTrip and Brainstorm: anywhere in the folders the
+   pipeline uses).
 
 ## 3. Try it
 

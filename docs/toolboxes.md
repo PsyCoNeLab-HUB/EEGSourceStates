@@ -36,12 +36,21 @@
   (`toolbox_manifest.m`, `toolbox_reference.json`; for FieldTrip and
   Brainstorm every file of theirs that stage 1 runs, 104 and 5, those
   only dwPLI or the checks of the individual alpha frequency run kept
-  apart so that only those outputs depend on them) and warns, naming the
-  toolbox, when one differs (`S.toolbox_check`: `'warn'`, `'error'` or
+  apart so that only those outputs depend on them, and, whole with their
+  `private` folders, FieldTrip's `fileio`, `inverse` and `forward` and
+  Brainstorm's `toolbox/math` and `toolbox/core`, so that a file the tests
+  did not run, such as the reader of another format, is checked too) and
+  warns, naming the toolbox, when one differs (`S.toolbox_check`: `'warn'`, `'error'` or
   `'off'`, which only silences the check: the fingerprints are computed
   in every case, because they are part of the keys of the cached
   outputs); `S.versions.toolboxes` in every provenance file records the
-  result. `bash tools/fetch_toolboxes.sh` fetches them (bash, git, curl,
+  result. Outputs of earlier versions, whose keys hold the fingerprints of
+  the 104 and 5 files only, are kept (not recomputed) when the folders are
+  the validated ones too. The copy the pipeline was validated with differs
+  from FieldTrip's commit in one file of these folders,
+  `forward/private/solid_angle.m` (the line that compiles its MEX file,
+  run only when that file is compiled): `toolbox_reference.json` lists it
+  as equivalent. `bash tools/fetch_toolboxes.sh` fetches them (bash, git, curl,
   unzip, patch; on Windows, Git Bash): FieldTrip at commit 0beabe6 (about
   400 MB to download), Brainstorm at
   commit 69bbf53 (with the line its published zip adds to

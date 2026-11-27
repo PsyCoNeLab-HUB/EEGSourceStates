@@ -164,6 +164,15 @@ S.versions.toolboxes = R;
 for i = find(R.status ~= "not found")'
     S.versions.fingerprints.(char(R.toolbox(i))) = char(R.fingerprint(i));
 end
+% outputs keyed with the fingerprint of FieldTrip's or Brainstorm's files
+% alone (before 1.5.0) are accepted when the toolbox, folders included, is
+% the validated version or a listed equivalent and its files are those of
+% that fingerprint (toolbox_check: files_accepted; code_fingerprint,
+% settings_key)
+S.versions.files_fingerprints = struct();
+for i = find(R.files_accepted ~= "")'
+    S.versions.files_fingerprints.(char(R.toolbox(i))) = char(R.files_accepted(i));
+end
 if ~strcmp(S.toolbox_check, 'off')
     bad = R.status == "differs" | R.status == "no reference";
     if any(bad)

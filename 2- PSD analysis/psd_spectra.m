@@ -78,10 +78,14 @@ end
 if isempty(fooof)
     error('psd_spectra:fooof', 'process_fooof (Brainstorm''s specparam, in FieldTrip''s external/brainstorm) not found');
 end
-V.code = hash_text([code_fingerprint(S, 'stage1'), file_fingerprint(fullfile(here, ...
+[c1, ~, ~, c1_files] = code_fingerprint(S, 'stage1');
+own = [file_fingerprint(fullfile(here, ...
     {'psd_spectra.m', 'psd_welch.m', 'psd_specparam.m', 'psd_source_signals.m', 'psd_cross_spectra.m', ...
     'psd_vertex_spectra.m', 'psd_grid.m', 'psd_point_spread.m'})), ...
-    file_fingerprint({fooof})]);
+    file_fingerprint({fooof})];
+V.code = hash_text([c1, own]);
+code_files = '';                                     % the code part with FieldTrip's and Brainstorm's files
+if ~isempty(c1_files), code_files = hash_text([c1_files, own]); end   % alone (before 1.5.0), when accepted
 V.optimiser = specparam_optimiser();                 % fmincon (Optimization Toolbox) or fminsearch: the fits differ
 W = V;
 for f = {'atlases', 'inv', 'eloreta_lambda', 'lcmv_lambda', 'wmne', 'orientation', 'scout_function', ...
@@ -96,21 +100,24 @@ end
 W.inputs = builtin_inputs(S);
 W.vertex_maps = o.vertex_maps;                       % the sources' PSDs kept or not
 keys = cell(n, 2);
+keys_files = cell(n, 2);                             % the same with code_files: accepted too
 todo = false(n, 2);
 S_ma = S;  S_ma.montages = S.montages(1);  S_ma.atlases = S.atlases(1);
 S_ch = S_ma;  S_ch.anatomy = '';
 for s = 1:n
     [~, input_key] = settings_key(S_ch, files{s});        % the recording's files, by content
     keys{s, 1} = hash_text(jsonencode(struct('settings', V, 'input', input_key)));
+    keys_files{s, 1} = accepted_key(V, code_files, input_key);
     try
         [~, input_key] = settings_key(S_ma, files{s});    % with its head, when not the shipped one
     catch err                                            % no head (S.anatomy_individual): fails below
         input_key = ['no head: ' err.message];
     end
     keys{s, 2} = hash_text(jsonencode(struct('settings', W, 'input', input_key)));
+    keys_files{s, 2} = accepted_key(W, code_files, input_key);
     for k = find(use)
         c = fullfile(cache, lv{k}, [stems{s} '.mat']);
-        todo(s, k) = ~isfile(c) || ~strcmp(getfield(load(c, 'key'), 'key'), keys{s, k}); %#ok<GFLD>
+        todo(s, k) = ~isfile(c) || ~ismember(getfield(load(c, 'key'), 'key'), [keys(s, k), keys_files(s, k)]); %#ok<GFLD>
     end
 end
 fprintf('PSD: %d recordings; to compute: %d (sensor), %d (source); specparam fits with %s\n', n, ...
@@ -279,4 +286,12 @@ for c = [S.montages(1), S.atlases(1)]
     end
 end
 h = file_fingerprint(fullfile(in, sort(names(use))));
+end
+
+function k = accepted_key(V, code_files, input_key)
+% the key of V with code_files in place of its code ('' without it)
+k = '';
+if isempty(code_files), return; end
+V.code = code_files;
+k = hash_text(jsonencode(struct('settings', V, 'input', input_key)));
 end

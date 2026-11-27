@@ -1,14 +1,18 @@
 {
-  "fieldtrip": "ca5f416438a0f349",
+  "fieldtrip": "22d11183b773af3e",
   "fieldtrip_dwpli": "abf76ea95e2a7847",
   "fieldtrip_iaf": "2d266071aa89510f",
-  "brainstorm": "c79ecd89bc9bd52e",
+  "brainstorm": "bd1c8aab49048a1c",
   "modkmeans": "9fa407a459156421",
   "cvik": "3b1827e7fc6f461c",
   "bct": "aed1485457d1fdec",
   "nbs": "6c877a8cb053ee5d",
   "restingiaf": "05c45c7178753f8e",
-  "recorded": "2026-11-20",
+  "recorded": "2026-11-27",
+  "files_before_1_5_0": {
+    "fieldtrip": "ca5f416438a0f349",
+    "brainstorm": "c79ecd89bc9bd52e"
+  },
   "equivalent": {
     "modkmeans": [
       {
@@ -22,6 +26,13 @@
         "fingerprint": "9722a9bc7a5bcca9",
         "version": "commit 22382ec1dd8e12025868a0b00d9e9a3a99fe6b4c (tools/fetch_toolboxes.sh): the reference version's 8 index functions take the number of clusters as a third argument; cvi_index.m calls either version and gives the same values (identical on test data; the reference version gives -Inf/+Inf for an empty cluster)",
         "recorded": "2026-11-03"
+      }
+    ],
+    "fieldtrip": [
+      {
+        "fingerprint": "26bb03036016d5c7",
+        "version": "commit 0beabe62dd34bc64d3ccbdb0ebbb0d86d2ed7aff (tools/fetch_toolboxes.sh) with forward/private/solid_angle.m compiling its MEX file with mex -output where the commit has mex -o (the same function); the other files of the listed files and folders identical to the commit",
+        "recorded": "2026-11-27"
       }
     ]
   }
