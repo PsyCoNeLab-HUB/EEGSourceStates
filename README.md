@@ -878,6 +878,18 @@ seeds and sizes (`tools/validation/README.md`).
   little as 90% instead of 95% in groups of 10–30 (`docs/validation.md`,
   Effect size with covariates): their CIs differ from version 1.3.0's,
   `g` itself does not.
+- Version 1.5.0 gives step-down max-T p values: `p_maxT` and
+  `p_maxT_family` (and `p_bb`, which follows from `p_maxT_family`), the PSD
+  analysis's included, are equal to or smaller than version 1.4.1's
+  single-step ones. `family_p` and the selection of the families are
+  unchanged; in a selected family more tests can be significant.
+- Version 1.5.0 keeps the recordings in the same order in every test of a
+  family. In version 1.4.1 a recording without a value for the family's
+  first channel, region or measure (no alpha peak there, for example) came
+  last, so the family's other tests drew other permutations: with the same
+  seed, the p values and bootstrap CIs of such families (in the PSD
+  analysis and the spectral profile) differ from version 1.4.1's within
+  Monte Carlo error; `g` does not.
 
 ## More detail
 
@@ -900,7 +912,7 @@ Cite EEGSourceStates as given in `CITATION.cff` (on GitHub: "Cite this
 repository"):
 
 > Aubonnet R (2026). *EEGSourceStates: EEG source connectivity and brain network
-> states.* Version 1.4.1, MATLAB software.
+> states.* Version 1.5.0, MATLAB software.
 > <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
 
 Please also cite:
