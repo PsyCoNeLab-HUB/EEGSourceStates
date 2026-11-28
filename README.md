@@ -233,7 +233,10 @@ sub-02,patient,27,m,18
 - Sites or datasets with their own level and spread:
   `S.exchangeability_blocks` names their column. The group comparisons
   then permute the recordings within each block only, and each group in
-  each block has its own variance (PALM's `-eb` and `-vg`).
+  each block has its own variance (PALM's `-eb` and `-vg`). G then has
+  PALM's degrees of freedom, fewer than without blocks (about 15 for two
+  groups in two blocks of 35 recordings each, about 138 without), so
+  each edge's z is lower and fewer edges pass the NBS threshold.
 
 Paired and group × change comparisons:
 
