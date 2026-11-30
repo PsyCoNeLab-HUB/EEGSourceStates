@@ -222,7 +222,8 @@ sub-02,patient,27,m,18
   analysis writes the table it used, one row per recording, to its
   folder (`subject_table_used.csv`; its fingerprint in the log and the
   provenance). Complete settings for
-  one or two recordings per subject, paired or not, with one row per
+  one recording per subject (two groups compared) or two (one group,
+  paired; or two groups, their changes compared), with one row per
   recording or per subject: [docs/subject_tables.md](docs/subject_tables.md),
   and as settings files in `examples/` (one per design).
 - No table (`S.subs_info = ''`): `S.id_fields`, a regular expression
@@ -319,14 +320,13 @@ One example per design of the subject table, to copy and edit
 ([docs/subject_tables.md](docs/subject_tables.md) explains each
 setting):
 
-| File in `examples/` | Recordings per subject | Subject table | Paired |
-|---|---|---|---|
-| `settings_bids.m` | one (a BIDS dataset) | one row per recording | no |
-| `settings_one_row_per_recording.m` | two (T0, T1) | one row per recording | no |
-| `settings_one_row_per_recording_paired.m` | two (T0, T1) | one row per recording | yes |
-| `settings_one_row_per_subject.m` | two (T0, T1) | one row per subject | no |
-| `settings_one_row_per_subject_paired.m` | two (T0, T1) | one row per subject | yes |
-| `settings_no_subject_table.m` | two (T0, T1) | none (from the file names) | yes |
+| File in `examples/` | Design | Subject table |
+|---|---|---|
+| `settings_bids.m` | one recording per subject (a BIDS dataset), two groups compared | one row per subject |
+| `settings_one_row_per_recording_paired.m` | one group recorded at T0 and T1, paired: T1 − T0 | one row per recording |
+| `settings_one_row_per_subject_paired.m` | one group recorded at T0 and T1, paired: T1 − T0 | one row per subject |
+| `settings_no_subject_table.m` | one group recorded at T0 and T1, paired: T1 − T0 | none (from the file names) |
+| `settings_group_by_change.m` | two groups recorded at T0 and T1, their changes compared (group × change) | one row per subject |
 
 ### Step 4: run
 
@@ -926,7 +926,7 @@ Cite EEGSourceStates as given in `CITATION.cff` (on GitHub: "Cite this
 repository"):
 
 > Aubonnet R (2026). *EEGSourceStates: EEG source connectivity and brain network
-> states.* Version 1.5.0, MATLAB software.
+> states.* Version 1.5.1, MATLAB software.
 > <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
 
 Please also cite:

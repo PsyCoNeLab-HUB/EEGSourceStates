@@ -3,28 +3,33 @@
 The statistics and the PSD analysis read the subject table (`S.subs_info`: `.csv`, `.tsv` or `.xlsx`) and join it to
 each recording by its ID. This page gives complete settings for the usual designs:
 
-| | One row per recording | One row per subject |
-|---|---|---|
-| One recording per subject, groups compared | [Example 1](#example-1-one-recording-per-subject-groups-compared) | (the same table) |
-| Two recordings per subject (e.g. T0 and T1), not paired | [Example 2](#example-2-two-recordings-per-subject-one-row-per-recording-not-paired) | [Example 4](#example-4-two-recordings-per-subject-one-row-per-subject-not-paired) |
-| Two recordings per subject, paired | [Example 3](#example-3-two-recordings-per-subject-one-row-per-recording-paired) | [Example 5](#example-5-two-recordings-per-subject-one-row-per-subject-paired) |
-| No subject table | [Example 6](#example-6-no-subject-table) | |
+| Design | One row per recording | One row per subject | No subject table |
+|---|---|---|---|
+| One recording per subject, two groups compared | [Example 1](#example-1-one-recording-per-subject-groups-compared) | (the same table) | |
+| One group recorded twice (T0 and T1), paired: the change T1 − T0 | [Example 2](#example-2-one-group-recorded-twice-one-row-per-recording-paired) | [Example 3](#example-3-one-group-recorded-twice-one-row-per-subject-paired) | [Example 4](#example-4-one-group-recorded-twice-no-subject-table) |
+| Two groups recorded twice, the change compared between them (group × change) | (Example 5's settings without `S.table_id_field` and `S.wide_by`) | [Example 5](#example-5-two-groups-recorded-twice-the-change-compared-between-them) | |
+
+Two recordings of the same subjects are compared as pairs (`pair_by`): a group comparison of the recordings of both
+time points would count each subject twice. To compare groups at one time point only, select its recordings with a
+condition on the time (the design of Example 1).
 
 Each example is also a settings file in `examples/`, to copy and edit: Example 1 `settings_bids.m` (the same design
-on a BIDS dataset), Example 2 `settings_one_row_per_recording.m`, Example 3 `settings_one_row_per_recording_paired.m`,
-Example 4 `settings_one_row_per_subject.m`, Example 5 `settings_one_row_per_subject_paired.m`, Example 6
-`settings_no_subject_table.m`. `examples/settings_openneuro.m` is a whole study (one recording per subject, two
+on a BIDS dataset), Example 2 `settings_one_row_per_recording_paired.m`, Example 3
+`settings_one_row_per_subject_paired.m`, Example 4 `settings_no_subject_table.m`, Example 5
+`settings_group_by_change.m`. `examples/settings_openneuro.m` is a whole study (one recording per subject, two
 datasets).
 
-Every example uses the same made-up recordings, in `S.data`:
+Examples 2 to 5 use the same made-up recordings, in `S.data`, every patient recorded before (T0) and after (T1) a
+treatment:
 
 ```
-sub-001_T0_eeg.set   sub-001_T1_eeg.set   (a patient)
-sub-002_T0_eeg.set   sub-002_T1_eeg.set   (a control)
+sub-001_T0_eeg.set   sub-001_T1_eeg.set
+sub-002_T0_eeg.set   sub-002_T1_eeg.set
 ...
 ```
 
-(Example 1: one file per subject, `sub-001_eeg.set`, ...). The other settings are those of `pipeline_settings.m`.
+Example 1 has one file per subject (`sub-001_eeg.set`, ...); in Example 5 each patient had an active or a sham
+treatment. The other settings are those of `pipeline_settings.m`.
 
 ## How a recording finds its row
 
@@ -83,16 +88,17 @@ S.correlations  = struct('name', 'Symptoms', 'columns', '^MADRS$', ...
     'subjects', {{'group', '==', 'patient'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
 ```
 
-## Example 2: two recordings per subject, one row per recording, not paired
+## Example 2: one group recorded twice, one row per recording, paired
 
-Groups compared at T0 only, and the symptoms of the patients at T0. `subjects.csv`:
+The change from T0 to T1 in every patient (sign flips of the differences), and the symptoms at each time point.
+`subjects.csv`:
 
 ```
-ID,subject,time,group,age,MADRS
-sub-001_T0,sub-001,T0,patient,34,28
-sub-001_T1,sub-001,T1,patient,34,15
-sub-002_T0,sub-002,T0,control,29,
-sub-002_T1,sub-002,T1,control,29,
+ID,subject,time,age,MADRS
+sub-001_T0,sub-001,T0,34,28
+sub-001_T1,sub-001,T1,34,15
+sub-002_T0,sub-002,T0,29,31
+sub-002_T1,sub-002,T1,29,22
 ```
 
 ```matlab
@@ -101,61 +107,34 @@ S.file_pattern  = {'*_eeg.set'};
 S.id_regexp     = '^(sub-\d+_T\d)';                  % recording ID: subject and time
 S.subs_info     = fullfile(S.data, 'subjects.csv');
 S.id_column     = 'ID';
-S.group_column  = 'group';
-S.groups        = {'control', 'patient'};
-S.comparisons   = struct('name', 'patient - control at T0', ...
-    'A', {{'group', '==', 'patient'; 'time', '==', 'T0'}}, ...
-    'B', {{'group', '==', 'control'; 'time', '==', 'T0'}});
-S.covariates    = {'age'};
-S.correlations  = struct('name', 'Symptoms at T0', 'columns', '^MADRS$', ...
-    'subjects', {{'group', '==', 'patient'; 'time', '==', 'T0'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
-```
-
-The columns `subject` and `time` may be left out of the table: `S.id_fields = '(?<subject>sub-\d+)_(?<time>T\d)'`
-reads them from the file names. A group comparison of all the recordings (without the condition on `time`) would
-treat the two recordings of a subject as independent: select one time point, as here, or pair them (Example 3).
-
-## Example 3: two recordings per subject, one row per recording, paired
-
-The same table as Example 2. Two paired comparisons: the change from T0 to T1 in every subject (sign flips of the
-differences), and the change compared between the groups (group × change):
-
-```matlab
-S.data          = '/path/to/recordings';
-S.file_pattern  = {'*_eeg.set'};
-S.id_regexp     = '^(sub-\d+_T\d)';
-S.subs_info     = fullfile(S.data, 'subjects.csv');
-S.id_column     = 'ID';
-S.group_column  = 'group';
-S.groups        = {'control', 'patient'};
-S.comparisons   = struct( ...
-    'name',       {'T1 - T0', 'patient - control (change T1 - T0)'}, ...
-    'A',          {{'time', '==', 'T1'}, {'group', '==', 'patient'}}, ...
-    'B',          {{'time', '==', 'T0'}, {'group', '==', 'control'}}, ...
-    'pair_by',    {'subject', 'subject'}, ...
-    'change',     {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, ...
-    'covariates', {{}, {}});
-S.covariates    = {'age'};                           % the group x change comparison (ANCOVA of the changes)
-S.correlations  = struct('name', 'Symptoms at T0', 'columns', '^MADRS$', ...
-    'subjects', {{'group', '==', 'patient'; 'time', '==', 'T0'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
+S.group_column  = 'time';                            % the groups are the two time points
+S.groups        = {'T0', 'T1'};                      % reference first
+S.comparisons   = struct('name', 'T1 - T0', 'A', {{'time', '==', 'T1'}}, 'B', {{'time', '==', 'T0'}}, ...
+    'pair_by', 'subject', 'change', {{}}, 'covariates', {{}});
+S.covariates    = {};
+S.correlations  = struct('name', {'Symptoms at T0', 'Symptoms at T1'}, 'columns', {'^MADRS$', '^MADRS$'}, ...
+    'subjects', {{'time', '==', 'T0'}, {'time', '==', 'T1'}}, 'covariates', {{'age'}, {'age'}}, ...
+    'zero_as_missing', {false, false});
 ```
 
 - `pair_by` names the column of the subject; a subject with a recording on one side only is left out of the pairs
-  (named).
+  (named). The effect sizes are `g_av` and `d_z`.
 - A paired comparison uses its own `covariates` (none here), not `S.covariates`; a covariate that changes between
   the two recordings enters as its change (e.g. `'covariates', {{'dose'}}`).
-- In a paired comparison with a group condition (patients only: `A = {'time','==','T1'; 'group','==','patient'}`),
-  both conditions must hold on each side.
+- Without `pair_by` the comparison would treat the two recordings of a subject as independent groups, and its
+  p-values would not be valid.
+- The columns `subject` and `time` may be left out of the table: `S.id_fields = '(?<subject>sub-\d+)_(?<time>T\d)'`
+  reads them from the file names.
 
-## Example 4: two recordings per subject, one row per subject, not paired
+## Example 3: one group recorded twice, one row per subject, paired
 
-The same design as Example 2, from a table with one row per subject and the symptom score per time point.
+The design of Example 2, from a table with one row per subject and the symptom score per time point.
 `subjects.csv`:
 
 ```
-ID,group,age,MADRS T0,MADRS T1
-sub-001,patient,34,28,15
-sub-002,control,29,,
+ID,age,MADRS T0,MADRS T1
+sub-001,34,28,15
+sub-002,29,31,22
 ```
 
 ```matlab
@@ -167,37 +146,70 @@ S.table_id_field = 'subject';                        % the table has one row per
 S.wide_by        = 'time';                           % "MADRS T0", "MADRS T1" give MADRS
 S.subs_info      = fullfile(S.data, 'subjects.csv');
 S.id_column      = 'ID';                             % here: the subjects
-S.group_column   = 'group';
-S.groups         = {'control', 'patient'};
-S.comparisons    = struct('name', 'patient - control at T0', ...
-    'A', {{'group', '==', 'patient'; 'time', '==', 'T0'}}, ...
-    'B', {{'group', '==', 'control'; 'time', '==', 'T0'}});
-S.covariates     = {'age'};
-S.correlations   = struct('name', 'Symptoms at T0', 'columns', '^MADRS$', ...
-    'subjects', {{'group', '==', 'patient'; 'time', '==', 'T0'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
+S.group_column   = 'time';                           % the column made from the file names
+S.groups         = {'T0', 'T1'};
+S.comparisons    = struct('name', 'T1 - T0', 'A', {{'time', '==', 'T1'}}, 'B', {{'time', '==', 'T0'}}, ...
+    'pair_by', 'subject', 'change', {{}}, 'covariates', {{}});
+S.covariates     = {};
+S.correlations   = struct('name', {'Symptoms at T0', 'Symptoms at T1'}, 'columns', {'^MADRS$', '^MADRS$'}, ...
+    'subjects', {{'time', '==', 'T0'}, {'time', '==', 'T1'}}, 'covariates', {{'age'}, {'age'}}, ...
+    'zero_as_missing', {false, false});
 ```
 
 The table used (`subject_table_used.csv` in the folders of the statistics and of the PSD analysis), one row per
 recording:
 
 ```
-ID,subject,group,age,MADRS T0,MADRS T1,MADRS,time
-sub-001_T0,sub-001,patient,34,28,15,28,T0
-sub-001_T1,sub-001,patient,34,15,15,15,T1
-sub-002_T0,sub-002,control,29,,,,T0
-sub-002_T1,sub-002,control,29,,,,T1
+ID,subject,age,MADRS T0,MADRS T1,MADRS,time
+sub-001_T0,sub-001,34,28,15,28,T0
+sub-001_T1,sub-001,34,28,15,15,T1
+sub-002_T0,sub-002,29,31,22,31,T0
+sub-002_T1,sub-002,29,31,22,22,T1
 ```
 
-It is the table of Example 2 with two more columns: the comparisons and correlations give the same results.
+It is the table of Example 2 with two more columns: the comparison and the correlations give the same results.
+`pair_by = 'subject'` is the column made from the file names, the same for both recordings of a subject.
 `'^MADRS$'` selects the per-recording column only; `'^MADRS'` would also test `MADRS T0` and `MADRS T1` against
-every recording's features.
+every recording's features. A score that changes between the recordings can be a paired covariate through its
+per-recording column (`'covariates', {{'MADRS'}}`: it enters as its change, T1 − T0).
 
-## Example 5: two recordings per subject, one row per subject, paired
+## Example 4: one group recorded twice, no subject table
 
-The table of Example 4 with the comparisons of Example 3:
+Without a table (`S.subs_info = ''`) the table is built from the file names: one row per recording and the columns
+of `S.id_fields`. The groups are the values of the token named as `S.group_column`, here the time. The design of
+Example 2 without the scores:
 
 ```matlab
-S.data           = '/path/to/recordings';
+S.data          = '/path/to/recordings';             % sub-001_T0_eeg.set, sub-001_T1_eeg.set, ...
+S.file_pattern  = {'*_eeg.set'};
+S.id_regexp     = '^(sub-\d+_T\d)';
+S.subs_info     = '';
+S.id_column     = 'ID';
+S.id_fields     = '(?<subject>sub-\d+)_(?<time>T\d)';
+S.group_column  = 'time';                            % the groups from the token time
+S.groups        = {'T0', 'T1'};
+S.comparisons   = struct('name', 'T1 - T0', 'A', {{'time', '==', 'T1'}}, 'B', {{'time', '==', 'T0'}}, ...
+    'pair_by', 'subject', 'change', {{}}, 'covariates', {{}});
+S.covariates    = {};                                % no scores without a table (and no correlations)
+```
+
+When `S.group_column` is not a token, the groups come from the start of the IDs, `S.groups` being their prefixes:
+recordings named `P01_eeg.set` and `C01_eeg.set` with `S.groups = {'C', 'P'}` are two groups.
+
+## Example 5: two groups recorded twice, the change compared between them
+
+Every patient is recorded at T0 and T1 around an active or a sham treatment (the arm). Each patient's change from T0
+to T1 is compared between the arms (group × change: an ANCOVA of the changes, with `S.covariates`). `subjects.csv`,
+one row per subject:
+
+```
+ID,arm,age,MADRS T0,MADRS T1
+sub-001,active,34,28,15
+sub-002,sham,29,31,27
+```
+
+```matlab
+S.data           = '/path/to/recordings';             % sub-001_T0_eeg.set, sub-001_T1_eeg.set, ...
 S.file_pattern   = {'*_eeg.set'};
 S.id_regexp      = '^(sub-\d+_T\d)';
 S.id_fields      = '(?<subject>sub-\d+)_(?<time>T\d)';
@@ -205,42 +217,25 @@ S.table_id_field = 'subject';
 S.wide_by        = 'time';
 S.subs_info      = fullfile(S.data, 'subjects.csv');
 S.id_column      = 'ID';
-S.group_column   = 'group';
-S.groups         = {'control', 'patient'};
-S.comparisons    = struct( ...
-    'name',       {'T1 - T0', 'patient - control (change T1 - T0)'}, ...
-    'A',          {{'time', '==', 'T1'}, {'group', '==', 'patient'}}, ...
-    'B',          {{'time', '==', 'T0'}, {'group', '==', 'control'}}, ...
-    'pair_by',    {'subject', 'subject'}, ...
-    'change',     {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, ...
-    'covariates', {{}, {}});
-S.covariates     = {'age'};
+S.group_column   = 'arm';                            % the groups are the arms
+S.groups         = {'sham', 'active'};               % reference group first
+S.comparisons    = struct('name', 'active - sham (change T1 - T0)', ...
+    'A', {{'arm', '==', 'active'}}, 'B', {{'arm', '==', 'sham'}}, ...
+    'pair_by', 'subject', 'change', {{{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, 'covariates', {{}});
+S.covariates     = {'age'};                          % the group x change comparison
+S.correlations   = struct('name', 'Symptoms at T0', 'columns', '^MADRS$', ...
+    'subjects', {{'time', '==', 'T0'}}, 'covariates', {{'age'}}, 'zero_as_missing', false);
 ```
 
-`pair_by = 'subject'` is the column made from the subject's row, the same for both recordings of a subject. A score
-that changes between the recordings can be a paired covariate through its per-recording column (`'covariates',
-{{'MADRS'}}`: it enters as its change, T1 − T0).
-
-## Example 6: no subject table
-
-Without a table (`S.subs_info = ''`) the table is built from the file names: one row per recording, the columns of
-`S.id_fields`, and the group from the start of the IDs (`S.groups` as prefixes) or from a token named as
-`S.group_column`:
-
-```matlab
-S.data          = '/path/to/recordings';             % P01_T0_eeg.set, C01_T0_eeg.set, ...
-S.file_pattern  = {'*_eeg.set'};
-S.id_regexp     = '^([PC]\d+_T\d)';
-S.subs_info     = '';
-S.id_column     = 'ID';
-S.id_fields     = '(?<subject>[PC]\d+)_(?<time>T\d)';
-S.group_column  = 'group';
-S.groups        = {'C', 'P'};                        % from the start of the IDs
-S.comparisons   = struct('name', 'T1 - T0', 'A', {{'time', '==', 'T1'}}, 'B', {{'time', '==', 'T0'}}, ...
-    'pair_by', 'subject', 'change', {{}}, 'covariates', {{}});
-S.covariates    = {};
-S.correlations  = S.correlations([]);                % no scores without a table
-```
+- `change` names the two recordings of each subject, the second condition to the first (T1 − T0); `A` and `B` name
+  the groups. A patient with one recording only is left out (named).
+- The correlation takes all the patients at T0, before the treatment.
+- The change within one arm is a paired comparison with the arm on both sides:
+  `A = {'time','==','T1'; 'arm','==','active'}`, `B = {'time','==','T0'; 'arm','==','active'}`, `pair_by = 'subject'`.
+- From a table with one row per recording (Example 2's, with a column `arm`): the same settings without
+  `S.table_id_field` and `S.wide_by`.
+- Comparisons of different kinds in one struct array: give every one the fields `pair_by`, `change` and
+  `covariates`.
 
 ## Blocks (sites, datasets)
 

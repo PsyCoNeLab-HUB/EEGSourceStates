@@ -335,7 +335,7 @@ root = fileparts(fileparts(mfilename('fullpath')));
 addpath(fullfile(root, 'examples'));
 cp = onCleanup(@() rmpath(fullfile(root, 'examples')));
 d = dir(fullfile(root, 'examples', 'settings_*.m'));
-verifyGreaterThanOrEqual(tc, numel(d), 7);
+verifyGreaterThanOrEqual(tc, numel(d), 6);
 for i = 1:numel(d)
     [~, name] = fileparts(d(i).name);
     S = verifyWarningFree(tc, @() check_settings(feval(name)), name);

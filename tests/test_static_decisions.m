@@ -1130,59 +1130,61 @@ verifyError(tc, @() check_settings(S2), 'check_settings:subject_rows');
 end
 
 function test_example_settings_of_each_design(tc)
-% examples/settings_one_row_per_*.m and settings_no_subject_table.m on the
-% recordings and tables their help describes (six patients and six controls
-% at T0 and T1, one control at T0 only): every recording finds its row, the
-% comparisons and the correlations have the sample sizes of their design
-% (pairs, changes per group, the patients at T0), and the table with one row
-% per subject gives the table with one row per recording
+% the examples of examples/ with two recordings per subject, on the
+% recordings and tables their help describes (twelve patients at T0 and
+% T1, one at T0 only; two arms of six in settings_group_by_change.m):
+% every recording finds its row, the comparison and the correlations have
+% the sample sizes of their design (pairs, changes per arm, the recordings
+% of each time point), the groups are the time points (the arms), the
+% table with one row per subject gives the table with one row per
+% recording, and without a table the groups are the time points of the
+% file names
 root = tc.TestData.root;
 addpath(fullfile(root, 'examples'));
 cp = onCleanup(@() rmpath(fullfile(root, 'examples')));
 d = fullfile(tc.TestData.out, 'examples_of_each_design', 'cleaned');
 mkdir(d);
 subjects = "sub-" + compose("%03d", (1:12)');
-group = [repmat("patient", 6, 1); repmat("control", 6, 1)];
+arm = repmat(["active"; "sham"], 6, 1);
 age = (31:42)';
-m0 = [28; 22; 30; 25; 19; 27; NaN(6, 1)];
-m1 = [15; 20; 18; 21; 12; 16; NaN(6, 1)];
+m0 = [28; 22; 30; 25; 19; 27; 31; 24; 26; 29; 21; 23];
+m1 = [15; 20; 18; 21; 12; 16; 27; 22; 25; 26; 20; NaN];
 for k = 1:12
     writelines("x", fullfile(d, subjects(k) + "_T0_eeg.set"));
     if k < 12, writelines("x", fullfile(d, subjects(k) + "_T1_eeg.set")); end
 end
 long = table([subjects + "_T0"; subjects + "_T1"], [subjects; subjects], [repmat("T0", 12, 1); repmat("T1", 12, 1)], ...
-    [group; group], [age; age], [m0; m1], 'VariableNames', {'ID', 'subject', 'time', 'group', 'age', 'MADRS'});
+    [age; age], [m0; m1], 'VariableNames', {'ID', 'subject', 'time', 'age', 'MADRS'});
 writetable(long, fullfile(d, 'long.csv'));
-wide = table(subjects, group, age, m0, m1, 'VariableNames', {'ID', 'group', 'age', 'MADRS T0', 'MADRS T1'});
+wide = table(subjects, age, m0, m1, 'VariableNames', {'ID', 'age', 'MADRS T0', 'MADRS T1'});
 writetable(wide, fullfile(d, 'wide.csv'));
+arms = table(subjects, arm, age, m0, m1, 'VariableNames', {'ID', 'arm', 'age', 'MADRS T0', 'MADRS T1'});
+writetable(arms, fullfile(d, 'arms.csv'));
 w = warning('off', 'all');  cw = onCleanup(@() warning(w));        % the pairs of the made-up recordings are few
-designs = {'settings_one_row_per_recording', 'long.csv', ["6 + 6"; "6"]; ...
-           'settings_one_row_per_recording_paired', 'long.csv', ["11 pairs"; "6 + 5"; "6"]; ...
-           'settings_one_row_per_subject', 'wide.csv', ["6 + 6"; "6"]; ...
-           'settings_one_row_per_subject_paired', 'wide.csv', ["11 pairs"; "6 + 5"; "6"]};
-used = cell(1, 2);
+designs = {'settings_one_row_per_recording_paired', 'long.csv', ["11 pairs"; "12"; "11"], [12, 11]; ...
+           'settings_one_row_per_subject_paired', 'wide.csv', ["11 pairs"; "12"; "11"], [12, 11]; ...
+           'settings_group_by_change', 'arms.csv', ["6 + 5"; "12"], [11, 12]};
 for c = 1:size(designs, 1)
     S = check_settings(feval(designs{c, 1}, d, fullfile(d, designs{c, 2})));
     verifyEqual(tc, S.results, fullfile(fileparts(d), 'results'), designs{c, 1});
     [txt, r] = evalc('check_subject_table(S)');
     verifySubstring(tc, txt, '23 recordings, 23 with a row', designs{c, 1});
+    verifyEqual(tc, r.n_group, designs{c, 4}, designs{c, 1});
     verifyEqual(tc, r.sizes.n, designs{c, 3}, designs{c, 1});
     verifyTrue(tc, all(r.sizes.testable), designs{c, 1});
-    if c >= 3
+    if c >= 2
         verifySubstring(tc, txt, 'one row per subject (S.table_id_field = ''subject''): 12 subjects with recordings, 23 recordings');
-        used{c - 2} = r.table_used;
     end
+    if c == 2, T = r.table_used; end
 end
-verifyEqual(tc, used{1}, used{2});
-T = used{1};
 L = long(ismember(long.ID, T.ID), :);
 [~, i] = sort(L.ID);  L = L(i, :);  [~, j] = sort(T.ID);  T = T(j, :);
-for col = ["ID", "subject", "time", "group", "age", "MADRS"]              % the table of one row per recording
+for col = ["ID", "subject", "time", "age", "MADRS"]                    % the table of one row per recording
     verifyEqual(tc, T.(col), L.(col), col);
 end
 d2 = fullfile(tc.TestData.out, 'examples_of_each_design', 'no_table', 'cleaned');
 mkdir(d2);
-for n = reshape(["P01", "P02", "P03", "C01", "C02", "C03"] + ["_T0"; "_T1"] + "_eeg.set", 1, [])
+for n = reshape("sub-" + compose("%03d", (1:6)') + ["_T0", "_T1"] + "_eeg.set", 1, [])
     writelines("x", fullfile(d2, n));
 end
 S = check_settings(settings_no_subject_table(d2));

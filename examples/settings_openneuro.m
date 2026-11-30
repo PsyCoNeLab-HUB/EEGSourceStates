@@ -33,14 +33,13 @@ function S = settings_openneuro(data, subject_table)
 %   age, sex and dataset; correlations in the patients with symptoms and
 %   cognition, age and dataset partialled out, then also CPZ (pooling the
 %   datasets assumes that no participant is in both: their IDs differ).
-%   Outputs in results_openneuro/.
-%       addpath('examples');  S = setup_toolboxes(settings_openneuro('/data/openneuro_fep'));
-%       run_all(S);  compute_modkmeans_states_meta_crit(S);  run_statistics(S);
+%   Outputs in results_openneuro/, next to the code folder.
+%       addpath('examples');  run_full_pipeline(settings_openneuro('/data/openneuro_fep'));
 S = pipeline_settings();
 project = fileparts(S.root);
 if nargin < 1 || isempty(data), data = fullfile(project, 'Datasets_OpenNeuro'); end
 if nargin < 2 || isempty(subject_table), subject_table = fullfile(data, 'subjects.csv'); end
-S.results = fullfile(S.root, 'results_openneuro');
+S.results = fullfile(project, 'results_openneuro');   % outside the code folder
 
 %% Recordings
 S.data          = data;
