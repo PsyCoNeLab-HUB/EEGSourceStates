@@ -679,6 +679,38 @@ verifyGreaterThan(tc, lg2.Position(4), 0);
 verifyEqual(tc, fig2.Position(4), 300 + lg2.Position(4), 'AbsTol', 1e-9);
 end
 
+function test_edges_on_a_shared_scale(tc)
+% with a shared scale (wmax), an edge half as strong as wmax is drawn
+% thinner and lighter than with the panel's own scale, where it is the
+% largest; larger than wmax: drawn as wmax; the connectograms and brain
+% views alike
+nodes = tc.TestData.nodes;
+A = zeros(68);  A(1, 2) = 0.5;  A = A + A';
+G = struct('vertices', [0 0 0; 1 0 0; 0 1 0; 0 0 1], 'faces', [1 2 3; 1 2 4; 1 3 4; 2 3 4]);
+xyz = [nodes.x_mni, nodes.y_mni, nodes.z_mni];
+fig = figure('Visible', 'off');
+c = onCleanup(@() close(fig));
+draw = {@(ax, varargin) circular_graph(ax, A, nodes, 'rsn_yeo7', 'weight', varargin{:}), ...
+    @(ax, varargin) glass_brain(ax, G, xyz, A, network_colours(network_labels(nodes.rsn_yeo7)), 'top', ...
+    'weight', varargin{:})};
+for d = 1:2
+    w = zeros(1, 3);  grey = w;
+    scales = {{}, {1}, {0.25}};                             % own, shared (2 x the edge), below the edge
+    for s = 1:3
+        ax = axes(fig); %#ok<LAXES>
+        draw{d}(ax, scales{s}{:});
+        e = findobj(ax, 'Type', 'line');
+        if d == 1, e = e([e.LineWidth] ~= 3); end          % not the network arcs
+        verifyNumElements(tc, e, 1);
+        w(s) = e.LineWidth;  grey(s) = e.Color(1);
+        delete(ax);
+    end
+    verifyLessThan(tc, w(2), w(1));
+    verifyGreaterThan(tc, grey(2), grey(1));               % lighter
+    verifyEqual(tc, [w(3), grey(3)], [w(1), grey(1)], 'AbsTol', 1e-12);
+end
+end
+
 %% Synthetic data
 %% Small or unusual datasets
 function test_temporal_channels_with_old_names(tc)

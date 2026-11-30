@@ -7,6 +7,8 @@ function cortex_view(ax, geo, P, clim, cmap, view_name)
 %   P.val    one value per region (NaN: grey), coloured on clim with cmap;
 %   P.sig, P.clu   regions marked by a filled dot (significant) or an open
 %            circle (in a significant cluster); the other regions are paler
+%            (their colour 60% of its own, 40% grey: a figure that draws
+%            them says so in its note, as psd_figures' mark_note)
 %   P.vertex (optional) one value per vertex of the cortex instead: the
 %            colour follows the vertices (interpolated inside each
 %            triangle), no region is paler or marked (P.val, P.sig and

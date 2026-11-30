@@ -1,4 +1,4 @@
-function glass_brain(ax, G, xyz, A, rgb, view_name, mode)
+function glass_brain(ax, G, xyz, A, rgb, view_name, mode, wmax)
 %GLASS_BRAIN Edges and regions inside a transparent cortex (BrainNet Viewer style).
 %   glass_brain(ax, G, xyz, A, rgb, view_name, mode): the cortex of G
 %   (atlas_regions: ICBM152 in MNI mm), the regions at XYZ (MNI) with
@@ -6,10 +6,14 @@ function glass_brain(ax, G, xyz, A, rgb, view_name, mode)
 %   weight of their edges, and the nonzero edges of A as straight lines;
 %   mode 'weight' (grey) or 'signed' (red positive, blue negative:
 %   edge_colours), as in circular_graph; edges that are not numbers are
-%   not drawn. view_name: 'left', 'right' or 'top'. Drawn with MATLAB
-%   only: BrainNet Viewer 1.7 (2019) stops in R2026a (its whitebg call), so
-%   it cannot make these images in batch; its .node/.edge files are still
-%   written (compute_export_nodes_edges) for use on an older MATLAB.
+%   not drawn. view_name: 'left', 'right' or 'top'.
+%   glass_brain(..., wmax): the absolute weight drawn darkest and widest,
+%   shared by several panels so that they compare (default, or empty: the
+%   largest of A, each panel its own scale), as in circular_graph.
+%   Drawn with MATLAB only: BrainNet Viewer 1.7 (2019) stops in R2026a
+%   (its whitebg call), so it cannot make these images in batch; its
+%   .node/.edge files are still written (compute_export_nodes_edges) for
+%   use on an older MATLAB.
 n = size(xyz, 1);
 hold(ax, 'on');
 patch(ax, 'Faces', G.faces, 'Vertices', G.vertices, 'FaceColor', [0.82 0.82 0.82], ...
@@ -20,10 +24,10 @@ A(1:n + 1:end) = 0;
 w = A(sub2ind([n n], i, j));
 [~, o] = sort(abs(w));
 i = i(o); j = j(o); w = w(o);
-wmax = max(abs(w));
+if nargin < 8 || isempty(wmax) || ~(wmax > 0), wmax = max(abs(w)); end   % own scale
 ec = edge_colours();
 for e = 1:numel(w)
-    s = abs(w(e)) / wmax;
+    s = min(1, abs(w(e)) / wmax);
     if strcmp(mode, 'signed')
         c = ec.positive;                              % the edge's colour (rgb stays the regions')
         if w(e) < 0, c = ec.negative; end

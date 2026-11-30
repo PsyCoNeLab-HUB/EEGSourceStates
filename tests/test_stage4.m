@@ -328,6 +328,66 @@ near = @(c) any(all(abs(img - reshape(c, 1, 1, 3)) < 30, 3), 'all');
 verifyTrue(tc, near([213 94 0]) && ~near([0 114 178]));
 end
 
+function test_figures_show_what_was_tested(tc)
+% scatter plots: each group's points adjusted as tested (their r is the
+% r in the legend), each group's own partial r and p in the legend (that of
+% partialcorr on the group alone), the tested subjects' r and family-wise p
+% those of the table, the BNS in the title; box plots: the n of the units
+% tested (a patient without age is left out, as by the test); paired: g_av
+% and d_z; group x change: the groups named from 'A - B (change ...)'
+[S, F, T] = simulated_study(tc, 20, 7);
+S.figures = true;  S.alpha = 1;
+S.correlations = S.correlations(2);  S.correlations.columns = '^PSYRATS_AudHall_Scale$';
+S.comparisons(2) = struct('name', 'patient older - patient younger', 'A', {{'group', '==', 'patient'; 'age', '>', 25}}, ...
+    'B', {{'group', '==', 'patient'; 'age', '<=', 25}});
+T.age(find(T.group == "patient", 1)) = NaN;          % one patient without age
+writetable(T, S.subs_info);
+[G, C, H] = permu_ttest_permu_corr_BNS(S, F, 'what', fullfile(tc.TestData.tmp, 'out_what'));
+cleanup = onCleanup(@() close([H.figure]));
+i = find(C.Scale == "PSYRATS_AudHall_Scale" & C.state == 2);
+h = H([H.file] == string(family_figure_name(C, i)));
+tl = findobj(h.figure, 'Type', 'tiledlayout');
+verifySubstring(tc, string(tl.Title.String), "BNS 2");
+verifyFalse(tc, contains(lower(strjoin(string(tl.Title.String))), "state"));
+ax = findobj(tl, 'Type', 'axes');
+ax = ax(arrayfun(@(a) string(a.Title.String) == "patient older - patient younger", ax));
+lg = string(ax.Legend.String);
+verifyNumElements(tc, lg, 3);                       % older, younger, and the tested patients (dashed)
+y = F.value(F.feature == "Coverage" & F.state == 2);
+[~, r] = ismember(T.ID, F.id(F.feature == "Coverage" & F.state == 2));
+y = y(r);
+for e = 1:2                                         % each group: drawn r = legend r = partialcorr
+    o = ax.Legend.PlotChildren(e);
+    shown = str2double(regexp(lg(e), '(?<=r = )-?[0-9.]+', 'match', 'once'));
+    verifyEqual(tc, corr(o.XData(:), o.YData(:)), shown, 'AbsTol', 0.006);
+    if e == 1, m = T.group == "patient" & T.age > 25; else, m = T.group == "patient" & T.age <= 25; end
+    verifyEqual(tc, partialcorr(T.PSYRATS_AudHall_Scale(m), y(m), T.age(m)), shown, 'AbsTol', 0.006);
+    verifySubstring(tc, lg(e), "partial r");
+    verifySubstring(tc, lg(e), ", p = ");
+end
+verifySubstring(tc, lg(3), sprintf('partial r = %.2f', C.r(i)));
+verifySubstring(tc, lg(3), sprintf('family-wise p = %.4f', C.p_maxT_family(i)));
+verifySubstring(tc, lg(3), sprintf('(n = %d)', C.n(i)));
+k = find(G.Comparison == "patient - control" & G.state == 1);
+h = H([H.file] == string(family_figure_name(G, k)));
+ax = findobj(h.figure, 'Type', 'axes');
+verifyEqual(tc, string(ax.XTickLabel(:))', ["patient (n = " + G.N_A(k) + ")", "control (n = " + G.N_B(k) + ")"]);
+verifyEqual(tc, G.N_A(k), 19);                      % the patient without age left out
+verifySubstring(tc, strjoin(string(ax.Subtitle.String)), "adjusted g");
+[S, F] = paired_study(tc, 8, 3);
+S.figures = true;  S.alpha = 1;
+S.comparisons(2).name = 'patient - control (change T1 - T0)';
+[~, ~, ~, H] = evalc('permu_ttest_permu_corr_BNS(S, F, ''pf'', fullfile(tc.TestData.tmp, ''out_paired_fig''))');
+cleanup2 = onCleanup(@() close([H.figure]));
+h = H(startsWith([H.file], "pf_T1_T0_"));
+verifySubstring(tc, strjoin(string(findobj(h(1).figure, 'Type', 'axes').Subtitle.String)), "g_av");
+verifySubstring(tc, strjoin(string(findobj(h(1).figure, 'Type', 'axes').Subtitle.String)), "d_z");
+h = H(contains([H.file], "change"));
+ticks = string(findobj(h(1).figure, 'Type', 'axes').XTickLabel(:))';
+verifyTrue(tc, startsWith(ticks(1), "patient (n = ") && startsWith(ticks(2), "control (n = "));
+verifySubstring(tc, string(findobj(h(1).figure, 'Type', 'axes').YLabel.String), "(T1 - T0)");
+end
+
 function test_without_covariates_welch(tc)
 [S, F] = simulated_study(tc, 20, 8);
 S.covariates = {};
@@ -547,6 +607,42 @@ verifyTrue(tc, all(isnan(P2.p_compact)) && all(isnan(P2.q_compact)));
 verifyLessThan(tc, P2.q_within(P2.network == "VIS" & P2.state == 1), 0.01);
 end
 
+function test_network_profiles_other_and_one_region_networks(tc)
+% "other" in any case and a blank cell are no network, as in the figures
+% (network_labels); an assignment without a network of 2 or more regions
+% is left out, not an error; a bar figure per assignment with S.figures,
+% none without
+S = tc.TestData.S;
+S.results = fullfile(tc.TestData.tmp, 'rsn_other');
+S.run_name = 'rsn_other_test';
+S.figures = false;
+T = readtable(S.network_table, 'TextType', 'string');
+T = T(:, {'label', 'x_mni', 'y_mni', 'z_mni', 'rsn_yeo7'});
+n = height(T);
+vis = find(T.rsn_yeo7 == "VIS");
+T.rsn_yeo7(vis(1)) = "other";  T.rsn_yeo7(vis(2)) = "OTHER";  T.rsn_yeo7(vis(3)) = "";
+T.rsn_single = "N" + (1:n)';                             % every network one region
+S.network_table = fullfile(tc.TestData.tmp, 'other_labels.csv');
+writetable(T, S.network_table);
+rng(13);
+M = 0.3 + 0.02 * rand(n, n, 2);
+for k = 1:2, M(:, :, k) = (M(:, :, k) + M(:, :, k)') / 2; end
+results = struct('mean_wpli_maps', M, 'roi_labels', {cellstr(T.label)});
+out = fullfile(bns_run_dir(S), 'Results');
+mkdir(out);
+save(fullfile(out, 'CAT_IC_dyn_test.mat'), 'results');
+P = node_strength_RSN(S, 'test');
+verifyEqual(tc, unique(string(P.assignment)), "rsn_yeo7");
+verifyFalse(tc, any(ismember(lower(strtrim(string(P.network))), ["other", ""])));
+verifyEqual(tc, P.n_nodes(P.network == "VIS" & P.state == 1), numel(vis) - 3);
+fig = fullfile(analysis_dir(S), 'Network visualization', 'test');
+verifyEmpty(tc, dir(fullfile(fig, 'BNS_RSN_*.png')));
+S.figures = true;
+node_strength_RSN(S, 'test');
+verifyTrue(tc, isfile(fullfile(fig, 'BNS_RSN_rsn_yeo7_test.png')));
+verifyFalse(tc, isfile(fullfile(fig, 'BNS_RSN_rsn_single_test.png')));
+end
+
 function test_subject_state_contrasts(tc)
 % each state's mean minus the recording's mean; too few windows: NaN
 X = [1 2; 3 4; 5 6; 7 8];
@@ -612,6 +708,56 @@ verifyEqual(tc, size(maps.t), [n n 2]);
 s2 = P(P.assignment == "rsn_yeo7" & P.state == 2, :);
 verifyGreaterThan(tc, min(s2.q_spin), 0.05);
 verifyEqual(tc, height(s2), 28);                         % 7 networks and 21 pairs
+end
+
+function test_network_block_tests_leave_out_other(tc)
+% a blank or missing cell and "other" in any case are no network, as in
+% the connectograms (network_labels): no block of theirs
+S = tc.TestData.S;
+T = readtable(S.network_table, 'TextType', 'string');
+T = T(:, {'label', 'rsn_yeo7'});
+n = height(T);
+T.rsn_yeo7(1) = "other";  T.rsn_yeo7(2) = "";  T.rsn_yeo7(3) = missing;  T.rsn_yeo7(4) = " OTHER";
+rng(6);
+C = single(0.02 * randn(n * (n - 1) / 2, 1, 5));
+P = network_block_tests(C, T, struct('sphere', []), struct('n_perm', 20, 'n_boot', 5, 'seed', 1));
+nets = setdiff(unique(network_labels(T.rsn_yeo7)), "Other");
+verifyEqual(tc, unique([P.network_a; P.network_b]), nets);
+verifyEqual(tc, height(P), numel(nets) * (numel(nets) + 1) / 2);
+end
+
+function test_state_network_contrast_figure_grey_where_not_tested(tc)
+% a state in no recording (state 2) has no z: its panel of the block
+% figure is the axes' grey ("not tested"), not the colour of a z (the
+% contrasts read from the cache of a stage 3 run)
+S = tc.TestData.S;
+S.results = fullfile(tc.TestData.tmp, 'blocks');
+S.run_name = 'blocks_test';
+S.figures = true;
+S.network_tests.n_perm = 50;  S.network_tests.n_boot = 5;
+T = readtable(S.network_table, 'TextType', 'string');
+T = T(:, {'label', 'x_mni', 'y_mni', 'z_mni', 'rsn_yeo7'});
+S.network_table = fullfile(tc.TestData.tmp, 'blocks_networks.csv');
+writetable(T, S.network_table);
+n = height(T);
+results = struct('mean_wpli_maps', zeros(n, n, 2), 'roi_labels', {cellstr(T.label)});
+run_id = 'r1';
+out = fullfile(bns_run_dir(S), 'Results');
+mkdir(out);
+save(fullfile(out, 'CAT_IC_dyn_b.mat'), 'results', 'run_id');
+rng(7);
+C = single(0.02 * randn(n * (n - 1) / 2, 2, 12));
+C(:, 2, :) = NaN;
+n_win = [20 * ones(1, 12); zeros(1, 12)];
+min_windows = S.network_tests.min_windows;
+vis = fullfile(analysis_dir(S), 'Network visualization', 'b');
+mkdir(vis);
+save(fullfile(vis, 'state_contrasts_b.mat'), 'C', 'n_win', 'run_id', 'min_windows');
+P = state_network_contrast(S, 'x', 'y', 'b');
+verifyTrue(tc, all(isnan(P.z_random(P.state == 2))) && ~any(isnan(P.z_random(P.state == 1))));
+I = imread(fullfile(vis, 'BNS_network_blocks_rsn_yeo7_b.png'));
+grey = all(I == 204, 3);                                 % the axes' grey (0.8)
+verifyGreaterThan(tc, nnz(grey), 0.1 * numel(grey));
 end
 
 function test_state_figures_and_deviation_files(tc)

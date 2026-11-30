@@ -297,12 +297,20 @@ for b = 1:numel(S.bands)
         end
         for k = 1:size(runs, 1)
             t0 = tic;
+            fig_err = [];
             try
-                [G, C] = runs{k, 2}();
+                if strcmp(runs{k, 1}, 'window_measures')   % its figure's failure apart: not the family's
+                    [G, C, fig_err] = runs{k, 2}();
+                else
+                    [G, C] = runs{k, 2}();
+                end
             catch err                              % one family failing does not stop the others
                 failures = note_failure(failures, sprintf('%s: %s', tag, runs{k, 1}), err, stop);
                 summary(end + 1, :) = {string(tag), string(runs{k, 1}), NaN, NaN, NaN, NaN}; %#ok<AGROW>
                 continue
+            end
+            if ~isempty(fig_err)
+                failures = note_failure(failures, sprintf('%s: state region power figure', tag), fig_err, stop);
             end
             done(end + 1) = struct('tag', string(tag), 'dir', fullfile(out, tag), 'G', G, 'C', C); %#ok<AGROW>
             nG = 0; nC = 0; nGt = n_tests(G); nCt = n_tests(C);
@@ -367,6 +375,9 @@ for b = 1:numel(S.bands)
             catch err
                 name = func2str(steps{k});
                 if contains(name, 'plot_state_networks'), name = 'state network figures'; end   % figures only
+                if endsWith(err.identifier, ':figure')   % its tables written, then a figure failed
+                    name = [extractBefore(err.identifier, ':') ' figure'];
+                end
                 failures = note_failure(failures, sprintf('%s: %s', tag, name), err, stop);
             end
         end

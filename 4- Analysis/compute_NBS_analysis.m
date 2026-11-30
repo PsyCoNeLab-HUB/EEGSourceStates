@@ -37,7 +37,8 @@ function [R, E] = compute_NBS_analysis(S, D, k, T, nodes, Gatlas, out, which_sta
 %   - network enrichment (network_enrichment): which networks and pairs of
 %     networks concentrate the edge statistics, against random and spin
 %     (rotated) network labels;
-%   - every edge's group means, difference, G and its z.
+%   - every edge's group means, difference, G and its z (those of the NBS
+%     test: with blocks, its variance groups; given_statistics).
 %   With S.exchangeability_blocks, permutations within the blocks and a
 %   variance group per group x block (welch_G with labels, PALM's -eb and
 %   -vg; sign flips need no blocks: each recording is flipped on its own).
@@ -90,7 +91,7 @@ for c = 1:numel(S.comparisons)
         if any(inA & inB), error('compute_NBS_analysis:comparison', '%s: subjects in both groups', cmp.name); end
     end
     [~, U] = evalc('comparison_units(T, cmp, blocks, S.id_column)');   % its notes: given by the feature families
-    names = split(string(cmp.name), " - ");
+    names = split(regexprep(string(cmp.name), '\s*\([^()]*\)$', ''), " - ");   % 'active - sham (change T1 - T0)'
     if numel(names) ~= 2, names = ["A"; "B"]; end
     contrasts = {sprintf('%s > %s', names(1), names(2)), 1; sprintf('%s > %s', names(2), names(1)), -1};
     enrich = struct('n_perm', S.enrichment.n_perm, 'seed', S.seed);
@@ -115,7 +116,8 @@ for c = 1:numel(S.comparisons)
         cvec = [0; 1; zeros(size(X, 2) - 2, 1)];
         blk = [];
         if ~isempty(U.blocks), b = zeros(nr, 1); b(U.rows) = U.blocks; blk = b(sel); end
-        G = welch_perm_stats(X, y(sel, :), cvec, inA(sel), S.nbs.perms, S.seed, S.group_test, blk);
+        [G, gobs] = welch_perm_stats(X, y(sel, :), cvec, inA(sel), S.nbs.perms, S.seed, S.group_test, blk);
+        enrich = given_statistics(enrich, G, gobs, n, ind_upper);   % the test's own (variance groups of the blocks)
         [P, stat, Gm] = network_enrichment(W(:, :, sel), X, inA(sel), nodes, Gatlas, enrich);
         mA = mean(W(:, :, inA & sel), 3);  mB = mean(W(:, :, inB & sel), 3);
         n_ab = [nnz(inA & sel), nnz(inB & sel)];
@@ -158,7 +160,8 @@ for c = 1:numel(S.comparisons)
             cvec = [0; 1; zeros(size(X, 2) - 2, 1)];
             blk = [];
             if ~isempty(U.blocks), blk = U.blocks(ok); end
-            G = welch_perm_stats(X, Dy, cvec, grp(ok), S.nbs.perms, S.seed, S.group_test, blk);
+            [G, gobs] = welch_perm_stats(X, Dy, cvec, grp(ok), S.nbs.perms, S.seed, S.group_test, blk);
+            enrich = given_statistics(enrich, G, gobs, n, ind_upper);
             [P, stat, Gm] = network_enrichment(Wd, X, grp(ok), nodes, Gatlas, enrich);
             mA = mean(Wd(:, :, grp(ok)), 3);  mB = mean(Wd(:, :, ~grp(ok)), 3);
             n_ab = [nnz(grp & ok), nnz(~grp & ok)];
@@ -209,7 +212,7 @@ ids = D.ids; roi_labels = D.roi_labels; settings_nbs = S.nbs; covariates = zname
 save(fullfile(out, ['NBS_' which_static '.mat']), 'nbs', 'ids', 'roi_labels', 'settings_nbs', 'covariates', 'measure');
 end
 
-function T = welch_perm_stats(X, Y, c, grp, perms, seed, null, blocks)
+function [T, g_obs] = welch_perm_stats(X, Y, c, grp, perms, seed, null, blocks)
 % (perms + 1) x edges, as NBSglm's test_stat: the Welch-type G of contrast c
 % (welch_G) as z on its own Aspin-Welch degrees of freedom (t_to_z, as
 % PALM) for the data (first row) and for perms draws of the residuals of
@@ -217,7 +220,8 @@ function T = welch_perm_stats(X, Y, c, grp, perms, seed, null, blocks)
 % signs, one per recording ('sign_flip', PALM's -ise), or permuted
 % ('permutation'); the same draw for every edge. blocks (optional, block
 % numbers): permutations within blocks (block_permutations) and variance
-% groups = group x block, as perm_ancova_maxT
+% groups = group x block, as perm_ancova_maxT; g_obs: the data's G (1 x
+% edges)
 if nargin < 8, blocks = []; end
 vg = grp;
 if ~isempty(blocks), vg = 2 * blocks(:) - 1 + double(grp(:)); end
@@ -229,6 +233,7 @@ n = size(Y, 1);
 T = zeros(perms + 1, size(Y, 2));
 [g, ~, df] = welch_G(Y, X, c, vg);
 T(1, :) = t_to_z(g, df);
+g_obs = g;
 for i = 1:perms
     if strcmp(null, 'sign_flip')
         Ystar = fit0 + r0 .* (2 * (rand(rs, n, 1) > 0.5) - 1);
@@ -241,6 +246,17 @@ for i = 1:perms
     T(i + 1, :) = t_to_z(g, df);
 end
 T(isnan(T)) = 0;                                 % as NBSglm: an undefined edge is not suprathreshold
+end
+
+function enrich = given_statistics(enrich, G, g_obs, n, ind_upper)
+% the edge statistics of the NBS test (its first row, z, and the data's G)
+% for network_enrichment and the edge figures: with exchangeability blocks
+% the test's variance groups are group x block, which network_enrichment
+% does not recompute (without blocks the same values)
+stat = zeros(n);  Gm = stat;
+g_obs(isnan(g_obs)) = 0;
+stat(ind_upper) = G(1, :);  Gm(ind_upper) = g_obs;
+enrich.stat = stat;  enrich.G = Gm;
 end
 
 function [T, t_obs] = paired_perm_stats(D, Z, centre, perms, seed)
@@ -336,10 +352,11 @@ for d = 1:numel(nbs)
     for h = hits'
         A = double(nbs(d).components{R.component(h)});
         A = (A | A') .* stat;
-        fig = figure('Visible', 'off', 'Color', 'w', 'Position', [100 100 1100 420]);
-        tl = tiledlayout(fig, 1, 2, 'TileSpacing', 'compact');
+        brain = ~isempty(Gatlas.vertices) && all(ismember({'x_mni', 'y_mni', 'z_mni'}, nodes.Properties.VariableNames));
+        fig = figure('Visible', 'off', 'Color', 'w', 'Position', [100 100 560 + 540 * brain 420]);
+        tl = tiledlayout(fig, 1, 1 + brain, 'TileSpacing', 'compact');   % no empty half without a brain view
         circular_graph(nexttile(tl), A, nodes, char(network_column(nodes)), 'signed');
-        if ~isempty(Gatlas.vertices) && all(ismember({'x_mni', 'y_mni', 'z_mni'}, nodes.Properties.VariableNames))
+        if brain
             glass_brain(nexttile(tl), Gatlas, [nodes.x_mni, nodes.y_mni, nodes.z_mni], A, ...
                 network_colours(flab), 'top', 'signed');
         end

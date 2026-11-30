@@ -543,7 +543,10 @@ reading any state result:
    other networks' colours kept apart; each region keeps its network's
    colour in every view, also where the edges are coloured by sign); the legend under each gives the
    networks' full names, the edge colours and, under the connectograms,
-   the key of the region labels.
+   the key of the region labels. The states' edges are drawn on one scale
+   in every panel of a row (connectograms) or figure (brain views), so a
+   state with weaker edges looks weaker. In `BNS_network_blocks_*`, grey
+   cells were not tested (a state in fewer than 3 recordings).
 
 ## 5. Settings
 
@@ -904,6 +907,17 @@ seeds and sizes (`tools/validation/README.md`).
   seed, the p values and bootstrap CIs of such families (in the PSD
   analysis and the spectral profile) differ from version 1.4.1's within
   Monte Carlo error; `g` does not.
+- Version 1.5.2 changes figures, and a few outputs. With
+  `S.exchangeability_blocks`, the NBS's `edges_<comparison>_<matrix>.csv`,
+  `enrichment_<matrix>.csv` and edge figures give the test's own statistic
+  (variances per group and block), not one computed without the blocks;
+  without blocks they are unchanged. In a network table, a blank cell and
+  "other" in any case are no network in `RSN_profile_<tag>.csv` and
+  `state_network_contrast_<tag>.csv` too, as in the figures (before, only
+  "Other" was left out). The PSD analysis's figures, the g columns of
+  `region_power_check.csv` and the means, g and r of
+  `vertex_values_<inverse>.mat` take only the recordings its tests use (a
+  group of `S.groups`); they change only when the table holds others.
 
 ## More detail
 
@@ -926,7 +940,7 @@ Cite EEGSourceStates as given in `CITATION.cff` (on GitHub: "Cite this
 repository"):
 
 > Aubonnet R (2026). *EEGSourceStates: EEG source connectivity and brain network
-> states.* Version 1.5.1, MATLAB software.
+> states.* Version 1.5.2, MATLAB software.
 > <https://github.com/PsyCoNeLab-HUB/EEGSourceStates>
 
 Please also cite:

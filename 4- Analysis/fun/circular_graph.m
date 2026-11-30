@@ -1,4 +1,4 @@
-function circular_graph(ax, A, nodes, net, mode)
+function circular_graph(ax, A, nodes, net, mode, wmax)
 %CIRCULAR_GRAPH Connectogram: regions on a circle, grouped by network, with the edges of A.
 %   circular_graph(ax, A, nodes, net, mode) draws the nonzero edges of A
 %   (regions x regions, symmetric) into the axes AX. Left-hemisphere
@@ -13,6 +13,11 @@ function circular_graph(ax, A, nodes, net, mode)
 %   mode 'weight': edges in grey, darker and wider when stronger;
 %   'signed': positive edges red, negative blue (edge_colours), wider when
 %   larger.
+%   circular_graph(..., wmax): the absolute weight drawn darkest and widest
+%   (larger ones are drawn as it), the same for several panels so that
+%   their edges compare (plot_state_networks: one per row of states);
+%   default, or empty: the largest absolute weight of A, so each panel has
+%   its own scale. The dots' sizes are relative within the panel either way.
 %   Each half of the circle is one hemisphere, its regions grouped by their
 %   own network: a region and its homologue can be in different networks,
 %   so mirrored positions need not hold the same region. The figure's
@@ -62,13 +67,13 @@ ec = edge_colours();
 w = A(sub2ind([n n], i, j));
 [~, o] = sort(abs(w));
 i = i(o); j = j(o); w = w(o);
-wmax = max(abs(w));
+if nargin < 6 || isempty(wmax) || ~(wmax > 0), wmax = max(abs(w)); end   % own scale
 t = linspace(0, 1, 40)';
 for e = 1:numel(w)
     p0 = xy(i(e), :);  p2 = xy(j(e), :);
     p1 = (p0 + p2) / 2 * (1 - norm(p0 - p2) / 2);          % near regions: shallow; far: through the centre
     c = (1 - t) .^ 2 .* p0 + 2 * (1 - t) .* t .* p1 + t .^ 2 .* p2;
-    s = abs(w(e)) / wmax;
+    s = min(1, abs(w(e)) / wmax);
     if strcmp(mode, 'signed')
         rgb = ec.positive;
         if w(e) < 0, rgb = ec.negative; end

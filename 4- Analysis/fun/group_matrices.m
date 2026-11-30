@@ -10,8 +10,10 @@ function group_matrices(S, D, k, T, nodes, file)
 %   compute it, e.g. the symmetric orthogonalisation with fewer
 %   independent signals than regions, or no window of the measure's
 %   length in any piece of the recording) are left out, as in the tests:
-%   n in each title counts the recordings drawn. Without any, no figure,
-%   and a warning.
+%   n in each title counts the recordings drawn (and the subjects, when a
+%   group holds several recordings of a subject: pair_by of a comparison).
+%   Colour bars: the measure for the groups, its difference A - B for the
+%   comparisons. Without any, no figure, and a warning.
 n = numel(D.roi_labels);
 nr = numel(D.ids);
 W = reshape(D.conn(k, :, :, :), n, n, nr);
@@ -24,13 +26,14 @@ if ~isempty(nets)
     [~, g] = ismember(lab, [nets; "Other"]);
     [~, order] = sort(g);
 end
-panels = {};  titles = {};  kinds = [];
+panels = {};  titles = {};  kinds = [];  bars = {};
 for g = 1:numel(S.groups)
     in = D.group(:) == g & has;
     if ~any(in), continue; end
     panels{end + 1} = mean(W(:, :, in), 3, 'omitnan'); %#ok<AGROW>
-    titles{end + 1} = sprintf('%s (n = %d)', S.groups{g}, nnz(in)); %#ok<AGROW>
+    titles{end + 1} = sprintf('%s (%s)', S.groups{g}, count_text(S, T, in)); %#ok<AGROW>
     kinds(end + 1) = 1; %#ok<AGROW>
+    bars{end + 1} = D.measures{k}; %#ok<AGROW>
 end
 for c = 1:numel(S.comparisons)
     cmp = S.comparisons(c);
@@ -42,11 +45,15 @@ for c = 1:numel(S.comparisons)
             if nnz(ok) < 2, continue; end
             panels{end + 1} = mean(Wd, 3, 'omitnan'); %#ok<AGROW>
             titles{end + 1} = sprintf('%s (%d pairs)', cmp.name, nnz(ok)); %#ok<AGROW>
+            bars{end + 1} = 'mean difference A - B'; %#ok<AGROW>
         else                                       % the groups' mean changes, A - B
             a = U.isA(ok);
             if nnz(a) < 2 || nnz(~a) < 2, continue; end
             panels{end + 1} = mean(Wd(:, :, a), 3, 'omitnan') - mean(Wd(:, :, ~a), 3, 'omitnan'); %#ok<AGROW>
-            titles{end + 1} = sprintf('%s (change)', cmp.name); %#ok<AGROW>
+            name = string(cmp.name);
+            if ~contains(lower(name), "change"), name = name + " (change)"; end   % not twice
+            titles{end + 1} = sprintf('%s (n = %d, %d)', name, nnz(a), nnz(~a)); %#ok<AGROW>
+            bars{end + 1} = 'difference of the mean changes, A - B'; %#ok<AGROW>
         end
         kinds(end + 1) = 2; %#ok<AGROW>
         continue
@@ -57,7 +64,8 @@ for c = 1:numel(S.comparisons)
     a = a(:) & has;  b = b(:) & has;
     if nnz(a) < 2 || nnz(b) < 2, continue; end
     panels{end + 1} = mean(W(:, :, a), 3, 'omitnan') - mean(W(:, :, b), 3, 'omitnan'); %#ok<AGROW>
-    titles{end + 1} = cmp.name; %#ok<AGROW>
+    titles{end + 1} = sprintf('%s (n = %d, %d)', cmp.name, nnz(a), nnz(b)); %#ok<AGROW>
+    bars{end + 1} = 'difference of the means, A - B'; %#ok<AGROW>
     kinds(end + 1) = 2; %#ok<AGROW>
 end
 v = cellfun(@(P) P(low), panels(kinds == 1), 'UniformOutput', false);
@@ -86,7 +94,9 @@ for p = 1:numel(panels)
     end
     set(h, 'AlphaData', ~isnan(P));
     axis(ax, 'square');
-    colorbar(ax);
+    cb = colorbar(ax);
+    cb.Label.String = bars{p};
+    cb.Label.Interpreter = 'none';
     title(ax, titles{p}, 'Interpreter', 'none');
     if ~isempty(nets)
         hold(ax, 'on');
@@ -109,6 +119,19 @@ if size(hz, 1) > 1, band = 'individual bands'; end
 title(tl, sprintf('%s, %s', D.measures{k}, band), 'Interpreter', 'none');
 exportgraphics(fig, file);
 close(fig);
+end
+
+function s = count_text(S, T, in)
+% 'n = 20', or 'n = 40 recordings of 20 subjects' when a subject has
+% several recordings among IN (the subject columns: pair_by of the
+% comparisons)
+s = sprintf('n = %d', nnz(in));
+for c = S.comparisons(:)'
+    if ~isfield(c, 'pair_by') || isempty(c.pair_by) || ~ismember(c.pair_by, T.Properties.VariableNames), continue; end
+    v = strtrim(string(T.(c.pair_by)(in)));
+    m = numel(unique(v(~ismissing(v) & v ~= "")));
+    if m < nnz(in), s = sprintf('n = %d recordings of %d subjects', nnz(in), m); return; end
+end
 end
 
 function m = diverging_map()

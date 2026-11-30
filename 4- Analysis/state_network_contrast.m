@@ -8,7 +8,7 @@ function P = state_network_contrast(S, inv, band, tag)
 %      (subject_state_contrasts; a state with fewer than
 %      S.network_tests.min_windows windows is left out for that recording);
 %   2. every network and pair of networks (each rsn_* column of
-%      S.network_table, "Other" left out) is scored by the mean t of its
+%      S.network_table, "Other" or blank left out) is scored by the mean t of its
 %      edges, and compared with random labels and with labels rotated on
 %      the sphere, which keep the spatial layout (spin test); the recordings
 %      are resampled to show how stable each label is (network_block_tests;
@@ -19,6 +19,9 @@ function P = state_network_contrast(S, inv, band, tag)
 %                                       (q_random without a spin test)
 %     state_contrast_<tag>.mat          the edge maps (mean contrast, t, recordings)
 %     BNS_network_blocks_<assignment>_<tag>.png  z of every block and state
+%                                       (grey: not tested, e.g. a state in too
+%                                       few recordings, or inside a network
+%                                       of one region)
 %     state_contrasts_<tag>.mat         the recordings' contrasts (reused while
 %                                       the stage 3 run and min_windows are the same)
 %   The states were made from these windows, so the edge t values are
@@ -29,6 +32,9 @@ function P = state_network_contrast(S, inv, band, tag)
 %   strongly connected in the state's mean connectivity, which is mostly
 %   the pattern common to all states. This function asks what changes
 %   when the brain is in the state, with the recordings as the units.
+%   A figure that fails stops the function only once every table is
+%   written, with the error state_network_contrast:figure (run_statistics
+%   lists it as a figure failure).
 check_state_outputs(S, tag);                         % the states of these settings and stage 1 outputs
 R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'results', 'run_id');
 results = R.results;
@@ -61,9 +67,17 @@ writetable(P, fullfile(out, ['state_network_contrast_' tag '.csv']));
 roi_labels = results.roi_labels; %#ok<NASGU>
 save(fullfile(out, ['state_contrast_' tag '.mat']), 'maps', 'n_win', 'roi_labels');
 write_labels(P, S.alpha, fullfile(out, ['state_network_labels_' tag '.txt']), ~isempty(G.sphere));
+fig_err = {};
 for a = unique(P.assignment)'
-    plot_blocks(P(P.assignment == a, :), S.alpha, ~isempty(G.sphere), ...
-        fullfile(out, sprintf('BNS_network_blocks_%s_%s.png', a, tag)), S.figures);
+    try                                              % the tables are written: a figure only
+        plot_blocks(P(P.assignment == a, :), S.alpha, ~isempty(G.sphere), ...
+            fullfile(out, sprintf('BNS_network_blocks_%s_%s.png', a, tag)), S.figures, a, tag);
+    catch err
+        fig_err{end + 1} = sprintf('%s: %s', a, err.message); %#ok<AGROW>
+    end
+end
+if ~isempty(fig_err)
+    error('state_network_contrast:figure', 'BNS_network_blocks figure failed (%s)', strjoin(fig_err, '; '));
 end
 end
 
@@ -133,14 +147,17 @@ function s = block_name(r)
 if r.network_a == r.network_b, s = char(r.network_a); else, s = char(r.network_a + "-" + r.network_b); end
 end
 
-function plot_blocks(Pa, alpha, spin, file, figures)
+function plot_blocks(Pa, alpha, spin, file, figures, assignment, tag)
+% z of every block in each state; a block without z (a state in fewer than
+% 3 recordings, the inside of a network of one region) is drawn grey, not
+% in the colour of a z, and a state without any z says "not tested"
 if ~figures, return; end
 zcol = 'z_spin'; qcol = 'q_spin'; lab = 'z against labels rotated on the sphere';
 if ~spin, zcol = 'z_random'; qcol = 'q_random'; lab = 'z against random labels'; end
 nets = unique([Pa.network_a; Pa.network_b], 'stable');
 K = max(Pa.state);
 lim = max(2, max(abs(Pa.(zcol))));
-fig = figure('Visible', 'off', 'Position', [50 50 290 * K 300], 'Color', 'w');
+fig = figure('Visible', 'off', 'Position', [50 50 max(290 * K, 480) 350], 'Color', 'w');
 tl = tiledlayout(fig, 1, K, 'TileSpacing', 'compact');
 for k = 1:K
     ax = nexttile(tl);
@@ -149,19 +166,26 @@ for k = 1:K
     [~, i] = ismember(r.network_a, nets);  [~, j] = ismember(r.network_b, nets);
     Z(sub2ind(size(Z), i, j)) = r.(zcol);  Z(sub2ind(size(Z), j, i)) = r.(zcol);
     Q(sub2ind(size(Q), i, j)) = r.(qcol);  Q(sub2ind(size(Q), j, i)) = r.(qcol);
-    imagesc(ax, Z, [-lim lim]);
+    h = imagesc(ax, Z, [-lim lim]);
+    h.AlphaData = ~isnan(Z);                         % NaN: transparent, on the grey axes
+    set(ax, 'Color', [0.8 0.8 0.8]);
     colormap(ax, diverging());
     [y, x] = find(Q < alpha);
     hold(ax, 'on');
     plot(ax, x, y, 'k*', 'MarkerSize', 5);
     set(ax, 'XTick', 1:numel(nets), 'XTickLabel', nets, 'YTick', 1:numel(nets), 'YTickLabel', nets, ...
-        'FontSize', 7, 'XTickLabelRotation', 90);
+        'FontSize', 7, 'XTickLabelRotation', 90, 'TickLabelInterpreter', 'none');
     axis(ax, 'square');
-    title(ax, sprintf('State %d', k), 'FontSize', 9);
+    if all(isnan(Z(:)))
+        text(ax, (numel(nets) + 1) / 2, (numel(nets) + 1) / 2, sprintf('not tested\n(in %d recordings)', ...
+            max([0; r.n_recordings])), 'HorizontalAlignment', 'center', 'FontSize', 8);
+    end
+    title(ax, sprintf('BNS %d', k), 'FontSize', 9);
 end
 cb = colorbar(ax);
 cb.Label.String = lab;
-title(tl, sprintf('Change in the state, by network (* q < %.2f)', alpha), 'FontSize', 10);
+title(tl, {sprintf('%s, %s', strrep(tag, '_', ' '), assignment), 'change in each BNS, by network', ...
+    sprintf('* q < %.2f; grey: not tested', alpha)}, 'FontSize', 10, 'Interpreter', 'none');
 exportgraphics(fig, file, 'Resolution', 200);
 close(fig);
 end

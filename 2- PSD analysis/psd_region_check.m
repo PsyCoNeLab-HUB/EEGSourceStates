@@ -30,7 +30,10 @@ function C = psd_region_check(S, L, out)
 %       g_av, a group x change comparison: the g of the changes,
 %       psd_group_g) with each of the two: descriptive, not tested
 %   Written to <out>/region_power_check.csv; with S.figures, the median
-%   ratio on the cortex, figures/region_power_check_<inverse>.png. The log
+%   ratio on the cortex, figures/region_power_check_<inverse>.png (colours
+%   from 0 to 1, or to the largest ratio when one is above 1: scout
+%   functions 'max', 'power', 'rms'). The g are on the recordings the
+%   tests use (psd_groups). The log
 %   gives each inverse's median ratio per band and its five lowest regions.
 %   The resolution of the region signals (psd_point_spread: the inverse,
 %   the leadfield and the scout function, not the activity; with LCMV or
@@ -48,7 +51,8 @@ function C = psd_region_check(S, L, out)
 %     kept_whole_median, _q1, _q3        what is left of that activity in
 %       the region's own signal after cancellation (1: nothing cancels)
 %   with S.figures, figures/region_point_spread_<inverse>.png (own_share
-%   and kept_whole on the cortex); the log gives the median share and the
+%   and kept_whole on the cortex, both shares from 0 to 1); the log gives
+%   the median share and the
 %   five lowest regions, how many regions' central source shows most in
 %   another region, the regions whose whole-region activity does, and the
 %   five that cancel most. These describe the region signals, as stage 1
@@ -196,6 +200,11 @@ views = {'left lateral', 'left medial', 'right medial', 'right lateral', 'dorsal
 names = [views(1:4), {'dorsal (L | R)', 'ventral (R | L)'}];
 nv = numel(views);  nb = numel(bands);
 cmap = parula(256);
+% colours from 0 to 1, the bound of the linear scout functions ('mean',
+% 'pca'); with 'max', 'power' or 'rms' the ratio can exceed 1: up to the
+% largest, not clipped at 1
+top = 1;
+if ~any(strcmpi(S.scout_function, {'mean', 'pca'})), top = max([1; R(:)], [], 'omitnan'); end
 fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 nv * 215 + 80, 190 * nb + 60]);
 tl = tiledlayout(fig, nb, nv, 'TileSpacing', 'tight', 'Padding', 'compact');
 tl.OuterPosition = [0.03 0 0.97 1];                    % a left margin for the rows' names
@@ -205,7 +214,7 @@ for b = 1:nb
     vtx(in) = R(geo.region(in), b);
     for v = 1:nv
         ax = nexttile(tl);
-        cortex_view(ax, geo, struct('vertex', vtx), [0 1], cmap, views{v});
+        cortex_view(ax, geo, struct('vertex', vtx), [0 top], cmap, views{v});
         if v == 1, row_label(ax, bands(b)); end
         if b == 1, title(ax, names{v}, 'FontSize', 8, 'FontWeight', 'normal'); end
     end
@@ -213,9 +222,12 @@ end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
 cb.Label.String = 'signal / mean of the sources'' power';
+note = '1: the region''s sources act together; low: they cancel in the region''s signal';
+if top > 1
+    note = [note sprintf('; above 1 (up to %.2f): scout function ''%s'', not bounded by 1', top, S.scout_function)];
+end
 title(tl, {sprintf('%s: band power of each region''s signal over the mean of its sources'' power (median over recordings)', ...
-    Lk.inverse), '1: the region''s sources act together; low: they cancel in the region''s signal'}, ...
-    'FontSize', 10, 'Interpreter', 'none');
+    Lk.inverse), note}, 'FontSize', 10, 'Interpreter', 'none');
 exportgraphics(fig, fullfile(fig_dir, sprintf('region_power_check_%s.png', Lk.inverse)), 'Resolution', 150);
 close(fig);
 end
@@ -237,13 +249,14 @@ for b = 1:2
     vtx(in) = V(geo.region(in), b);
     for v = 1:nv
         ax = nexttile(tl);
-        cortex_view(ax, geo, struct('vertex', vtx), [0 1], parula(256), views{v});
+        cortex_view(ax, geo, struct('vertex', vtx), [0 1], parula(256), views{v});   % shares: 0 to 1
         if v == 1, row_label(ax, rows{b}); end
         if b == 1, title(ax, names{v}, 'FontSize', 8, 'FontWeight', 'normal'); end
     end
 end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
+cb.Label.String = 'share (1: all its own; nothing cancelled)';
 title(tl, {sprintf('%s: how much of each region''s signal comes from its own sources (median over recordings; descriptive)', ...
     Lk.inverse), ['own share: every source of the cortex active independently (1: nothing from elsewhere); ' ...
     'kept: the region active as a whole, after cancellation in its signal (1: nothing cancels)']}, ...

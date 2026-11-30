@@ -45,7 +45,10 @@ function tests = test_psd
 %     not finish too;
 %   - psd_partial_values (the scatter plots of the clusters of a
 %     correlation): the r drawn is the partial r on the covariates the test
-%     used, on the set's subjects.
+%     used, on the set's subjects;
+%   - the figures take the recordings of the tests only (psd_groups,
+%     psd_partial_values: a group of S.groups); psd_figures on made-up
+%     values of a paired and a group x change comparison.
 tests = functiontests(localfunctions);
 end
 
@@ -373,6 +376,109 @@ d = a - b;
 verifyEqual(tc, psd_group_g(Gr(2), y), hedges_g(d(1:4), d(5:9)), 'AbsTol', 1e-12);
 verifyEqual(tc, psd_group_g(Gr(3), y), hedges_g(y(Gr(3).in(:, 1)), y(Gr(3).in(:, 2))), 'AbsTol', 1e-12);
 verifyEqual(tc, psd_group_g(Gr(1), [y, 2 * y]), [1, 1] * psd_group_g(Gr(1), y), 'AbsTol', 1e-12);
+end
+
+function test_figures_take_the_recordings_of_the_tests(tc)
+% psd_groups, psd_partial_values: only the recordings the tests use (a
+% group of S.groups, as psd_statistics' in_groups), so a figure never shows
+% a recording the tests left out; the two sides' names without a trailing
+% note in brackets, else from single conditions 'column == value';
+% psd_group_g without pairs in a column: NaN, no error (gammaln)
+S = tc.TestData.S;
+rs = RandStream('mrg32k3a', 'Seed', 12);
+ids = compose("S%02d", (1:15)');
+grp = [repmat("HC", 6, 1); repmat("SZ", 6, 1); repmat("BP", 3, 1)];
+T = table(ids, grp, [repmat("T0", 9, 1); repmat("T1", 6, 1)], 20 + 40 * rand(rs, 15, 1), randn(rs, 15, 1), ...
+    'VariableNames', {'ID', 'group', 'time', 'age', 'score'});
+S.id_column = 'ID';  S.group_column = 'group';  S.groups = {'hc', 'SZ '};   % compared without case and spaces
+S.comparisons = struct('name', {'SZ - HC (all)', 'Baseline', 'T1 - T0'}, ...
+    'A', {{'group', '==', 'SZ'}, {'group', '==', 'SZ'}, {'time', '==', 'T1'}}, ...
+    'B', {{'group', '==', 'HC'}, {'group', '==', 'HC'}, {'time', '==', 'T0'}}, ...
+    'pair_by', '', 'change', {{}}, 'covariates', {{}});
+Lk = struct('ids', {cellstr(ids)});
+[Gr, keep] = psd_groups(S, T, Lk);
+verifyEqual(tc, keep, grp ~= "BP");
+verifyEqual(tc, Gr(1).sides, ["SZ", "HC"]);                    % the note in brackets left out
+verifyEqual(tc, Gr(2).sides, ["SZ", "HC"]);                    % from cmp.A and cmp.B
+verifyFalse(tc, any(Gr(3).in(grp == "BP", :), 'all'));         % T1 holds BP recordings too: left out
+verifyEqual(tc, sum(Gr(3).in, 1), [3, 9]);
+S.comparisons = S.comparisons([]);
+[G0, k0] = psd_groups(S, T, Lk);                               % no comparisons: the recordings of the tests
+verifyEqual(tc, G0.in, k0);
+S.correlations = struct('name', 'Scores', 'columns', '^score$', 'subjects', {{}}, 'covariates', {{'age'}}, ...
+    'zero_as_missing', false);
+y = 0.5 * T.score + 0.02 * T.age + 0.3 * randn(rs, 15, 1);
+[x, yy, adj] = psd_partial_values(S, T, ids, "score", y, "Scores", "age");
+in = ~isnan(x) & ~isnan(yy);
+verifyEqual(tc, in, grp ~= "BP");                              % BP: not in the tests, not drawn
+verifyEqual(tc, corr(x(in), yy(in)), partialcorr(T.score(in), y(in), T.age(in)), 'AbsTol', 1e-12);
+verifyEqual(tc, [mean(x(in)), mean(yy(in))], [mean(T.score(in)), mean(y(in))], 'AbsTol', 1e-12);   % units kept
+verifyEqual(tc, adj, ' (adjusted for age)');
+P = struct('kind', 'paired', 'pairs', [1 2; 3 4; 5 6], 'in', false(6, 2), 'isA', false(0, 1));
+Y = [randn(rs, 6, 1), nan(6, 1), [1; 2; NaN; NaN; NaN; NaN]];   % all, no pair, one pair
+g = psd_group_g(P, Y);
+verifyTrue(tc, isfinite(g(1)) && all(isnan(g(2:3))));
+end
+
+function test_figures_of_paired_and_change_designs(tc)
+% psd_figures on made-up values of a paired and a group x change comparison
+% (each subject's change per group, g_av and the g of the changes, the
+% covariates named from StatisticalTest, a cluster figure each), with a
+% subject of another group (left out); no error and the files written
+S = tc.TestData.S;
+rs = RandStream('mrg32k3a', 'Seed', 13);
+d = tempname;  mkdir(d);
+cw = onCleanup(@() rmdir(d, 's'));
+ns = 12;
+subj = [compose("s%02d", (1:ns)'); "x01"];
+arm = [repmat(["active"; "sham"], ns / 2, 1); "other"];
+ids = [subj + "_T0"; subj + "_T1"];
+T = table(ids, [subj; subj], [repmat("T0", ns + 1, 1); repmat("T1", ns + 1, 1)], [arm; arm], ...
+    20 + 40 * rand(rs, 2 * ns + 2, 1), 'VariableNames', {'ID', 'subject', 'time', 'arm', 'age'});
+S.subs_info = fullfile(d, 'subjects.csv');
+writetable(T, S.subs_info);
+S.data = fullfile(d, 'none');  S.id_column = 'ID';  S.group_column = 'arm';  S.groups = {'sham', 'active'};
+S.covariates = {'age'};  S.figures_within_family = false;
+S.comparisons = struct('name', {'active: T1 - T0', 'active - sham (change T1 - T0)'}, ...
+    'A', {{'time', '==', 'T1'; 'arm', '==', 'active'}, {'arm', '==', 'active'}}, ...
+    'B', {{'time', '==', 'T0'; 'arm', '==', 'active'}, {'arm', '==', 'sham'}}, 'pair_by', 'subject', ...
+    'change', {{}, {{'time', '==', 'T1'}, {'time', '==', 'T0'}}}, 'covariates', {{}});
+S.psd.bands = struct('name', {'theta', 'alpha'}, 'fmin', {4, 7}, 'fmax', {7, 13});
+S.psd.measures = {'absolute', 'aperiodic'};
+units = {'Fp1', 'Fp2', 'F3', 'F4', 'C3', 'C4', 'P3', 'P4', 'O1', 'O2'};
+n = numel(ids);  K = numel(units);  f = 1:0.5:30;
+pow = exp(randn(rs, n, K, 1) * 0.2) .* reshape(1 ./ f, 1, 1, []);
+M = struct('absolute', randn(rs, n, K, 2), 'exponent', 1 + 0.1 * randn(rs, n, K), ...
+    'offset', randn(rs, n, K), 'edges', repmat(reshape([4 7; 7 13], 1, 2, 2), n, 1, 1));
+Lk = struct('name', 'sensor', 'level', 'sensor', 'inverse', '', 'units', {units}, 'ids', ids, 'freq', f, ...
+    'pow', pow, 'flat', log10(pow) + 1, 'M', M); %#ok<NASGU> (used by evalc)
+G = table();
+tests = ["paired t, sign flips", ...
+    "change (time == T1) - (time == T0), ANCOVA (age), Welch-type G, Freedman-Lane sign flips"];
+for c = 1:2
+    X = table(repmat(string(S.comparisons(c).name), K, 1), repmat(tests(c), K, 1), (1:K)', randn(rs, K, 1), ...
+        (1:K)' <= 2, [1; 1; 1; zeros(K - 3, 1)], [true(3, 1); false(K - 3, 1)], rand(rs, K, 1), ...
+        [0.01; 0.01; 0.01; nan(K - 3, 1)], 'VariableNames', {'Comparison', 'StatisticalTest', 'state', 'g', ...
+        'significant', 'cluster', 'cluster_significant', 'p_maxT_family', 'cluster_p'});
+    G = [G; X]; %#ok<AGROW>
+end
+res = struct('family', 'psd_sensor_absolute_alpha', 'level', 'sensor', 'measure', 'absolute', 'band', 'alpha', ...
+    'dir', d, 'G', G, 'C', table());
+Cl = table(repmat("psd_sensor_absolute_alpha", 2, 1), ["sensor"; "sensor"], ["absolute"; "absolute"], ...
+    ["alpha"; "alpha"], ["comparison"; "comparison"], string({S.comparisons.name})', ["", ""]', [1; 1], [1; 1], ...
+    [3; 3], [9; 9], [0.01; 0.01], [0.5; 0.4], ["Fp1; Fp2; F3"; "Fp1; Fp2; F3"], [0.02; 0.02], [0.02; 0.02], ...
+    [true; true], ["g"; "g"], 'VariableNames', {'family', 'level', 'measure', 'band', 'kind', 'test', 'scale', ...
+    'cluster', 'sign', 'size', 'mass', 'cluster_p', 'mean_effect', 'units', 'cluster_q', 'cluster_p_bb', ...
+    'cluster_significant', 'mean_effect_is'});
+stats = struct('res', res, 'families', table(), 'summary', table(), 'clusters', Cl); %#ok<NASGU> (used by evalc)
+fig_dir = fullfile(d, 'figures');
+evalc('psd_figures(S, Lk, stats, fig_dir)');
+for fn = {'spectra_sensor_active_T1_T0.png', 'boxplots_sensor_absolute_active_T1_T0.png', ...
+        'boxplots_sensor_absolute_active_sham_change_T1_T0_.png', ...
+        'boxplots_sensor_aperiodic_alpha_active_sham_change_T1_T0_.png', 'map_sensor_absolute_active_T1_T0.png', ...
+        'map_sensor_absolute_active_sham_change_T1_T0_.png', 'cluster_sensor_1.png', 'cluster_sensor_2.png'}
+    verifyTrue(tc, isfile(fullfile(fig_dir, fn{1})), fn{1});
+end
 end
 
 function test_cluster_test_equals_fieldtrip(tc)

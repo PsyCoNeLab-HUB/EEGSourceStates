@@ -1,4 +1,4 @@
-function [G, C] = window_measures(S, inv, band, tag)
+function [G, C, fig_err] = window_measures(S, inv, band, tag)
 %WINDOW_MEASURES Band power, frequency and artefact indices of every clustered window (stage 4 family 'window_measures').
 %   [G, C] = window_measures(S, inv, band, tag) measures, in each window
 %   that stage 3 clustered (the windows of S.state_conn, stage 1's
@@ -35,7 +35,7 @@ function [G, C] = window_measures(S, inv, band, tag)
 %   all recordings and per group: which regions are stronger in a state,
 %   the region-level analogue of the source maps of EEG microstates
 %   (descriptive, not tested; with S.figures the z of every region in
-%   each state on the cortex, Network visualization/<tag>/
+%   each state with windows, on the cortex: Network visualization/<tag>/
 %   state_region_power_<tag>.png). These describe the region signals:
 %   a region's signal also holds activity that the inverse spreads from
 %   its neighbours, and its own sources cancel in it when their fields do,
@@ -45,6 +45,10 @@ function [G, C] = window_measures(S, inv, band, tag)
 %   Why: states of a continuum can follow the rhythm's strength, vigilance
 %   or artefacts rather than coupling; and connectivity measures depend on
 %   the signal's power.
+%   fig_err: the error of that figure if it failed (empty otherwise), so
+%   that run_statistics lists it as a figure failure while the family's
+%   tables and tests stand; without this output it is printed.
+fig_err = [];
 [subs, ids, group, files] = stage1_outputs(S, inv, band);
 n = numel(files);
 tag_ma = [file_tag(S.montages{1}) '_' file_tag(S.atlases{1})];
@@ -85,6 +89,8 @@ if isfile(x)
     res = load(x, 'results');
     res = res.results;
     K = size(res.maps, 3);
+    Kw = K;                                          % the states with windows (drawn), as the other
+    if isfield(res, 'mean_wpli_maps'), Kw = size(res.mean_wpli_maps, 3); end   % figures: the first Kw
     e = cumsum([0, res.sub_trials(:)']);
     for i = 1:numel(res.subjects)
         s = find(strcmp(subs, res.subjects{i}));
@@ -137,9 +143,9 @@ if height(BS)
         end
         if S.figures
             try
-                state_region_figure(S, A, roi, K, tag);
-            catch err
-                fprintf(2, 'State region power figure failed: %s\n', err.message);
+                state_region_figure(S, A(A.state <= Kw, :), roi, Kw, tag);
+            catch fig_err                            % a figure only: the tables and tests stand
+                if nargout < 3, fprintf(2, 'State region power figure failed: %s\n', fig_err.message); end
             end
         end
     end
@@ -219,7 +225,8 @@ end
 
 function state_region_figure(S, A, roi, K, tag)
 % the z of every region's power in each state (A: the "all" rows of BR)
-% on the cortex: one row per state, seen from the left, above and right
+% on the cortex: one row per state (the K states with windows), seen from
+% the left, above and right
 out = fullfile(analysis_dir(S), 'Network visualization', tag);
 if ~isfolder(out), mkdir(out); end
 geo = cortex_geometry(S, struct('level', 'source', 'units', {cellstr(roi')}));
@@ -233,7 +240,7 @@ if ~(e > 0), e = 1; end
 k = [5 48 97; 33 102 172; 67 147 195; 146 197 222; 209 229 240; 247 247 247; 253 219 199; 244 165 130; ...
     214 96 77; 178 24 43; 103 0 31] / 255;                % blue - white - red (as the PSD maps)
 cmap = interp1(linspace(0, 1, size(k, 1)), k, linspace(0, 1, 256));
-fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 3 * 230 + 110, 200 * K + 70]);
+fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 3 * 230 + 110, 200 * K + 100]);
 tl = tiledlayout(fig, K, 3, 'TileSpacing', 'tight', 'Padding', 'compact');
 for s = 1:K
     vtx = nan(size(geo.V, 1), 1);
@@ -243,8 +250,8 @@ for s = 1:K
         ax = nexttile(tl);
         cortex_view(ax, geo, struct('vertex', vtx), [-e e], cmap, views{v});
         if v == 1
-            label = sprintf('state %d', s);
-            if all(isnan(Z(:, s))), label = sprintf('state %d: too few recordings, not described', s); end
+            label = sprintf('BNS %d', s);
+            if all(isnan(Z(:, s))), label = sprintf('BNS %d: too few recordings, not described', s); end
             text(ax, 0, 1.02, label, 'Units', 'normalized', 'FontSize', 9, ...
                 'FontWeight', 'bold', 'VerticalAlignment', 'bottom');
         end
@@ -253,10 +260,12 @@ for s = 1:K
 end
 cb = colorbar(ax);
 cb.Layout.Tile = 'east';
-cb.Label.String = 'z (state - recording mean, in its SDs)';
-title(tl, {sprintf('%s: band power of each region''s signal in each state (mean z over recordings)', strrep(tag, '_', ' ')), ...
-    ['red: stronger in the state than in the recording overall; descriptive, not tested; a region''s signal also ' ...
-    'holds leakage from its neighbours (PSD: region_point_spread.csv)']}, 'FontSize', 10);
+cb.Label.String = 'z (BNS - recording mean, in its SDs)';
+title(tl, sprintf('%s: band power of each region''s signal in each BNS', strrep(tag, '_', ' ')), ...
+    'FontSize', 10, 'Interpreter', 'none');
+subtitle(tl, {'mean z over recordings; red: stronger in the BNS than in the recording overall', ...
+    'descriptive, not tested; a region''s signal also holds leakage from its neighbours', ...
+    '(PSD step: region_point_spread.csv)'}, 'FontSize', 8, 'Interpreter', 'none');
 exportgraphics(fig, fullfile(out, ['state_region_power_' tag '.png']), 'Resolution', 200);
 close(fig);
 end

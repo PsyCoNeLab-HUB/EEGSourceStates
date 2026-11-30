@@ -247,36 +247,53 @@ the alpha power measures for a band covering at least 2 Hz of 8–12 Hz,
 and the temporal high-frequency index for bands above 30 Hz (adjusting
 alpha power for alpha power leaves nothing to interpret).
 
-**4. Figures** (`psd_figures.m`, `S.figures`), per level and comparison:
+**4. Figures** (`psd_figures.m`, `S.figures`), per level and comparison,
+of the recordings the tests use (a row in the subject table and a group of
+`S.groups`):
 
 - `spectra_<level>_<cmp>.png`: each group's mean spectrum (± 95% CI) over
   the channels or regions, absolute and above the 1/f fit, the bands
-  marked;
+  marked (a group × change comparison: each group in each condition);
 - `boxplots_<level>_<measure>_<cmp>.png`: each band's measure averaged
-  over the channels or regions, per group, with Hedges' g (and
+  over the channels or regions, per group, with Hedges' g (a paired
+  comparison: each subject's two recordings joined by a line, `g_av`; a
+  group × change comparison: what was tested, each subject's change
+  C1 − C0, one box per group, the g of the changes); and
   `boxplots_<level>_aperiodic_alpha_<cmp>.png`: exponent, offset, alpha
-  frequency);
-- `map_<level>_<measure>_<cmp>.png`: maps of the tests' g (Hedges' g;
-  the adjusted g with `S.covariates`) for every band,
+  frequency (those of `S.psd.measures`);
+- `map_<level>_<measure>_<cmp>.png`: maps of the tests' g (Hedges' g,
+  `g_av` for a paired comparison, the g of the changes for a group ×
+  change comparison; "adjusted" when the test used covariates, named in
+  the title from its `StatisticalTest`, and a band whose test used others,
+  e.g. a measure's own covariate left out, says so in its panel) for every
+  band,
   on the scalp (FieldTrip topography of the cap) or on the cortex (six
   views: left lateral and medial, right medial and lateral, the whole
   cortex from above and from below, where the left is on the right; each
   region coloured by its g, those neither significant nor in a
-  significant cluster paler), significant channels or regions
+  significant cluster paler, as the note under the title says),
+  significant channels or regions
   (`significant`) marked with a filled dot, those in a significant cluster
   with an open circle; the same for the exponent, offset and alpha frequency
   (`map_<level>_aperiodic_alpha_<cmp>.png`); maps of r for a correlation
-  set and score when something is significant;
+  set and score when something is significant (partial r when the test
+  used covariates, named; Spearman r with `S.correlation_type =
+  'spearman'`);
 - `map_source_<inverse>_<measure>_<cmp>.fig` (and for the correlation
   maps): the same cortex maps in 3-D, one brain per band, to turn with the
   mouse in MATLAB (double-click the file, or `openfig`); the light follows
   the view. About 5 MB each;
 - `cluster_<level>_<n>.png`: each significant cluster's values, per group
-  (a comparison), or against the score (a correlation set): the cluster's
+  (a comparison; group × change: each subject's change, per group), or
+  against the score (a correlation set): the cluster's
   mean and the score, both adjusted for the covariates its test used (the
   `Covariates` column of the correlation table: those of the set, less the
-  measure's own and same-quantity ones and any left out as unusable), on
-  the set's subjects, so the partial r drawn is the one tested.
+  measure's own and same-quantity ones and any left out as unusable) and
+  their means added back (each axis in its units), on
+  the set's subjects, so the partial r drawn is the one tested; the title
+  names the mean effect as tested and the p that decides the cluster
+  (`cluster_p_bb`; in `within_family/`, `cluster_p` × the maps of its
+  family).
 
 With `S.figures_within_family` (the default), `figures/within_family/`
 holds what is significant within its family only, under the same file
@@ -308,7 +325,8 @@ the two band powers over the recordings (`ratio_median`, `ratio_q1`,
 relative and periodic power (`r_absolute`, ...), and for each comparison
 the unadjusted Hedges' g with each (`g_<measure>_signal`,
 `g_<measure>_vertex_mean`; descriptive). `figures/region_power_check_<inverse>.png`
-maps the median ratio; the log names the five lowest regions. A low ratio
+maps the median ratio (from 0 to 1; with `'max'`, `'power'` or `'rms'` up
+to the largest ratio); the log names the five lowest regions. A low ratio
 is not an error: the region's signal is what the connectivity of stage 1
 uses, and it keeps the part of the activity common to the region. A
 region whose g differs between the two holds sources that do not act
@@ -369,9 +387,11 @@ with each comparison's group means and Hedges' g (unadjusted) and each
 correlation's r (`S.correlation_type`, no covariates), as LORETA's maps.
 They are **descriptive, not tested**: the tests are on the channels and
 regions. Figures: `vertex_<measure>_<inverse>_<cmp>.png` (each group's
-mean and g per band; left, top and right views), the g maps in 3-D
+mean and g per band, `g_av` for a paired comparison; a group × change
+comparison: each group's mean change, blue-white-red about 0, and the g of
+the changes; left, top and right views), the g maps in 3-D
 (`.fig`), and `vertex_<measure>_<inverse>_r_<set>_<score>.png` (up to 10
-scores). They need one cortex for everyone (the shipped head, or
+scores). Only the recordings the tests use. They need one cortex for everyone (the shipped head, or
 `S.anatomy` without `S.anatomy_individual`); otherwise they are skipped
 with a message, and steps 1 to 5 are unchanged.
 

@@ -20,8 +20,15 @@ function P = node_strength_RSN(S, tag)
 %     the mean whole-brain node strength of each network's nodes is
 %     reported too (node_strength_mean);
 %   - regions matched to the table by label; any number of regions; state
-%     order from the file.
-%   Writes RSN_profile_<tag>.csv and a bar figure per assignment.
+%     order from the file; "Other", a blank cell and "other" in any case
+%     (network_labels, as the figures) are no network and left out; an
+%     assignment without a network of 2 or more regions is left out.
+%   Writes RSN_profile_<tag>.csv and, with S.figures, a bar figure per
+%   assignment (BNS_RSN_<assignment>_<tag>.png: the z of each network in
+%   each state, on the same axis in every panel; orange where q < S.alpha).
+%   A figure that fails stops the function only once the table is
+%   written, with the error node_strength_RSN:figure (run_statistics lists
+%   it as a figure failure).
 R = load(fullfile(bns_run_dir(S), 'Results', ['CAT_IC_dyn_' tag '.mat']), 'results');
 M = R.results.mean_wpli_maps;
 nodes = load_network_table(S, R.results.roi_labels);
@@ -44,14 +51,14 @@ assignments = string(nodes.Properties.VariableNames);
 assignments = assignments(startsWith(assignments, 'rsn_') & ~endsWith(assignments, {'_code', '_fraction', '_coverage'}));
 rows = {};
 for assignment = assignments
-    nets = unique(nodes.(assignment), 'stable');
-    nets = nets(nets ~= "Other");
+    lab = network_labels(nodes.(assignment));            % blank, "other": no network, as in the figures
+    nets = unique(lab(lab ~= "Other"), 'stable');
     for k = 1:size(M, 3)
         A = M(:, :, k);
         A(1:n + 1:end) = 0;
         strength = sum(A, 2);
         for nn = nets'
-            m = find(nodes.(assignment) == nn);
+            m = find(lab == nn);
             q = numel(m);
             if q < 2, continue; end
             obs = sum(A(m, m), 'all') / (q * (q - 1));
@@ -87,23 +94,53 @@ for a = unique(P.assignment)'
     P.q_compact(m) = fdr_bh(P.p_compact(m));
 end
 writetable(P, fullfile(out, ['RSN_profile_' tag '.csv']));
-for assignment = assignments
-    Pa = P(P.assignment == assignment, :);
-    K = max(Pa.state);
-    fig = figure('Visible', 'off', 'Position', [100 100 300 * K 320]);
-    for k = 1:K
-        subplot(1, K, k);
-        r = Pa(Pa.state == k, :);
-        if isempty(r), continue; end
-        if has_xyz, z = r.z_compact; q = r.q_compact; lab = 'compact random region sets';
-        else, z = r.z_within; q = r.q_within; lab = 'random region sets'; end
-        b = bar(categorical(r.network, r.network), z, 'FaceColor', 'flat');
-        b.CData = repmat([0.6 0.6 0.6], height(r), 1);
-        b.CData(q < S.alpha, :) = repmat([0.85 0.33 0.1], nnz(q < S.alpha), 1);   % q_FDR < alpha
-        ylabel(['z vs ' lab]);
-        title(sprintf('State %d', k));
-    end
-    exportgraphics(fig, fullfile(out, sprintf('BNS_RSN_%s_%s.png', assignment, tag)));
-    close(fig);
+for assignment = setdiff(assignments, P.assignment', 'stable')
+    fprintf('node_strength_RSN: no network of 2 or more regions in %s: left out\n', assignment);
 end
+if ~S.figures, return; end
+fig_err = {};
+for assignment = unique(P.assignment, 'stable')'      % the assignments with a network of 2+ regions
+    try                                               % the table is written: a figure only
+        plot_profile(P(P.assignment == assignment, :), has_xyz, S.alpha, assignment, tag, ...
+            fullfile(out, sprintf('BNS_RSN_%s_%s.png', assignment, tag)));
+    catch err
+        fig_err{end + 1} = sprintf('%s: %s', assignment, err.message); %#ok<AGROW>
+    end
+end
+if ~isempty(fig_err)
+    error('node_strength_RSN:figure', 'BNS_RSN figure failed (%s)', strjoin(fig_err, '; '));
+end
+end
+
+function plot_profile(Pa, has_xyz, alpha, assignment, tag, file)
+% one panel per state: the z of every network, on the same axis in every
+% panel; orange where q < alpha (FDR over the networks and states of the
+% assignment), grey otherwise
+if has_xyz, zc = 'z_compact'; qc = 'q_compact'; lab = 'compact random region sets';
+else, zc = 'z_within'; qc = 'q_within'; lab = 'random region sets'; end
+z = Pa.(zc)(isfinite(Pa.(zc)));
+yl = [min([z; 0]), max([z; 0])];
+yl = yl + [-0.08 0.08] * max(diff(yl), 1);
+K = max(Pa.state);
+fig = figure('Visible', 'off', 'Position', [100 100 max(300 * K, 520) 380], 'Color', 'w');
+tl = tiledlayout(fig, 1, K, 'TileSpacing', 'compact', 'Padding', 'compact');
+for k = 1:K
+    ax = nexttile(tl);
+    r = Pa(Pa.state == k, :);
+    if isempty(r), axis(ax, 'off'); continue; end
+    b = bar(ax, categorical(r.network, r.network), r.(zc), 'FaceColor', 'flat');
+    b.CData = repmat([0.6 0.6 0.6], height(r), 1);
+    sig = r.(qc) < alpha;
+    b.CData(sig, :) = repmat([0.85 0.33 0.1], nnz(sig), 1);
+    ylim(ax, yl);
+    set(ax, 'TickLabelInterpreter', 'none', 'FontSize', 8);
+    title(ax, sprintf('BNS %d', k), 'FontSize', 9);
+end
+ylabel(tl, ['z vs ' lab], 'FontSize', 9);
+title(tl, {sprintf('%s, %s', strrep(tag, '_', ' '), assignment), ...
+    'connectivity inside each network, in the mean of each BNS', ...
+    sprintf('orange: q_FDR < %.2f, grey: not (FDR over the networks and BNS)', alpha)}, ...
+    'FontSize', 9, 'Interpreter', 'none');
+exportgraphics(fig, file);
+close(fig);
 end

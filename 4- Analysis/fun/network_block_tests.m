@@ -11,7 +11,8 @@ function [P, maps] = network_block_tests(C, nodes, G, opt)
 %   For each state, every edge is tested over the recordings (one-sample t
 %   of the contrasts: maps.t; maps.mean the mean contrast, maps.n the
 %   recordings). A block is a network (edges inside it) or a pair of
-%   networks (edges between them), "Other" left out; its score is the mean
+%   networks (edges between them), "Other" left out (with a blank cell and
+%   "other" in any case: network_labels, as the figures); its score is the mean
 %   t of its edges. The score is compared with two nulls, two-sided:
 %     random  the networks' labels shuffled over the regions (n_perm times):
 %             is the block different from sets of regions of the same sizes?
@@ -52,7 +53,7 @@ T = maps.t;
 T(isnan(T)) = 0;
 P = table();
 for a = assignments
-    lab = string(nodes.(a));
+    lab = network_labels(nodes.(a));                             % blank, "other": no network
     nets = unique(lab(lab ~= "Other"), 'stable');
     if numel(nets) < 1, continue; end
     [bi, bj] = find(triu(true(numel(nets))));

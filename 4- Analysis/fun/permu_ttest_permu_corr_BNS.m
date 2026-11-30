@@ -1,4 +1,4 @@
-function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
+function [G, C, H] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %PERMU_TTEST_PERMU_CORR_BNS Group comparisons and clinical correlations of one feature family.
 %   [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir)
 %   [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts) with
@@ -126,26 +126,36 @@ function [G, C] = permu_ttest_permu_corr_BNS(S, F, family, out_dir, opts)
 %   the p in their titles is the family-wise p, and run_statistics removes,
 %   after the adjustment over families, those of the tests that are not
 %   significant):
-%   box plots, each group in its own colour (the same colour for a group
-%   name in every figure) with its subjects' values and n; scatter plots
-%   with one panel per comparison of S.comparisons (e.g. patients and
-%   controls, or two subgroups of patients), each group's points in
-%   its colour and marker with its least-squares line, n and raw r (of
-%   S.correlation_type) in the legend, the subjects the correlation was
-%   tested in marked (a dashed line when they are the panel's two groups
-%   together), the same axes in every panel, and the tested r (partial with
-%   covariates; Spearman's when S.correlation_type is 'spearman'), the
-%   family-wise p, tested subjects and covariates in the title; a
-%   group not tested whose values on the scale are all the same (controls
-%   scored 0 on a symptom scale) is not drawn, a line under the axis label
-%   says so. The panels show raw values;
-%   the r tested is partial (covariates removed from feature and score).
+%   box plots of the units each test used (a paired comparison's pairs
+%   joined by lines; a group x change comparison's changes), each group in
+%   its own colour (the same colour for a group name in every figure) with
+%   its n; title: the feature and its BNS; subtitle: the comparison, its
+%   effect size as tested (g; adjusted g with covariates, and the raw g;
+%   g_av and d_z for a paired comparison; of the changes), p, family-wise
+%   p and the covariates. Scatter plots (correlation_figure) with one
+%   panel per comparison of S.comparisons (e.g. patients and controls, or
+%   two subgroups of patients): each group's recordings as the correlation
+%   was tested (the group's conditions with the set's other ones: the
+%   recordings at T0 of each arm), adjusted for the covariates as the test
+%   adjusts them (residuals plus means: the Pearson r of the points is the
+%   partial r; Spearman: ranks), in its colour and marker with its line,
+%   and in the legend its n, its own (partial) r and uncorrected p (the
+%   set's test on that group alone) and, for the tested subjects (dashed
+%   when they are no group of the panel) or a group itself tested in the
+%   family, the family-wise p; the same axes in every panel; title: the
+%   set, the feature and its BNS; subtitle: tested in, adjusted for, the
+%   test of p. A group whose values on the scale are all the same
+%   (controls scored 0 on a symptom scale) is not drawn, a line under the
+%   axis label says so. A figure that fails is a warning; the others are
+%   drawn. [G, C, H] = ... keeps the figures open and returns them in H
+%   (file, figure; tests).
 %   S.statistical_analysis = false (features only): F is written to
 %   out_dir/features_<family>.csv (id, feature, state, value, and the
 %   covariate columns when F has them) and nothing is tested: G and C are
 %   empty, no table of the tests and no figure (those of an earlier run of
 %   the family are removed), the subject table is not read.
 if nargin < 5, opts = struct(); end
+H = struct('file', {}, 'figure', {});          % the figures kept open (third output: tests)
 if ~isfolder(out_dir), mkdir(out_dir); end
 for stem = string(family) + ["_group_comparison", "_correlations"]   % none left from an earlier run: a family
     for ext = [".csv", ".xlsx"]                                     % that fails, or no longer has comparisons
@@ -203,7 +213,8 @@ own_notes = strings(0);
 blocks = '';
 if isfield(S, 'exchangeability_blocks'), blocks = S.exchangeability_blocks; end
 paired_any = any(arrayfun(@(c) strcmp(comparison_kind(c), 'paired'), S.comparisons));
-for k = 1:numel(S.comparisons)
+tested_units = containers.Map();                    % per comparison and feature: the covariates used and
+for k = 1:numel(S.comparisons)                      % the units that have them (the box plots draw those)
     cmp = S.comparisons(k);
     kind = comparison_kind(cmp);
     if strcmp(kind, 'groups')
@@ -244,6 +255,7 @@ for k = 1:numel(S.comparisons)
             [zu, zn] = unit_covariates(U, zf.z, {zf.name});
             [Zf, names_f] = usable_covariates([Zf, zu], [names_f, zn], cmp.name + ": " + f, grp);
         end
+        tested_units(sprintf('%d|%s', k, f)) = struct('names', {names_f}, 'ok', all(~isnan(Zf), 2));
         po = struct('n_perm', S.n_perm, 'seed', S.seed, 'n_boot', 2000, 'null', S.group_test, 'blocks', U.blocks, ...
             'centre', ~endsWith(string(names_f), " (change)"));   % paired: changes not centred
         test = test_name(S, U, cmp, names_f, blocks);
@@ -387,103 +399,115 @@ end
 
 %% Figures of the results with a family-wise p <= alpha (closed after saving)
 if ~S.figures, return; end
-try                                     % a failing figure keeps the family's tables and tests
+try
     P = figure_groups(S, T);
-    if ~isempty(G)
-        for i = find(G.p_maxT_family <= S.alpha)'
-            kc = find(strcmp({S.comparisons.name}, G.Comparison(i)), 1);
-            gk = P([P.comparison] == kc);
-            Y = Y_all(char(G.Parameter(i)));
-            col = find(state_numbers(F, G.Parameter(i), size(Y, 2)) == G.state(i));
-            [vals, ylab] = figure_values(S, T, kc, Y(:, col), gk, G.Parameter(i));
-            fig = figure('Visible', 'off', 'Color', 'w');
-            ax = axes(fig);  hold(ax, 'on');
-            xt = strings(1, 2);
-            if numel(vals) == 3                       % paired: a line per subject between its two recordings
-                plot(ax, [1 2], vals{3}', '-', 'Color', [0.75 0.75 0.75], 'LineWidth', 0.5);
-            end
-            for j = 1:2
-                y = vals{j};  y = y(~isnan(y));  n = numel(y);
-                xt(j) = sprintf('%s (n = %d)', gk(j).name, n);
-                boxchart(ax, repmat(j, n, 1), y, 'BoxFaceColor', gk(j).colour, 'WhiskerLineColor', gk(j).colour, ...
-                    'MarkerStyle', 'none', 'BoxWidth', 0.5);
-                if numel(vals) == 3                   % paired: the points on their lines
-                    scatter(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', 'MarkerFaceAlpha', 0.75);
-                else
-                    swarmchart(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', ...
-                        'MarkerFaceAlpha', 0.75, 'XJitterWidth', 0.35);
-                end
-            end
-            set(ax, 'XTick', 1:2, 'XTickLabel', xt, 'TickLabelInterpreter', 'none');
-            xlim(ax, [0.4 2.6]);
-            ylabel(ax, ylab, 'Interpreter', 'none');
-            title(ax, sprintf('%s%s: %s, g = %.2f, family-wise p = %.4f', G.Parameter(i), state_text(G.state(i)), ...
-                G.Comparison(i), G.g(i), G.p_maxT_family(i)), 'Interpreter', 'none');
-            exportgraphics(fig, fullfile(fig_dir, family_figure_name(G, i)));
-            close(fig);
-        end
-    end
-    if ~isempty(C)
-        for i = find(C.p_maxT_family <= S.alpha)'
-            cs = sets(strcmp({sets.name}, C.CorrelationSet(i)));
-            Y = Y_all(char(C.Parameter(i)));
-            col = find(state_numbers(F, C.Parameter(i), size(Y, 2)) == C.state(i));
-            x = double(T.(C.Scale(i)));
-            if cs.zero_as_missing, x(x == 0) = NaN; end
-            y = Y(:, col);
-            has = ~isnan(x) & ~isnan(y);
-            tested = select_subjects(T, cs.subjects) & has;
-            nc = max(1, numel(S.comparisons));
-            fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 470 * nc 430]);
-            tl = tiledlayout(fig, 1, nc, 'TileSpacing', 'compact', 'Padding', 'compact');
-            axs = gobjects(1, nc);
-            for k = 1:nc
-                ax = nexttile(tl);  hold(ax, 'on');  axs(k) = ax;
-                gk = P([P.comparison] == k);
-                if isempty(gk)                                  % no comparisons: the tested subjects alone
-                    gk = struct('name', "tested", 'spec', {cs.subjects}, 'in', tested, 'colour', [0.3 0.3 0.3], ...
-                        'marker', 'o', 'comparison', 1);
-                end
-                h = gobjects(0);  lab = strings(0);  is_tested = false;  notes = strings(0);
-                drawn = false(numel(gk), 1);
-                for j = 1:numel(gk)
-                    m = gk(j).in & has;
-                    same = isequal(m, tested);
-                    if ~same && nnz(m) > 1 && all(x(m) == x(find(m, 1)))   % no spread on the scale: not drawn
-                        notes(end + 1) = sprintf('%s: all %d at %g, not shown', gk(j).name, nnz(m), x(find(m, 1))); %#ok<AGROW>
-                        continue
-                    end
-                    drawn(j) = true;
-                    h(end + 1) = scatter(ax, x(m), y(m), 30, gk(j).colour, gk(j).marker, 'filled', 'MarkerFaceAlpha', 0.75); %#ok<AGROW>
-                    is_tested = is_tested || same;
-                    lab(end + 1) = group_label(gk(j).name, x(m), y(m), same, S.correlation_type); %#ok<AGROW>
-                    fit_line(ax, x(m), y(m), gk(j).colour, '-');
-                end
-                shown = false(size(has));
-                for j = find(drawn)', shown = shown | (gk(j).in & has); end
-                if ~is_tested && isequal(shown, tested)         % the tested subjects are the panel's groups together
-                    h(end + 1) = fit_line(ax, x(tested), y(tested), [0 0 0], '--'); %#ok<AGROW>
-                    lab(end + 1) = group_label("all tested", x(tested), y(tested), true, S.correlation_type); %#ok<AGROW>
-                end
-                legend(ax, h, lab, 'Location', 'best', 'Interpreter', 'none', 'FontSize', 8);
-                if k <= numel(S.comparisons), title(ax, S.comparisons(k).name, 'Interpreter', 'none'); end
-                xlabel(ax, [string(C.Scale(i)), notes], 'Interpreter', 'none');   % notes: groups not drawn
-                ylabel(ax, C.Parameter(i), 'Interpreter', 'none');
-            end
-            linkaxes(axs, 'xy');
-            rname = r_name(S.correlation_type);
-            if C.Covariates(i) ~= "none", rname = "partial " + rname; end
-            title(tl, sprintf('%s%s: %s = %.2f, family-wise p = %.4f (tested in %s; covariates: %s)', ...
-                C.CorrelationSet(i), state_text(C.state(i)), rname, C.r(i), C.p_maxT_family(i), describe_subjects(cs.subjects, P), ...
-                C.Covariates(i)), 'Interpreter', 'none', 'FontSize', 10);
-            exportgraphics(fig, fullfile(fig_dir, family_figure_name(C, i)));
-            close(fig);
-        end
-    end
 catch err
     if isfield(S, 'stop_on_error') && S.stop_on_error, rethrow(err); end
-    warning('permu_ttest_permu_corr_BNS:figures', '%s: figures not made (tables and tests kept): %s', ...
-        family, err.message);
+    warning('permu_ttest_permu_corr_BNS:figures', '%s: figures not made (tables and tests kept): %s', family, err.message);
+    return
+end
+failed = strings(0);                    % a failing figure keeps the family's tables, tests and other figures
+if ~isempty(G)
+    for i = find(G.p_maxT_family <= S.alpha)'
+        try
+            fig = box_figure(S, T, G, i, Y_all, F, P, tested_units);
+            exportgraphics(fig, fullfile(fig_dir, family_figure_name(G, i)));
+            H = keep_or_close(H, fig, family_figure_name(G, i), nargout);
+        catch err
+            if isfield(S, 'stop_on_error') && S.stop_on_error, rethrow(err); end
+            failed(end + 1) = string(family_figure_name(G, i)) + ": " + err.message; %#ok<AGROW>
+            close(findobj('Type', 'figure', 'Visible', 'off', 'Tag', 'permu_figure'));
+        end
+    end
+end
+if ~isempty(C)
+    for i = find(C.p_maxT_family <= S.alpha)'
+        try
+            fig = correlation_figure(S, T, C, i, sets, Y_all, F, Zf_all, P, opts, blocks);
+            exportgraphics(fig, fullfile(fig_dir, family_figure_name(C, i)));
+            H = keep_or_close(H, fig, family_figure_name(C, i), nargout);
+        catch err
+            if isfield(S, 'stop_on_error') && S.stop_on_error, rethrow(err); end
+            failed(end + 1) = string(family_figure_name(C, i)) + ": " + err.message; %#ok<AGROW>
+            close(findobj('Type', 'figure', 'Visible', 'off', 'Tag', 'permu_figure'));
+        end
+    end
+end
+if ~isempty(failed)
+    warning('permu_ttest_permu_corr_BNS:figures', '%s: %d figure(s) not made (tables and tests kept): %s', ...
+        family, numel(failed), strjoin(failed, '; '));
+end
+end
+
+
+function fig = box_figure(S, T, G, i, Y_all, F, P, tested_units)
+% the box plot of group comparison G(i, :) (returned, not saved): the units
+% the test used (figure_values: the recordings, a paired comparison's
+% pairs joined by a line, or each subject's change), each group in its
+% colour with its n; title: the feature and its BNS; subtitle: the
+% comparison, its effect size as tested (g; adjusted g with covariates,
+% and the raw g; g_av and d_z for a paired comparison; of the changes for
+% a group x change comparison), p and family-wise p, and the covariates
+kc = find(string({S.comparisons.name}) == G.Comparison(i), 1);
+gk = P([P.comparison] == kc);
+f = G.Parameter(i);
+Y = Y_all(char(f));
+col = state_numbers(F, f, size(Y, 2)) == G.state(i);
+u = tested_units(sprintf('%d|%s', kc, f));
+[vals, ylab] = figure_values(S, T, kc, Y(:, col), u.ok, f);
+fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 520 500], 'Tag', 'permu_figure');
+ax = axes(fig);  hold(ax, 'on');
+xt = strings(1, 2);
+if numel(vals) == 3                       % paired: a line per subject between its two recordings
+    plot(ax, [1 2], vals{3}', '-', 'Color', [0.75 0.75 0.75], 'LineWidth', 0.5);
+end
+for j = 1:2
+    y = vals{j};  n = numel(y);
+    xt(j) = sprintf('%s (n = %d)', gk(j).name, n);
+    boxchart(ax, repmat(j, n, 1), y, 'BoxFaceColor', gk(j).colour, 'WhiskerLineColor', gk(j).colour, ...
+        'MarkerStyle', 'none', 'BoxWidth', 0.5);
+    if numel(vals) == 3                   % paired: the points on their lines
+        scatter(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', 'MarkerFaceAlpha', 0.75);
+    else
+        swarmchart(ax, repmat(j, n, 1), y, 22, gk(j).colour, gk(j).marker, 'filled', ...
+            'MarkerFaceAlpha', 0.75, 'XJitterWidth', 0.35);
+    end
+end
+set(ax, 'XTick', 1:2, 'XTickLabel', xt, 'TickLabelInterpreter', 'none');
+xlim(ax, [0.4 2.6]);
+ylabel(ax, ylab, 'Interpreter', 'none');
+box(ax, 'on');
+kind = comparison_kind(S.comparisons(kc));
+if strcmp(kind, 'paired')
+    eff = sprintf('g_av = %.2f, d_z = %.2f', G.g(i), G.d_z(i));
+else
+    g = "g";
+    if strcmp(kind, 'change'), g = "g of the changes"; end
+    if isempty(u.names)
+        eff = sprintf('%s = %.2f', g, G.g(i));
+    else
+        eff = sprintf('adjusted %s = %.2f (raw %.2f)', g, G.g(i), G.g_unadjusted(i));
+    end
+end
+sub = [wrap_text(sprintf('%s: %s', G.Comparison(i), eff), 80), ...
+    {sprintf('p %s, family-wise p %s', p_text(G.p_unc(i)), p_text(G.p_maxT_family(i)))}];
+if ~isempty(u.names), sub = [sub, wrap_text("adjusted for " + strjoin(base_names(u.names), ", "), 80)]; end
+title(ax, sprintf('%s%s', f, state_text(G.state(i))), 'Interpreter', 'none', 'FontSize', 11);
+subtitle(ax, sub, 'Interpreter', 'none', 'FontSize', 9);
+end
+
+function c = base_names(names)
+% covariate names by their column (a text covariate's indicators
+% 'site=b' as 'site'), in order
+c = unique(regexprep(string(names), '=.*$', ''), 'stable');
+end
+
+function H = keep_or_close(H, fig, name, n_out)
+% a saved figure closed, or kept open and returned (the third output asked)
+if n_out > 2
+    H(end + 1) = struct('file', string(name), 'figure', fig);
+else
+    close(fig);
 end
 end
 
@@ -551,8 +575,8 @@ P = struct('name', {}, 'spec', {}, 'in', {}, 'colour', {}, 'marker', {}, 'compar
 seen = strings(0);
 for k = 1:numel(S.comparisons)
     cmp = S.comparisons(k);
-    names = split(string(cmp.name), " - ");
-    if numel(names) ~= 2, names = string(cmp.name) + [" (A)"; " (B)"]; end
+    names = split(regexprep(string(cmp.name), '\s*\([^()]*\)$', ''), " - ");   % 'active - sham (change T1 - T0)'
+    if numel(names) ~= 2, names = [spec_name(cmp.A); spec_name(cmp.B)]; end
     specs = {cmp.A, cmp.B};  marker = {'o', '^'};
     for j = 1:2
         c = find(seen == names(j), 1);
@@ -564,9 +588,10 @@ end
 end
 
 function s = state_text(k)
-% ', state k' in a figure title; nothing for a feature without states (0)
+% ', BNS k' (the brain network state) in a figure title; nothing for a
+% feature without states (0)
 s = '';
-if k > 0, s = sprintf(', state %d', k); end
+if k > 0, s = sprintf(', BNS %d', k); end
 end
 
 function h = fit_line(ax, x, y, colour, style)
@@ -578,13 +603,231 @@ if numel(x) >= 3 && std(x) > 0
 end
 end
 
-function s = group_label(name, x, y, tested, type)
-if isempty(x), s = name + ": no values"; return; end
-r = NaN;
-if numel(x) >= 3 && std(x) > 0 && std(y) > 0, r = corr(x(:), y(:), 'Type', type); end
-s = sprintf('%s (n = %d): raw %s = %.2f', name, numel(x), r_name(type), r);
-if isnan(r), s = sprintf('%s (n = %d): %s undefined', name, numel(x), r_name(type)); end
+function fig = correlation_figure(S, T, C, i, sets, Y_all, F, Zf_all, P, opts, blocks)
+% the scatter plot of correlation C(i, :) (returned, not saved): one panel
+% per comparison of S.comparisons with its two groups (one panel of the
+% tested subjects without comparisons), the same axes in every panel.
+% Each group shows its recordings as the correlation was tested
+% (drawn_subjects: the group's conditions and the set's other ones), their
+% values adjusted as the test adjusts them (correlation_group,
+% adjusted_values), its least-squares line (the partial regression line)
+% and, in the legend, its n, its own (partial) r and p: the test of the
+% set run on that group alone (the same covariates, test, draws and
+% blocks), or its row in C when the group is itself tested in the family.
+% The tested subjects' r, p and family-wise p are those of C(i, :); when
+% no group of a panel is the tested subjects, their line is dashed. A group
+% whose scores are all the same (controls scored 0 on a symptom scale) is
+% not drawn, a line under the axis says so. Title: the set, the feature
+% and its BNS; subtitle: tested in, adjusted for, the p's test.
+cs = sets(strcmp({sets.name}, C.CorrelationSet(i)));
+f = C.Parameter(i);
+Y = Y_all(char(f));
+y = Y(:, state_numbers(F, f, size(Y, 2)) == C.state(i));
+x = double(T.(C.Scale(i)));
+if cs.zero_as_missing, x(x == 0) = NaN; end
+has = ~isnan(x) & ~isnan(y);
+insub = select_subjects(T, cs.subjects);
+tested = insub & has;
+spearman = strcmpi(S.correlation_type, 'spearman');
+gt = correlation_group(S, T, insub, cs, f, y, x, Zf_all, opts, blocks, false);
+gt.r = C.r(i);  gt.p = C.p_unc(i);  gt.p_family = C.p_maxT_family(i);  gt.n = C.n(i);   % the table's
+adjusted = C.Covariates(i) ~= "none";
+nc = max(1, numel(S.comparisons));
+w = max(560, 500 * nc);
+fig = figure('Visible', 'off', 'Color', 'w', 'Position', [50 50 w 560], 'Tag', 'permu_figure');
+tl = tiledlayout(fig, 1, nc, 'TileSpacing', 'compact', 'Padding', 'compact');
+axs = gobjects(1, nc);
+for k = 1:nc
+    ax = nexttile(tl);  hold(ax, 'on');  axs(k) = ax;
+    gk = P([P.comparison] == k);
+    if isempty(gk)                                  % no comparisons: the tested subjects alone
+        gk = struct('name', describe_subjects(cs.subjects, P), 'spec', {cs.subjects}, 'in', insub, ...
+            'colour', [0.3 0.3 0.3], 'marker', 'o', 'comparison', 1);
+    end
+    h = gobjects(0);  lab = strings(0);  notes = strings(0);  shows_tested = false;
+    for j = 1:numel(gk)
+        m = drawn_subjects(T, gk(j).spec, cs.subjects);
+        same = isequal(m & has, tested);
+        if same
+            g = gt;
+        else
+            v = x(m & has);
+            if numel(v) > 1 && all(v == v(1))       % no spread on the scale: not drawn
+                notes(end + 1) = sprintf('%s: all %d at %g, not shown', gk(j).name, numel(v), v(1)); %#ok<AGROW>
+                continue
+            end
+            g = correlation_group(S, T, m, cs, f, y, x, Zf_all, opts, blocks, true);
+            g = tested_in_family(g, C, i, sets, T, m, cs);
+        end
+        if g.n == 0
+            notes(end + 1) = gk(j).name + ": no values"; %#ok<AGROW>
+            continue
+        end
+        h(end + 1) = scatter(ax, g.xa, g.ya, 30, gk(j).colour, gk(j).marker, 'filled', 'MarkerFaceAlpha', 0.75); %#ok<AGROW>
+        fit_line(ax, g.xa, g.ya, gk(j).colour, '-');
+        lab(end + 1) = group_text(gk(j).name, g, same, S.correlation_type, gt.covariates); %#ok<AGROW>
+        shows_tested = shows_tested || same;
+    end
+    if ~shows_tested                                % the tested subjects' own line and numbers
+        h(end + 1) = fit_line(ax, gt.xa, gt.ya, [0 0 0], '--'); %#ok<AGROW>
+        lab(end + 1) = group_text(describe_subjects(cs.subjects, P), gt, true, S.correlation_type, gt.covariates); %#ok<AGROW>
+    end
+    if ~isempty(h)
+        legend(ax, h, lab, 'Location', 'southoutside', 'Interpreter', 'none', 'FontSize', 8, 'Box', 'off');
+    end
+    if k <= numel(S.comparisons), title(ax, S.comparisons(k).name, 'Interpreter', 'none', 'FontSize', 10); end
+    xlabel(ax, [axis_text(C.Scale(i), spearman, adjusted), notes], 'Interpreter', 'none');   % notes: groups not drawn
+    ylabel(ax, axis_text(f, spearman, adjusted), 'Interpreter', 'none');
+    box(ax, 'on');
+end
+linkaxes(axs, 'xy');
+title(tl, sprintf('%s: %s%s', C.CorrelationSet(i), f, state_text(C.state(i))), 'Interpreter', 'none', ...
+    'FontSize', 11, 'FontWeight', 'bold');
+sub = "tested in " + describe_subjects(cs.subjects, P) + "; ";
+if adjusted, sub = sub + "adjusted for " + strjoin(base_names(gt.covariates), ", "); else, sub = sub + "no covariates"; end
+if strcmp(S.correlation_test, 'wild_bootstrap'), how = "wild bootstrap"; else, how = "permutations"; end
+sub = [wrap_text(sub, floor(w / 6.5)), {char("p: " + how + ", uncorrected; family-wise p: over the family's tests")}];
+subtitle(tl, sub, 'Interpreter', 'none', 'FontSize', 9);
+end
+
+function m = drawn_subjects(T, group_spec, set_spec)
+% the recordings of a group as the correlation was tested: those that meet
+% the group's conditions and the correlation set's conditions on other
+% columns (set "time == T0", group "arm == active": the active arm at T0,
+% one recording per subject; set "group == P", group "group == C": the
+% controls)
+rest = set_spec;
+if ~isempty(rest) && ~isempty(group_spec)
+    rest = rest(~ismember(string(rest(:, 1)), string(group_spec(:, 1))), :);
+end
+m = select_subjects(T, group_spec) & select_subjects(T, rest);
+end
+
+function g = correlation_group(S, T, m, cs, f, y, x, Zf_all, opts, blocks, with_p)
+% the (partial) correlation of feature values Y and score X (every
+% recording) in the recordings M, as the test of correlation set CS computes
+% it in its subjects: the set's covariates coded on these recordings and
+% left out where missing, constant or collinear (usable_covariates), not
+% the feature's own or same-quantity ones (own_covariates), the feature's
+% own covariate added; the recordings with every value. g.xa, g.ya: the
+% values drawn (adjusted_values); with WITH_P, g.r and g.p of the set's
+% test (perm_partial_corr_maxT, S.n_perm, S.seed, S.correlation_test, the
+% blocks), not when a subject has several recordings among them
+% (repeated_column: g.repeated)
+g = struct('n', 0, 'r', NaN, 'p', NaN, 'p_family', NaN, 'covariates', {{}}, 'xa', [], 'ya', [], ...
+    'repeated', false);
+if ~any(m), return; end
+[Z, names] = covariate_matrix(T(m, :), cs.covariates, categorical_list(S));
+[Z, names] = deal_quiet(Z, names);
+own = own_covariates(f, names, S, opts);
+Z = Z(:, ~own);  names = names(~own);
+if isKey(Zf_all, char(f))
+    zf = Zf_all(char(f));
+    [Z, names] = deal_quiet([Z, zf.z(m)], [names, {zf.name}]);
+end
+ym = y(m);  xm = x(m);
+ok = ~isnan(ym) & ~isnan(xm) & all(~isnan(Z), 2);
+g.n = nnz(ok);  g.covariates = names;
+if g.n == 0, return; end
+[g.xa, g.ya] = adjusted_values(xm(ok), ym(ok), Z(ok, :), S.correlation_type);
+if ~with_p, return; end
+rows = find(m);
+used = false(height(T), 1);  used(rows(ok)) = true;
+g.repeated = ~isempty(repeated_column(S, T, used));
+if g.repeated, return; end
+cb = [];
+if ~isempty(blocks), [~, ~, cb] = unique(strtrim(string(T.(blocks)(m)))); end
+po = struct('n_perm', S.n_perm, 'seed', S.seed, 'type', S.correlation_type, 'method', S.correlation_test, ...
+    'blocks', cb);
+R = perm_partial_corr_maxT(ym, xm, Z, po);
+g.r = R.r;  g.p = R.p_unc;  g.n = R.n;
+end
+
+function [Z, names] = deal_quiet(Z, names)
+% usable_covariates without its warning (the test of the set gave it)
+[Z, names, ~] = usable_covariates(Z, names, '', []);
+end
+
+function [xa, ya] = adjusted_values(x, y, Z, type)
+% x and y as their (partial) correlation is computed (perm_partial_corr_maxT):
+% their residuals on an intercept and the covariates Z, plus their means
+% (the axes keep their units), so that the Pearson r of the points is the
+% partial r and their least-squares line the partial regression line
+% (Frisch-Waugh-Lovell); with Spearman their ranks (and the covariates'
+% ranks) first. Without covariates, the values themselves (or their ranks)
+if strcmpi(type, 'spearman')
+    x = tiedrank(x);  y = tiedrank(y);
+    if ~isempty(Z), Z = tiedrank(Z); end
+end
+X = [ones(numel(x), 1), Z];
+xa = x - X * (pinv(X) * x) + mean(x);           % pinv: a covariate collinear here adds nothing
+ya = y - X * (pinv(X) * y) + mean(y);
+end
+
+function g = tested_in_family(g, C, i, sets, T, m, cs)
+% a group that is itself the subjects of another correlation set of the
+% family, with the same scale, feature, BNS, zeros and covariates: its r,
+% p and family-wise p from that set's row of C
+j = find(C.Parameter == C.Parameter(i) & C.state == C.state(i) & C.Scale == C.Scale(i) & ...
+    C.CorrelationSet ~= C.CorrelationSet(i) & C.Covariates == string(list_or_none(g.covariates)));
+for r = j'
+    s = sets(strcmp({sets.name}, C.CorrelationSet(r)));
+    if isequal(select_subjects(T, s.subjects), m) && isequal(logical(s.zero_as_missing), logical(cs.zero_as_missing))
+        g.r = C.r(r);  g.p = C.p_unc(r);  g.p_family = C.p_maxT_family(r);  g.n = C.n(r);
+        return
+    end
+end
+end
+
+function s = group_text(name, g, tested, type, tested_covariates)
+% a group's line of the legend: its name (", tested": the subjects of the
+% test), n, its (partial) r and uncorrected p, its family-wise p when it
+% was tested in the family, and the tested covariates it could not use
+s = string(name);
 if tested, s = s + ", tested"; end
+s = s + sprintf(' (n = %d): ', g.n);
+rn = r_name(type);
+if ~isempty(g.covariates), rn = "partial " + rn; end
+if g.repeated
+    s = s + "several recordings of a subject, not tested";
+elseif isnan(g.r)
+    s = s + rn + " undefined";
+else
+    s = s + sprintf('%s = %.2f, p %s', rn, g.r, p_text(g.p));
+    if ~isnan(g.p_family), s = s + ", family-wise p " + p_text(g.p_family); end
+end
+base = @(c) unique(regexprep(string(c), '=.*$', ''), 'stable');   % a text covariate by its column
+lost = setdiff(base(tested_covariates), base(g.covariates), 'stable');
+if ~isempty(lost), s = s + " (without " + strjoin(lost, ", ") + ")"; end
+end
+
+function s = p_text(p)
+% '= 0.0123', or '< 0.0001'
+if p < 1e-4, s = "< 0.0001"; else, s = sprintf('= %.4f', p); end
+end
+
+function s = axis_text(name, spearman, adjusted)
+% an axis label: the rank with Spearman, '(adjusted)' with covariates
+s = string(name);
+if spearman, s = "rank of " + s; end
+if adjusted, s = s + " (adjusted)"; end
+end
+
+function c = wrap_text(s, n)
+% S cut into lines of at most about N characters, at spaces
+words = split(string(s), " ");
+c = {};  line = "";
+for w = words'
+    if line ~= "" && strlength(line) + 1 + strlength(w) > n
+        c{end + 1} = char(line); %#ok<AGROW>
+        line = w;
+    elseif line == ""
+        line = w;
+    else
+        line = line + " " + w;
+    end
+end
+if line ~= "", c{end + 1} = char(line); end
 end
 
 function s = r_name(type)
@@ -797,49 +1040,69 @@ end
 s = strjoin(p, " & ");
 end
 
+function s = spec_name(spec)
+% a group's name from its conditions: the value of a single 'column ==
+% value' (active), else the conditions as text
+if size(spec, 1) == 1 && strcmp(spec{1, 2}, '==') && ~iscell(spec{1, 3})
+    s = string(spec{1, 3});
+else
+    s = spec_text(spec);
+end
+end
+
 function repeated_subjects(S, T, in, name)
 % a warning when a correlation set holds two recordings of one subject (the
 % subject columns named by pair_by in S.comparisons): its tests take the
 % recordings as independent subjects
+c = repeated_column(S, T, in);
+if ~isempty(c)
+    warning('permu:repeated_subjects', ['Correlation set %s: some subjects (column %s) have several ' ...
+        'recordings in the set, which its tests take as independent subjects: select one recording per ' ...
+        'subject (e.g. one time and condition) in its subjects'], name, c);
+end
+end
+
+function c = repeated_column(S, T, in)
+% the subject column (pair_by of S.comparisons) in which a subject has
+% several recordings among IN; '' when none
+c = '';
 cols = {};
-for c = S.comparisons(:)'
-    if isfield(c, 'pair_by') && ~isempty(c.pair_by) && ismember(c.pair_by, T.Properties.VariableNames)
-        cols{end + 1} = c.pair_by; %#ok<AGROW>
+for k = S.comparisons(:)'
+    if isfield(k, 'pair_by') && ~isempty(k.pair_by) && ismember(k.pair_by, T.Properties.VariableNames)
+        cols{end + 1} = k.pair_by; %#ok<AGROW>
     end
 end
 cols = unique(cols);                              % (unique of none is 0 x 1: a loop by index)
 for i = 1:numel(cols)
-    c = cols(i);
-    v = strtrim(string(T.(c{1})(in)));
+    v = strtrim(string(T.(cols{i})(in)));
     v = v(~ismissing(v) & v ~= "");
-    if numel(unique(v)) < numel(v)
-        warning('permu:repeated_subjects', ['Correlation set %s: some subjects (column %s) have several ' ...
-            'recordings in the set, which its tests take as independent subjects: select one recording per ' ...
-            'subject (e.g. one time and condition) in its subjects'], name, c{1});
-    end
+    if numel(unique(v)) < numel(v), c = cols{i}; return; end
 end
 end
 
-function [vals, ylab] = figure_values(S, T, k, y, gk, param)
+function [vals, ylab] = figure_values(S, T, k, y, ok, param)
 % the values drawn for comparison k of one feature and state (y: every
-% recording): each group's recordings; for a paired comparison each side's
-% recordings of the complete pairs and, third, the pairs [A B] for their
-% lines; for a change comparison each group's changes
+% recording), on the units the test used (ok: per unit, the covariates
+% present; the value present): each group's recordings; for a paired
+% comparison each side's recordings of the complete pairs and, third, the
+% pairs [A B] for their lines; for a change comparison each group's
+% changes
 ylab = param;
 cmp = S.comparisons(k);
 kind = comparison_kind(cmp);
-if strcmp(kind, 'groups')
-    vals = {y(gk(1).in), y(gk(2).in)};
-    return
-end
-[~, U] = evalc('comparison_units(T, cmp, '''', S.id_column)');   % its note on unpaired subjects was given
-if strcmp(kind, 'paired')
-    pr = [y(U.row1), y(U.row0)];
-    pr = pr(all(~isnan(pr), 2), :);
-    vals = {pr(:, 1), pr(:, 2), pr};
-else
-    d = y(U.row1) - y(U.row0);
-    vals = {d(U.isA), d(~U.isA)};
-    ylab = "change in " + param + " (" + spec_text(cmp.change{1}) + " - " + spec_text(cmp.change{2}) + ")";
+[~, U] = evalc('comparison_units(T, cmp, '''', S.id_column)');   % its notes were given by the tests
+ok = ok(:);
+switch kind
+    case 'groups'
+        v = y(U.rows);
+        vals = {v(U.isA & ok & ~isnan(v)), v(~U.isA & ok & ~isnan(v))};
+    case 'paired'
+        pr = [y(U.row1), y(U.row0)];
+        pr = pr(ok & all(~isnan(pr), 2), :);
+        vals = {pr(:, 1), pr(:, 2), pr};
+    otherwise
+        d = y(U.row1) - y(U.row0);
+        vals = {d(U.isA & ok & ~isnan(d)), d(~U.isA & ok & ~isnan(d))};
+        ylab = "change in " + param + " (" + spec_name(cmp.change{1}) + " - " + spec_name(cmp.change{2}) + ")";
 end
 end
