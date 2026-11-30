@@ -10,6 +10,12 @@ each recording by its ID. This page gives complete settings for the usual design
 | Two recordings per subject, paired | [Example 3](#example-3-two-recordings-per-subject-one-row-per-recording-paired) | [Example 5](#example-5-two-recordings-per-subject-one-row-per-subject-paired) |
 | No subject table | [Example 6](#example-6-no-subject-table) | |
 
+Each example is also a settings file in `examples/`, to copy and edit: Example 1 `settings_bids.m` (the same design
+on a BIDS dataset), Example 2 `settings_one_row_per_recording.m`, Example 3 `settings_one_row_per_recording_paired.m`,
+Example 4 `settings_one_row_per_subject.m`, Example 5 `settings_one_row_per_subject_paired.m`, Example 6
+`settings_no_subject_table.m`. `examples/settings_openneuro.m` is a whole study (one recording per subject, two
+datasets).
+
 Every example uses the same made-up recordings, in `S.data`:
 
 ```

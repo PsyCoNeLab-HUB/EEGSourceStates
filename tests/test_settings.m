@@ -327,3 +327,18 @@ verifyNotEqual(tc, bns_run_dir(check_settings(T)), bns_run_dir(check_settings(S)
 T = S;  T.label_sets = {'smoothed'};                    % asked for alone: kept
 verifyEqual(tc, check_settings(T).label_sets, {'smoothed'});
 end
+
+function test_examples_are_valid(tc)
+% every example of examples/ passes check_settings without a warning, with
+% the states (S.dynamic)
+root = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(root, 'examples'));
+cp = onCleanup(@() rmpath(fullfile(root, 'examples')));
+d = dir(fullfile(root, 'examples', 'settings_*.m'));
+verifyGreaterThanOrEqual(tc, numel(d), 7);
+for i = 1:numel(d)
+    [~, name] = fileparts(d(i).name);
+    S = verifyWarningFree(tc, @() check_settings(feval(name)), name);
+    verifyTrue(tc, S.dynamic, name);
+end
+end
